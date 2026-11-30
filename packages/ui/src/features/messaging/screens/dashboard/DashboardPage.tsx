@@ -97,13 +97,13 @@ export default function DashboardPage() {
     try {
       const result = await downloadMessagingDesigns();
       toast.success(
-        `Downloaded ${result.templateCount} templates and ${result.formCount} forms.`,
+        `已下载 ${result.templateCount} 个模板与 ${result.formCount} 个表单。`,
       );
     } catch (error) {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Could not download the designs.",
+          : "无法下载设计资源。",
       );
     } finally {
       setIsDownloadingDesigns(false);
@@ -113,8 +113,8 @@ export default function DashboardPage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Messaging analytics"
-        description="Elementary delivery, engagement, complaint, and unsubscribe health. No revenue attribution."
+        title="消息分析"
+        description="基础送达、互动、投诉与退订健康度。不含收入归因。"
         actions={
           <>
             <Button
@@ -124,11 +124,11 @@ export default function DashboardPage() {
             >
               <Download className="size-4" />
               {isDownloadingDesigns
-                ? "Preparing download…"
-                : "Download all designs"}
+                ? "准备下载…"
+                : "下载全部设计"}
             </Button>
             <div
-              aria-label="Analytics date range"
+              aria-label="分析日期范围"
               className="flex items-center rounded-md border p-1"
               role="group"
             >
@@ -164,64 +164,62 @@ export default function DashboardPage() {
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
         <MetricCard
-          detail="Rate baseline"
+          detail="比率基准"
           icon={<Mail className="size-4 text-muted-foreground" />}
-          label="Sent"
+          label="已发送"
           value={metricValue(analytics.isPending, totals?.sent)}
         />
         <MetricCard
           detail={rateDetail(analytics.isPending, totals?.delivery_rate)}
           icon={<CheckCircle2 className="size-4 text-emerald-600" />}
-          label="Delivered"
+          label="已送达"
           value={metricValue(analytics.isPending, totals?.delivered)}
         />
         <MetricCard
           detail={rateDetail(analytics.isPending, totals?.open_rate)}
           icon={<Eye className="size-4 text-blue-600" />}
-          label="Opened"
+          label="已打开"
           value={metricValue(analytics.isPending, totals?.opened)}
         />
         <MetricCard
           detail={rateDetail(analytics.isPending, totals?.click_rate)}
           icon={<MousePointerClick className="size-4 text-indigo-600" />}
-          label="Clicked"
+          label="已点击"
           value={metricValue(analytics.isPending, totals?.clicked)}
         />
         <MetricCard
           detail={rateDetail(analytics.isPending, totals?.bounce_rate)}
           icon={<Ban className="size-4 text-red-600" />}
-          label="Bounced"
+          label="退回"
           value={metricValue(analytics.isPending, totals?.bounced)}
         />
         <MetricCard
           detail={rateDetail(analytics.isPending, totals?.complaint_rate)}
           icon={<ShieldAlert className="size-4 text-orange-600" />}
-          label="Complained"
+          label="投诉"
           value={metricValue(analytics.isPending, totals?.complained)}
         />
         <MetricCard
           detail={rateDetail(analytics.isPending, totals?.unsubscribe_rate)}
           icon={<UserMinus className="size-4 text-muted-foreground" />}
-          label="Unsubscribed"
+          label="退订"
           value={metricValue(analytics.isPending, totals?.unsubscribed)}
         />
       </section>
 
       <Card className="rounded-lg">
         <CardHeader>
-          <CardTitle>Daily delivery trend</CardTitle>
+          <CardTitle>每日送达趋势</CardTitle>
           <p className="text-xs text-muted-foreground">
             {analytics.data
               ? `${formatUtcDate(analytics.data.range.from)}–${formatUtcDate(analytics.data.range.to)} · UTC`
-              : `Last ${rangeDays} days · UTC`}
-            . Counts are unique messages per event type; every rate uses sent as
-            its denominator. Opens and clicks are directional because mail
-            clients can block or prefetch tracking.
+              : `近 ${rangeDays} 天 · UTC`}
+            。计数按事件类型去重；所有比率以已发送为分母。打开与点击仅供参考，因邮件客户端可能拦截或预取追踪像素。
           </p>
         </CardHeader>
         <CardContent>
           {analytics.isPending ? (
-            <LoadingState label="Loading delivery trend" />
+            <LoadingState label="加载送达趋势" />
           ) : totals?.sent ||
             totals?.unsubscribed ||
             totals?.bounced ||

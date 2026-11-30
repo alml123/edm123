@@ -50,10 +50,10 @@ export default function RuntimePage() {
     try {
       await updateSettings.mutateAsync(draft);
       setDraftOverride(null);
-      toast.success("Messaging settings saved.");
+      toast.success("消息设置已保存。");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not save settings.",
+        error instanceof Error ? error.message : "无法保存设置。",
       );
     }
   };
@@ -69,7 +69,7 @@ export default function RuntimePage() {
         }));
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not select an image",
+        error instanceof Error ? error.message : "无法选择图片",
       );
     } finally {
       setLogoPending(false);
@@ -79,8 +79,8 @@ export default function RuntimePage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Runtime"
-        description="Operator readiness for delivery, Resend, and commerce events."
+        title="运行时"
+        description="发送、Resend 与电商事件的运营就绪状态。"
       />
 
       {settings.error ? (
@@ -100,7 +100,7 @@ export default function RuntimePage() {
         />
         <MetricCard
           icon={<KeyRound className="size-4 text-muted-foreground" />}
-          label="Webhook Secret"
+          label="Webhook 密钥"
           value={
             <StatusBadge
               value={data?.env.resend_webhook_secret_configured ?? false}
@@ -109,28 +109,27 @@ export default function RuntimePage() {
         />
         <MetricCard
           icon={<PlugZap className="size-4 text-muted-foreground" />}
-          label="Delivery"
-          value="Published items"
+          label="发送"
+          value="已发布项目"
         />
         <MetricCard
           icon={<Settings className="size-4 text-muted-foreground" />}
-          label="Mode"
-          value={data?.env.commerce_mode ?? "unset"}
+          label="模式"
+          value={data?.env.commerce_mode ?? "未设置"}
         />
       </section>
 
       <section className="grid gap-4 xl:grid-cols-2">
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>Email Identity</CardTitle>
+            <CardTitle>邮件身份</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 text-sm">
             <p className="text-xs text-muted-foreground">
-              Active flows and scheduled campaigns deliver automatically. Pause
-              the flow or cancel the campaign to stop delivery.
+              已启用流程与已排期活动会自动发送。暂停流程或取消活动即可停止发送。
             </p>
             <RuntimeField
-              label="From address"
+              label="发件地址"
               onChange={(value) =>
                 setDraftOverride((current) => ({
                   ...(current ?? runtimeDraft),
@@ -140,7 +139,7 @@ export default function RuntimePage() {
               value={draft.email_from}
             />
             <RuntimeField
-              label="Sender name"
+              label="发件人名称"
               onChange={(value) =>
                 setDraftOverride((current) => ({
                   ...(current ?? runtimeDraft),
@@ -151,10 +150,10 @@ export default function RuntimePage() {
             />
             <div className="grid gap-2">
               <div>
-                <Label htmlFor="messaging-email-logo-url">Email logo</Label>
+                <Label htmlFor="messaging-email-logo-url">邮件 Logo</Label>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Use a public HTTPS PNG. It is displayed at 142 px wide with
-                  the sender name as its fallback text.
+                  使用公开 HTTPS PNG。显示宽度为 142
+                  px，并以发件人名称作为回退文本。
                 </p>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -177,7 +176,7 @@ export default function RuntimePage() {
                   variant="outline"
                 >
                   <ImageIcon className="size-4" />
-                  {logoPending ? "Uploading…" : "Choose asset"}
+                  {logoPending ? "上传中…" : "选择资源"}
                 </Button>
                 {draft.email_logo_url ? (
                   <Button
@@ -190,7 +189,7 @@ export default function RuntimePage() {
                     type="button"
                     variant="ghost"
                   >
-                    Remove
+                    移除
                   </Button>
                 ) : null}
               </div>
@@ -198,27 +197,27 @@ export default function RuntimePage() {
                 <div className="flex min-h-24 items-center justify-center rounded-md border bg-white p-4">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    alt={`${draft.email_sender_name || "Email"} logo preview`}
+                    alt={`${draft.email_sender_name || "邮件"} Logo 预览`}
                     className="h-auto max-h-16 w-auto max-w-full"
                     src={draft.email_logo_url}
                   />
                 </div>
               ) : (
                 <div className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
-                  Emails will use the sender name when no logo is configured.
+                  未配置 Logo 时，邮件将使用发件人名称。
                 </div>
               )}
             </div>
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs text-muted-foreground">
-                Source: {runtime?.source ?? "loading"}
+                来源：{runtime?.source ?? "加载中"}
               </p>
               <Button
                 disabled={updateSettings.isPending}
                 onClick={() => void save()}
                 size="sm"
               >
-                {updateSettings.isPending ? "Saving…" : "Save settings"}
+                {updateSettings.isPending ? "保存中…" : "保存设置"}
               </Button>
             </div>
           </CardContent>
@@ -226,32 +225,35 @@ export default function RuntimePage() {
 
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>Commerce Integration</CardTitle>
+            <CardTitle>电商集成</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
             <SettingRow
-              label="Mode"
-              value={data?.env.commerce_mode ?? "unset"}
+              label="模式"
+              value={data?.env.commerce_mode ?? "未设置"}
             />
             <SettingRow
-              label="Incoming events"
+              label="入站事件"
               value={
                 data?.env.commerce_event_secret_configured
-                  ? "configured"
-                  : "not configured"
+                  ? "已配置"
+                  : "未配置"
               }
             />
             <SettingRow
-              label="Commerce commands"
+              label="电商命令"
               value={
                 data?.env.commerce_command_configured
-                  ? "configured"
-                  : "not configured"
+                  ? "已配置"
+                  : "未配置"
               }
             />
-            <SettingRow label="App URL" value={data?.env.app_url ?? "unset"} />
             <SettingRow
-              label="Last event"
+              label="App URL"
+              value={data?.env.app_url ?? "未设置"}
+            />
+            <SettingRow
+              label="最近事件"
               value={formatRecordDate(lastEvent?.received_at)}
             />
           </CardContent>
@@ -261,13 +263,13 @@ export default function RuntimePage() {
       <section className="grid gap-4">
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>Last Commerce Event</CardTitle>
+            <CardTitle>最近电商事件</CardTitle>
           </CardHeader>
           <CardContent>
             {lastEvent ? (
               <JsonBlock value={lastEvent} />
             ) : (
-              <EmptyState message="No commerce events recorded." />
+              <EmptyState message="暂无电商事件记录。" />
             )}
           </CardContent>
         </Card>
@@ -309,6 +311,6 @@ function SettingRow({ label, value }: { label: string; value: string }) {
 
 function formatRecordDate(value: unknown) {
   return typeof value === "string" || value instanceof Date
-    ? format(new Date(value), "MMM d, yyyy HH:mm:ss")
-    : "none";
+    ? format(new Date(value), "yyyy-MM-dd HH:mm:ss")
+    : "无";
 }
