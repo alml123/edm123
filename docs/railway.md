@@ -41,6 +41,13 @@ npx @railway/cli up     # 或接 GitHub：alml123/edm123 分支 cursor/ermes-mul
 
 部署后打开 `{APP_URL}/setup` 创建 owner，再填店铺与 Resend。
 
+## 当前实例（alml123）
+
+- 项目：`ermes-edm123`
+- `APP_URL`：https://web-production-239ab321.up.railway.app
+- 分支部署源：本地 `railway up` / 仓 `alml123/edm123` · `cursor/ermes-multi-store-1f92`
+- Docker：已去掉 BuildKit npm cache mount，以兼容 Railway 校验
+
 ## Webhook
 
 - Resend：`{APP_URL}/api/resend/webhook`
