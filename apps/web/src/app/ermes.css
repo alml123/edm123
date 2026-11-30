@@ -432,6 +432,37 @@ small {
 .store-switcher-hint {
   margin: 0 0 18px;
 }
+.pref-controls {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+.pref-controls.compact {
+  margin-bottom: 16px;
+}
+.pref-controls label {
+  display: grid;
+  gap: 4px;
+}
+.pref-controls span {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.pref-controls select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.auth-card .pref-controls {
+  margin: 0 0 22px;
+}
 .workspace-nav nav {
   display: grid;
   gap: 3px;

@@ -1,6 +1,8 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { PreferenceControls, usePreferences } from "@/lib/preferences";
+
 export function AuthForm({
   setup = false,
   requireSetupKey = false,
@@ -8,6 +10,7 @@ export function AuthForm({
   setup?: boolean;
   requireSetupKey?: boolean;
 }) {
+  const { t } = usePreferences();
   const router = useRouter(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -27,7 +30,7 @@ export function AuthForm({
       router.push(setup ? "/onboarding" : "/messaging");
       router.refresh();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not sign in");
+      setError(error instanceof Error ? error.message : t("signInFailed"));
     } finally {
       setBusy(false);
     }
@@ -38,31 +41,27 @@ export function AuthForm({
         <a className="wordmark" href="/">
           ermes<span>↗</span>
         </a>
-        <p className="eyebrow">YOUR STORE. YOUR MESSAGES.</p>
-        <h1>{setup ? "Make yourself at home." : "Welcome back."}</h1>
+        <PreferenceControls />
+        <p className="eyebrow">{t("brandTagline")}</p>
+        <h1>{setup ? t("createOwner") : t("welcomeBack")}</h1>
         <p className="muted">
-          {setup
-            ? "Create the owner account for this Ermes installation."
-            : "Sign in to your messaging workspace."}
+          {setup ? t("setupOwnerHint") : t("signInHint")}
         </p>
         <form onSubmit={submit}>
           {setup && requireSetupKey && (
             <label>
-              Setup key
+              {t("setupKey")}
               <input
                 name="setupToken"
                 type="password"
                 autoComplete="off"
                 required
               />
-              <small>
-                This installation requires a setup key. Use ERMES_SETUP_TOKEN
-                from your server’s .env file.
-              </small>
+              <small>{t("setupKeyHint")}</small>
             </label>
           )}
           <label>
-            Email address
+            {t("email")}
             <input
               name="email"
               type="email"
@@ -72,7 +71,7 @@ export function AuthForm({
             />
           </label>
           <label>
-            Password
+            {t("password")}
             <input
               name="password"
               type="password"
@@ -81,7 +80,7 @@ export function AuthForm({
               maxLength={128}
               required
             />
-            <small>At least 12 characters.</small>
+            <small>{t("passwordHint")}</small>
           </label>
           {error && (
             <p role="alert" className="error">
@@ -90,15 +89,15 @@ export function AuthForm({
           )}
           <button className="primary" disabled={busy}>
             {busy
-              ? "Please wait…"
+              ? t("pleaseWait")
               : setup
-                ? "Create your workspace"
-                : "Sign in"}
+                ? t("createWorkspace")
+                : t("signIn")}
             <span>→</span>
           </button>
         </form>
         <a className="source-link" href="https://github.com/giaggiola/Ermes">
-          Ermes source code · AGPLv3
+          {t("sourceAgpl")}
         </a>
       </div>
     </main>

@@ -9,39 +9,28 @@ import {
   StoreScopeProvider,
   useStoreScope,
 } from "@ermes/ui";
+import { PreferenceControls, usePreferences } from "@/lib/preferences";
 import { StandaloneErmesProvider } from "./image-picker";
 
-const links = [
-  ["", "总览"],
-  ["templates", "模板"],
-  ["campaigns", "活动"],
-  ["flows", "自动化"],
-  ["forms", "报名表单"],
-  ["profiles", "订阅者"],
-  ["segments", "分群"],
-  ["events", "活动记录"],
-  ["suppressions", "抑制名单"],
-  ["runtime", "发信设置"],
-] as const;
-
 function StoreSwitcher() {
+  const { t } = usePreferences();
   const { ready, stores, storeId, setStoreId, store } = useStoreScope();
   if (!ready) {
-    return <p className="store-switcher-hint">正在加载店铺…</p>;
+    return <p className="store-switcher-hint">{t("loadingStores")}</p>;
   }
   if (!stores.length) {
     return (
       <p className="store-switcher-hint">
-        尚未连接店铺。请先到{" "}
-        <Link href="/onboarding">连接与设置</Link> 添加。
+        {t("noStores")} <Link href="/onboarding">{t("connectionsSetup")}</Link>{" "}
+        {t("addStore")}
       </p>
     );
   }
   return (
     <label className="store-switcher">
-      <span>当前店铺</span>
+      <span>{t("currentStore")}</span>
       <select
-        aria-label="切换运营店铺"
+        aria-label={t("switchStore")}
         value={storeId ?? ""}
         onChange={(event) => setStoreId(event.target.value)}
       >
@@ -55,9 +44,41 @@ function StoreSwitcher() {
       {store?.shopDomain ? (
         <small>{store.shopDomain}</small>
       ) : (
-        <small>未绑定 Shopify 域名</small>
+        <small>{t("noShopifyDomain")}</small>
       )}
     </label>
+  );
+}
+
+function NavLinks() {
+  const { t } = usePreferences();
+  const path = usePathname();
+  const links = [
+    ["", t("navOverview")],
+    ["templates", t("navTemplates")],
+    ["campaigns", t("navCampaigns")],
+    ["flows", t("navFlows")],
+    ["forms", t("navForms")],
+    ["profiles", t("navSubscribers")],
+    ["segments", t("navSegments")],
+    ["events", t("navEvents")],
+    ["suppressions", t("navSuppressions")],
+    ["runtime", t("navRuntime")],
+  ] as const;
+  return (
+    <nav aria-label="primary">
+      {links.map(([route, label]) => (
+        <Link
+          key={route}
+          href={`/messaging${route ? "/" + route : ""}`}
+          aria-current={
+            path === `/messaging${route ? "/" + route : ""}` ? "page" : undefined
+          }
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -68,6 +89,7 @@ export function Workspace({
   children: ReactNode;
   email: string;
 }) {
+  const { t } = usePreferences();
   const [client] = useState(
     () =>
       new QueryClient({
@@ -87,27 +109,14 @@ export function Workspace({
                 <Link className="wordmark" href="/messaging">
                   ermes<span>↗</span>
                 </Link>
-                <p className="eyebrow">邮件运营工作台</p>
+                <p className="eyebrow">{t("workspaceEyebrow")}</p>
                 <StoreSwitcher />
-                <nav aria-label="主导航">
-                  {links.map(([route, label]) => (
-                    <Link
-                      key={route}
-                      href={`/messaging${route ? "/" + route : ""}`}
-                      aria-current={
-                        path === `/messaging${route ? "/" + route : ""}`
-                          ? "page"
-                          : undefined
-                      }
-                    >
-                      {label}
-                    </Link>
-                  ))}
-                </nav>
+                <PreferenceControls compact />
+                <NavLinks />
                 <div className="nav-bottom">
-                  <Link href="/onboarding">连接与设置 ↗</Link>
+                  <Link href="/onboarding">{t("installSettings")}</Link>
                   <a href="https://github.com/giaggiola/Ermes">
-                    源码 · AGPLv3
+                    {t("sourceCode")}
                   </a>
                   <small>{email}</small>
                   <button
@@ -117,7 +126,7 @@ export function Workspace({
                       router.refresh();
                     }}
                   >
-                    退出登录
+                    {t("signOut")}
                   </button>
                 </div>
               </aside>
@@ -129,8 +138,8 @@ export function Workspace({
                 }
               >
                 <div className="workspace-top">
-                  <span>ERMES / 私有工作台</span>
-                  <Link href="/onboarding">安装设置 ↗</Link>
+                  <span>{t("privateWorkspace")}</span>
+                  <Link href="/onboarding">{t("installSettings")}</Link>
                 </div>
                 {children}
               </main>

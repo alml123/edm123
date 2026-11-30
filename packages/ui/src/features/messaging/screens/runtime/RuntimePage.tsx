@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import {
   ImageIcon,
@@ -28,7 +28,114 @@ import { Label } from "../../../../components/ui/label";
 import { useErmesHost } from "../../../../host";
 import { useSettings, useUpdateSettings } from "../../use-admin";
 
+type UiLocale = "zh" | "en";
+
+const copy = {
+  zh: {
+    title: "运行时",
+    description: "发送、Resend 与电商事件的运营就绪状态。",
+    resendApi: "Resend API",
+    webhookSecret: "Webhook 密钥",
+    delivery: "发送",
+    publishedItems: "已发布项目",
+    mode: "模式",
+    unset: "未设置",
+    emailIdentity: "邮件身份",
+    autoDeliverHint:
+      "已启用流程与已排期活动会自动发送。暂停流程或取消活动即可停止发送。",
+    fromAddress: "发件地址",
+    senderName: "发件人名称",
+    emailLogo: "邮件 Logo",
+    emailLogoHint:
+      "使用公开 HTTPS PNG。显示宽度为 142 px，并以发件人名称作为回退文本。",
+    chooseAsset: "选择资源",
+    uploading: "上传中…",
+    remove: "移除",
+    logoAlt: "邮件 Logo 预览",
+    noLogoFallback: "未配置 Logo 时，邮件将使用发件人名称。",
+    source: "来源",
+    loading: "加载中",
+    saving: "保存中…",
+    saveSettings: "保存设置",
+    settingsSaved: "消息设置已保存。",
+    couldNotSave: "无法保存设置。",
+    couldNotSelectImage: "无法选择图片",
+    commerceIntegration: "电商集成",
+    incomingEvents: "入站事件",
+    commerceCommands: "电商命令",
+    appUrl: "App URL",
+    lastEvent: "最近事件",
+    configured: "已配置",
+    notConfigured: "未配置",
+    lastCommerceEvent: "最近电商事件",
+    noCommerceEvents: "暂无电商事件记录。",
+    none: "无",
+  },
+  en: {
+    title: "Runtime",
+    description:
+      "Operator readiness for delivery, Resend, and commerce events.",
+    resendApi: "Resend API",
+    webhookSecret: "Webhook Secret",
+    delivery: "Delivery",
+    publishedItems: "Published items",
+    mode: "Mode",
+    unset: "unset",
+    emailIdentity: "Email Identity",
+    autoDeliverHint:
+      "Active flows and scheduled campaigns deliver automatically. Pause the flow or cancel the campaign to stop delivery.",
+    fromAddress: "From address",
+    senderName: "Sender name",
+    emailLogo: "Email logo",
+    emailLogoHint:
+      "Use a public HTTPS PNG. It is displayed at 142 px wide with the sender name as its fallback text.",
+    chooseAsset: "Choose asset",
+    uploading: "Uploading…",
+    remove: "Remove",
+    logoAlt: "Email logo preview",
+    noLogoFallback:
+      "Emails will use the sender name when no logo is configured.",
+    source: "Source",
+    loading: "Loading",
+    saving: "Saving…",
+    saveSettings: "Save settings",
+    settingsSaved: "Messaging settings saved.",
+    couldNotSave: "Could not save settings.",
+    couldNotSelectImage: "Could not select an image",
+    commerceIntegration: "Commerce Integration",
+    incomingEvents: "Incoming events",
+    commerceCommands: "Commerce commands",
+    appUrl: "App URL",
+    lastEvent: "Last event",
+    configured: "configured",
+    notConfigured: "not configured",
+    lastCommerceEvent: "Last Commerce Event",
+    noCommerceEvents: "No commerce events recorded.",
+    none: "none",
+  },
+} as const;
+
+function useDocumentLocale(): UiLocale {
+  const [locale, setLocale] = useState<UiLocale>("zh");
+  useEffect(() => {
+    const sync = () => {
+      const lang = document.documentElement.lang || "zh-CN";
+      setLocale(lang.toLowerCase().startsWith("zh") ? "zh" : "en");
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["lang"],
+    });
+    return () => observer.disconnect();
+  }, []);
+  return locale;
+}
+
 export default function RuntimePage() {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const settings = useSettings();
   const updateSettings = useUpdateSettings();
   const data = settings.data;
@@ -50,10 +157,10 @@ export default function RuntimePage() {
     try {
       await updateSettings.mutateAsync(draft);
       setDraftOverride(null);
-      toast.success("消息设置已保存。");
+      toast.success(t.settingsSaved);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "无法保存设置。",
+        error instanceof Error ? error.message : t.couldNotSave,
       );
     }
   };
@@ -69,7 +176,7 @@ export default function RuntimePage() {
         }));
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "无法选择图片",
+        error instanceof Error ? error.message : t.couldNotSelectImage,
       );
     } finally {
       setLogoPending(false);
@@ -78,10 +185,7 @@ export default function RuntimePage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title="运行时"
-        description="发送、Resend 与电商事件的运营就绪状态。"
-      />
+      <PageHeader title={t.title} description={t.description} />
 
       {settings.error ? (
         <ErrorState
@@ -93,14 +197,14 @@ export default function RuntimePage() {
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           icon={<MailCheck className="size-4 text-muted-foreground" />}
-          label="Resend API"
+          label={t.resendApi}
           value={
             <StatusBadge value={data?.env.resend_api_key_configured ?? false} />
           }
         />
         <MetricCard
           icon={<KeyRound className="size-4 text-muted-foreground" />}
-          label="Webhook 密钥"
+          label={t.webhookSecret}
           value={
             <StatusBadge
               value={data?.env.resend_webhook_secret_configured ?? false}
@@ -109,27 +213,25 @@ export default function RuntimePage() {
         />
         <MetricCard
           icon={<PlugZap className="size-4 text-muted-foreground" />}
-          label="发送"
-          value="已发布项目"
+          label={t.delivery}
+          value={t.publishedItems}
         />
         <MetricCard
           icon={<Settings className="size-4 text-muted-foreground" />}
-          label="模式"
-          value={data?.env.commerce_mode ?? "未设置"}
+          label={t.mode}
+          value={data?.env.commerce_mode ?? t.unset}
         />
       </section>
 
       <section className="grid gap-4 xl:grid-cols-2">
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>邮件身份</CardTitle>
+            <CardTitle>{t.emailIdentity}</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 text-sm">
-            <p className="text-xs text-muted-foreground">
-              已启用流程与已排期活动会自动发送。暂停流程或取消活动即可停止发送。
-            </p>
+            <p className="text-xs text-muted-foreground">{t.autoDeliverHint}</p>
             <RuntimeField
-              label="发件地址"
+              label={t.fromAddress}
               onChange={(value) =>
                 setDraftOverride((current) => ({
                   ...(current ?? runtimeDraft),
@@ -139,7 +241,7 @@ export default function RuntimePage() {
               value={draft.email_from}
             />
             <RuntimeField
-              label="发件人名称"
+              label={t.senderName}
               onChange={(value) =>
                 setDraftOverride((current) => ({
                   ...(current ?? runtimeDraft),
@@ -150,10 +252,9 @@ export default function RuntimePage() {
             />
             <div className="grid gap-2">
               <div>
-                <Label htmlFor="messaging-email-logo-url">邮件 Logo</Label>
+                <Label htmlFor="messaging-email-logo-url">{t.emailLogo}</Label>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  使用公开 HTTPS PNG。显示宽度为 142
-                  px，并以发件人名称作为回退文本。
+                  {t.emailLogoHint}
                 </p>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -176,7 +277,7 @@ export default function RuntimePage() {
                   variant="outline"
                 >
                   <ImageIcon className="size-4" />
-                  {logoPending ? "上传中…" : "选择资源"}
+                  {logoPending ? t.uploading : t.chooseAsset}
                 </Button>
                 {draft.email_logo_url ? (
                   <Button
@@ -189,7 +290,7 @@ export default function RuntimePage() {
                     type="button"
                     variant="ghost"
                   >
-                    移除
+                    {t.remove}
                   </Button>
                 ) : null}
               </div>
@@ -197,27 +298,27 @@ export default function RuntimePage() {
                 <div className="flex min-h-24 items-center justify-center rounded-md border bg-white p-4">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    alt={`${draft.email_sender_name || "邮件"} Logo 预览`}
+                    alt={t.logoAlt}
                     className="h-auto max-h-16 w-auto max-w-full"
                     src={draft.email_logo_url}
                   />
                 </div>
               ) : (
                 <div className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
-                  未配置 Logo 时，邮件将使用发件人名称。
+                  {t.noLogoFallback}
                 </div>
               )}
             </div>
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs text-muted-foreground">
-                来源：{runtime?.source ?? "加载中"}
+                {t.source}: {runtime?.source ?? t.loading}
               </p>
               <Button
                 disabled={updateSettings.isPending}
                 onClick={() => void save()}
                 size="sm"
               >
-                {updateSettings.isPending ? "保存中…" : "保存设置"}
+                {updateSettings.isPending ? t.saving : t.saveSettings}
               </Button>
             </div>
           </CardContent>
@@ -225,36 +326,36 @@ export default function RuntimePage() {
 
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>电商集成</CardTitle>
+            <CardTitle>{t.commerceIntegration}</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
             <SettingRow
-              label="模式"
-              value={data?.env.commerce_mode ?? "未设置"}
+              label={t.mode}
+              value={data?.env.commerce_mode ?? t.unset}
             />
             <SettingRow
-              label="入站事件"
+              label={t.incomingEvents}
               value={
                 data?.env.commerce_event_secret_configured
-                  ? "已配置"
-                  : "未配置"
+                  ? t.configured
+                  : t.notConfigured
               }
             />
             <SettingRow
-              label="电商命令"
+              label={t.commerceCommands}
               value={
                 data?.env.commerce_command_configured
-                  ? "已配置"
-                  : "未配置"
+                  ? t.configured
+                  : t.notConfigured
               }
             />
             <SettingRow
-              label="App URL"
-              value={data?.env.app_url ?? "未设置"}
+              label={t.appUrl}
+              value={data?.env.app_url ?? t.unset}
             />
             <SettingRow
-              label="最近事件"
-              value={formatRecordDate(lastEvent?.received_at)}
+              label={t.lastEvent}
+              value={formatRecordDate(lastEvent?.received_at, t.none)}
             />
           </CardContent>
         </Card>
@@ -263,13 +364,13 @@ export default function RuntimePage() {
       <section className="grid gap-4">
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>最近电商事件</CardTitle>
+            <CardTitle>{t.lastCommerceEvent}</CardTitle>
           </CardHeader>
           <CardContent>
             {lastEvent ? (
               <JsonBlock value={lastEvent} />
             ) : (
-              <EmptyState message="暂无电商事件记录。" />
+              <EmptyState message={t.noCommerceEvents} />
             )}
           </CardContent>
         </Card>
@@ -309,8 +410,8 @@ function SettingRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatRecordDate(value: unknown) {
+function formatRecordDate(value: unknown, fallback: string) {
   return typeof value === "string" || value instanceof Date
     ? format(new Date(value), "yyyy-MM-dd HH:mm:ss")
-    : "无";
+    : fallback;
 }

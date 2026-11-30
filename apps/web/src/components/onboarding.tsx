@@ -10,14 +10,8 @@ import type {
   InstallationStatus,
   MerchantSettings,
 } from "@ermes/core/installation";
+import { PreferenceControls, usePreferences } from "@/lib/preferences";
 
-const steps = [
-  "Shopify",
-  "你的店铺",
-  "邮件发送",
-  "图片存储",
-  "可以开始了",
-];
 export function Onboarding({
   initial,
   shopifySetup,
@@ -27,6 +21,14 @@ export function Onboarding({
   shopifySetup: ShopifySetupInfo;
   initialStep?: number;
 }) {
+  const { t } = usePreferences();
+  const steps = [
+    t("stepShopify"),
+    t("stepStore"),
+    t("stepEmail"),
+    t("stepImages"),
+    t("stepReady"),
+  ];
   const [status, setStatus] = useState(initial),
     [step, setStep] = useState(initialStep),
     [busy, setBusy] = useState(false),
@@ -77,8 +79,7 @@ export function Onboarding({
       const result = await response.json();
       if (!response.ok) throw new Error(result.message);
       const refreshed = await fetch("/api/onboarding");
-      if (!refreshed.ok)
-        throw new Error("无法刷新设置状态。请重新加载页面以确认已保存的连接。");
+      if (!refreshed.ok) throw new Error(t("couldNotRefresh"));
       setStatus(await refreshed.json());
       if (name === "connect-shopify") {
         setMerchant((current) => ({
@@ -90,18 +91,14 @@ export function Onboarding({
         setReviewingShopify(true);
         setClientId("");
         setStep(1);
-        setNotice(
-          "店铺已连接。请核对下方导入的信息。发件人与 Logo 设置会保留。",
-        );
+        setNotice(t("storeConnected"));
       } else
         setNotice(
-          name === "merchant-and-sync"
-            ? "店铺信息已保存。Shopify 同步已开始。"
-            : "设置已保存。",
+          name === "merchant-and-sync" ? t("storeSavedSync") : t("settingsSaved"),
         );
       return true;
     } catch (error) {
-      setError(error instanceof Error ? error.message : "无法保存");
+      setError(error instanceof Error ? error.message : t("couldNotSave"));
       return false;
     } finally {
       setBusy(false);
@@ -133,19 +130,16 @@ export function Onboarding({
         <Link className="wordmark" href="/messaging">
           ermes<span>↗</span>
         </Link>
+        <PreferenceControls />
         <div>
-          <p className="eyebrow">开始配置</p>
-          <h1>
-            客户沟通的
-            <br />
-            统一工作台。
-          </h1>
-          <p>你的店铺、你的受众、你的基础设施。</p>
+          <p className="eyebrow">{t("setupLetsGo")}</p>
+          <h1>{t("setupHomeTitle")}</h1>
+          <p>{t("setupHomeSub")}</p>
         </div>
-        <nav aria-label="设置步骤">
+        <nav aria-label={t("setupStepsAria")}>
           {steps.map((name, index) => (
             <button
-              key={name}
+              key={`${index}-${name}`}
               disabled={busy}
               aria-current={step === index ? "step" : undefined}
               onClick={() => {
@@ -159,26 +153,22 @@ export function Onboarding({
             </button>
           ))}
         </nav>
-        <small>你可以随时回到这些设置。</small>
+        <small>{t("setupReturnHint")}</small>
       </aside>
       <main className="setup-main">
         <div className="setup-top">
-          <span>设置 / {String(step + 1).padStart(2, "0")}</span>
-          <Link href="/messaging">进入工作台 ↗</Link>
+          <span>SETUP / {String(step + 1).padStart(2, "0")}</span>
+          <Link href="/messaging">{t("setupExplore")}</Link>
         </div>
         {step === 1 && (
           <section>
-            <p className="eyebrow">个性化</p>
-            <h2>
-              {reviewingShopify ? "核对店铺信息。" : "告诉我们你的店铺。"}
-            </h2>
-            <p className="muted">这些信息会用于个性化邮件。之后随时可改。</p>
+            <p className="eyebrow">{t("makeItYours")}</p>
+            <h2>{reviewingShopify ? t("reviewStore") : t("tellStore")}</h2>
+            <p className="muted">{t("storeDetailsHint")}</p>
             {!reviewingShopify && (
               <div className="info-box">
-                <strong>已在使用 Shopify？</strong>
-                <p>
-                  可导入店铺名称、网址、时区与建议发件人。保存前请先核对。
-                </p>
+                <strong>{t("alreadyShopify")}</strong>
+                <p>{t("importShopifyHint")}</p>
                 <button
                   className="secondary"
                   disabled={busy}
@@ -189,15 +179,13 @@ export function Onboarding({
                   }}
                 >
                   {status.shopifyVerifiedAt
-                    ? "Shopify 连接"
-                    : "连接 Shopify"}{" "}
+                    ? t("shopifyConnection")
+                    : t("connectShopify")}{" "}
                   <span>→</span>
                 </button>
               </div>
             )}
-            {!reviewingShopify && (
-              <p className="small">或在下方手动填写信息。</p>
-            )}
+            {!reviewingShopify && <p className="small">{t("orManual")}</p>}
             <form
               onSubmit={(event) =>
                 void submit(
@@ -210,7 +198,7 @@ export function Onboarding({
               }
             >
               <label>
-                店铺名称
+                {t("storeName")}
                 <input
                   name="storeName"
                   {...field("storeName")}
@@ -220,7 +208,7 @@ export function Onboarding({
                 />
               </label>
               <label>
-                店铺网址
+                {t("storefrontUrl")}
                 <input
                   name="storefrontUrl"
                   type="url"
@@ -231,7 +219,7 @@ export function Onboarding({
               </label>
               <div className="form-grid">
                 <label>
-                  发件人名称
+                  {t("senderName")}
                   <input
                     name="senderName"
                     {...field("senderName")}
@@ -240,7 +228,7 @@ export function Onboarding({
                   />
                 </label>
                 <label>
-                  发件邮箱
+                  {t("senderEmail")}
                   <input
                     name="senderEmail"
                     type="email"
@@ -248,48 +236,41 @@ export function Onboarding({
                     placeholder="hello@yourstore.com"
                     required
                   />
-                  <small>
-                    请使用已验证发信域名上的地址。Shopify
-                    联系邮箱仅供参考。
-                  </small>
+                  <small>{t("senderEmailHint")}</small>
                 </label>
               </div>
               <label>
-                时区
+                {t("timezone")}
                 <input
                   name="timezone"
                   {...field("timezone")}
-                  placeholder="Pacific/Auckland"
+                  placeholder="Asia/Shanghai"
                   required
                 />
-                <small>
-                  例如 Pacific/Auckland、Asia/Shanghai 或 America/New_York。
-                </small>
+                <small>{t("timezoneHint")}</small>
               </label>
               <label>
-                Logo 网址 <span className="optional">可选</span>
+                {t("logoUrl")} <span className="optional">{t("optional")}</span>
                 <input
                   name="logoUrl"
                   type="url"
                   {...field("logoUrl")}
                   placeholder="https://yourstore.com/logo.png"
                 />
-                <small>
-                  如需邮件 Logo，请自行填写；不会从 Shopify 导入。
-                </small>
+                <small>{t("logoHint")}</small>
               </label>
               <button className="primary" disabled={busy}>
                 {busy
-                  ? "保存中…"
+                  ? t("saving")
                   : reviewingShopify && !status.shopifyConnectorActive
-                    ? "保存并开始同步"
-                    : "保存并继续"}{" "}
+                    ? t("saveStartSync")
+                    : t("saveContinue")}{" "}
                 <span>→</span>
               </button>
               {reviewingShopify && !status.shopifyConnectorActive && (
                 <p className="muted small">
-                  将导入客户、商品以及近 60 天订单。历史导入不会发信。新活动可触发已发布流程；邮件发送当前为
-                  {status.deliveryEnabled ? "已启用" : "已暂停"}。
+                  {t("importHistoryHint")}{" "}
+                  {status.deliveryEnabled ? t("enabled") : t("paused")}.
                 </p>
               )}
             </form>
@@ -297,25 +278,22 @@ export function Onboarding({
         )}
         {step === 2 && (
           <section>
-            <p className="eyebrow">稳定送达</p>
-            <h2>连接你的邮件服务商。</h2>
-            <p className="muted">
-              Ermes 使用你的 Resend 账户。启用发送前，请先在 Resend
-              验证发信域名。
-            </p>
+            <p className="eyebrow">{t("deliverConfidence")}</p>
+            <h2>{t("connectProvider")}</h2>
+            <p className="muted">{t("resendHint")}</p>
             <div className="info-box">
               <strong>
                 {status.deliveryEnabled
-                  ? "邮件发送已启用"
-                  : "邮件发送已暂停"}
+                  ? t("deliveryEnabled")
+                  : t("deliveryPaused")}
               </strong>
-              <p>保存凭据不会自动开启发送。</p>
+              <p>{t("saveCredsNoSend")}</p>
             </div>
             <form onSubmit={(event) => void submit(event, "integrations", 3)}>
               <label>
-                Resend API 密钥{" "}
+                {t("resendApiKey")}{" "}
                 <span className="optional">
-                  {status.credentials.resendApiKey ? "已保存" : ""}
+                  {status.credentials.resendApiKey ? t("saved") : ""}
                 </span>
                 <input
                   name="resendApiKey"
@@ -323,17 +301,17 @@ export function Onboarding({
                   autoComplete="new-password"
                   placeholder={
                     status.credentials.resendApiKey
-                      ? "留空以保留已保存的密钥"
+                      ? t("leaveBlankKeep")
                       : "re_…"
                   }
                 />
               </label>
               <label>
-                Resend Webhook 签名密钥{" "}
+                {t("resendWebhook")}{" "}
                 <span className="optional">
                   {status.credentials.resendWebhookSecret
-                    ? "已保存"
-                    : "设置阶段可选"}
+                    ? t("saved")
+                    : t("optionalDuringSetup")}
                 </span>
                 <input
                   name="resendWebhookSecret"
@@ -342,51 +320,46 @@ export function Onboarding({
                   placeholder="whsec_…"
                 />
                 <small>
-                  请在 Resend 配置将送达事件发送到{" "}
+                  {t("resendWebhookHint")}{" "}
                   <code>
                     {typeof window !== "undefined"
                       ? window.location.origin
                       : ""}
                     /api/resend/webhook
                   </code>
-                  。
+                  .
                 </small>
               </label>
-              <p className="muted small">
-                凭据会在存储前加密，之后不会再次显示。
-              </p>
+              <p className="muted small">{t("credsEncrypted")}</p>
               <button className="primary" disabled={busy}>
-                保存并继续 <span>→</span>
+                {t("saveContinue")} <span>→</span>
               </button>
             </form>
           </section>
         )}
         {step === 0 && (
           <section>
-            <p className="eyebrow">连接电商</p>
+            <p className="eyebrow">{t("connectCommerce")}</p>
             <h2>
               {status.shopifyVerifiedAt
-                ? "你的 Shopify 连接。"
-                : "连接你的 Shopify 店铺。"}
+                ? t("yourShopifyConnection")
+                : t("connectShopifyStore")}
             </h2>
-            <p className="muted">
-              一次配置即可接入自有店铺。Ermes
-              会检查权限并导入店铺信息，供你在同步前核对。
-            </p>
+            <p className="muted">{t("oneSetupHint")}</p>
             {status.shopifyVerifiedAt && (
               <div className="info-box">
                 <strong>{status.shopDomain}</strong>
                 <p>
                   {status.shopifyConnectorActive
-                    ? "Shopify 同步进行中。"
-                    : "已连接。同步已暂停。"}
+                    ? t("syncActive")
+                    : t("connectedPaused")}
                 </p>
                 <button
                   className="secondary"
                   disabled={busy}
                   onClick={() => void action("connect-shopify", {})}
                 >
-                  {busy ? "连接中…" : "核对店铺信息"}
+                  {busy ? t("connecting") : t("reviewStoreDetails")}
                 </button>
                 {status.merchant && (
                   <button
@@ -399,48 +372,47 @@ export function Onboarding({
                     }
                   >
                     {status.shopifyConnectorActive
-                      ? "暂停 Shopify 同步"
-                      : "开始 Shopify 同步"}
+                      ? t("pauseShopifySync")
+                      : t("startShopifySync")}
                   </button>
                 )}
                 <p>
-                  历史导入不会发信。新活动可触发已发布流程。邮件发送当前为
-                  {status.deliveryEnabled ? "已启用" : "已暂停"}。
+                  {t("historyNeverSends")}{" "}
+                  {status.deliveryEnabled ? t("enabled") : t("paused")}.
                 </p>
                 {status.shopifySync && (
                   <div className="small">
                     <p>
-                      {status.shopifySync.counts.customer ?? 0} 位客户 ·{" "}
-                      {status.shopifySync.counts.product ?? 0} 件商品 ·{" "}
-                      {status.shopifySync.counts.order ?? 0} 笔订单
+                      {status.shopifySync.counts.customer ?? 0} {t("customers")}{" "}
+                      · {status.shopifySync.counts.product ?? 0} {t("products")}{" "}
+                      · {status.shopifySync.counts.order ?? 0} {t("orders")}
                     </p>
                     <p>
-                      初始导入：
+                      {t("initialImport")}:{" "}
                       {status.shopifySync.completed.length === 3
-                        ? "已完成"
+                        ? t("complete")
                         : status.shopifySync.completed.join(", ") ||
-                          "等待 worker"}
+                          t("waitingWorker")}
                     </p>
                     <p>
-                      最近 Webhook：
+                      {t("lastWebhook")}:{" "}
                       {status.shopifySync.lastWebhookAt
                         ? new Date(
                             status.shopifySync.lastWebhookAt,
                           ).toLocaleString()
-                        : "尚未收到"}
+                        : t("notReceived")}
                     </p>
                     <p>
-                      结账扫描：
+                      {t("checkoutScan")}:{" "}
                       {status.shopifySync.lastRecoveryAt
                         ? new Date(
                             status.shopifySync.lastRecoveryAt,
                           ).toLocaleString()
-                        : "尚未运行"}
+                        : t("notRunYet")}
                     </p>
                     {status.shopifySync.failedJobs > 0 && (
                       <p className="error">
-                        有 {status.shopifySync.failedJobs}{" "}
-                        个任务等待重试。请检查 Shopify 应用权限。
+                        {status.shopifySync.failedJobs} {t("jobsRetry")}
                       </p>
                     )}
                     {status.shopifySync.error && (
@@ -457,13 +429,13 @@ export function Onboarding({
             >
               <summary>
                 {status.shopifyVerifiedAt
-                  ? "连接设置与配置指南"
-                  : "配置你的 Shopify 应用"}
+                  ? t("connectionSettings")
+                  : t("setUpShopifyApp")}
               </summary>
               <ShopifySetupGuide info={shopifySetup} clientId={clientId} />
               <form onSubmit={(event) => void submit(event, "connect-shopify")}>
                 <label>
-                  Shopify 域名
+                  {t("shopifyDomain")}
                   <input
                     name="shopDomain"
                     placeholder="your-store.myshopify.com"
@@ -472,12 +444,10 @@ export function Onboarding({
                     pattern="[a-zA-Z0-9][a-zA-Z0-9\-]*\.myshopify\.com"
                     readOnly={Boolean(status.shopifySync)}
                   />
-                  <small>
-                    可在 Shopify 的「设置 → 域名」中查看。
-                  </small>
+                  <small>{t("domainHint")}</small>
                 </label>
                 <label>
-                  Client ID
+                  {t("clientId")}
                   <input
                     name="shopifyClientId"
                     autoComplete="off"
@@ -488,13 +458,13 @@ export function Onboarding({
                     maxLength={256}
                     placeholder={
                       status.credentials.shopifyClientId
-                        ? "已保存 — 留空以保留"
-                        : "来自 Shopify 应用的设置页"
+                        ? t("savedLeaveBlank")
+                        : t("fromAppSettings")
                     }
                   />
                 </label>
                 <label>
-                  Client secret
+                  {t("clientSecret")}
                   <input
                     name="shopifyClientSecret"
                     type="password"
@@ -504,21 +474,17 @@ export function Onboarding({
                     maxLength={512}
                     placeholder={
                       status.credentials.shopifyClientSecret
-                        ? "已保存 — 留空以保留"
-                        : "来自 Shopify 应用的设置页"
+                        ? t("savedLeaveBlank")
+                        : t("fromAppSettings")
                     }
                   />
-                  <small>
-                    存储前会加密。空白字段将保留已保存的凭据。
-                  </small>
+                  <small>{t("encryptedBlankKeep")}</small>
                 </label>
                 <button className="primary" disabled={busy}>
-                  {busy ? "正在检查权限并导入…" : "连接店铺"} <span>→</span>
+                  {busy ? t("checkingImport") : t("connectStore")}{" "}
+                  <span>→</span>
                 </button>
-                <p className="muted small">
-                  一步完成权限检查与店铺信息导入。应用与店铺须属于同一
-                  Shopify 组织。
-                </p>
+                <p className="muted small">{t("sameOrgHint")}</p>
               </form>
             </details>
             {status.shopifyVerifiedAt && status.shopDomain && (
@@ -535,20 +501,16 @@ export function Onboarding({
               }}
             >
               {status.shopifyVerifiedAt && status.merchant
-                ? "继续配置图片存储 →"
-                : "先手动设置 →"}
+                ? t("continueImages")
+                : t("setupManual")}
             </button>
           </section>
         )}
         {step === 3 && (
           <section>
-            <p className="eyebrow">图片库</p>
-            <h2>连接图片存储。</h2>
-            <p className="muted">
-              使用你的 Cloudinary
-              账户上传报名表单与邮件 Logo
-              所需图片。更新或重启 Ermes 后图片仍可用。
-            </p>
+            <p className="eyebrow">{t("imageLibrary")}</p>
+            <h2>{t("connectImageStorage")}</h2>
+            <p className="muted">{t("cloudinaryHint")}</p>
             <div className="info-box">
               <strong>
                 {[
@@ -556,28 +518,24 @@ export function Onboarding({
                   "cloudinaryApiKey",
                   "cloudinaryApiSecret",
                 ].every((key) => status.credentials[key])
-                  ? "Cloudinary 凭据已保存"
-                  : "尚未配置图片上传"}
+                  ? t("cloudinarySaved")
+                  : t("uploadsNotConfigured")}
               </strong>
-              <p>
-                请在 Cloudinary
-                控制台查看 cloud name、API key 与 API
-                secret。上传的图片将可公开访问。
-              </p>
+              <p>{t("cloudinaryFindHint")}</p>
               <a
                 href="https://console.cloudinary.com/"
                 target="_blank"
                 rel="noreferrer"
                 className="underline"
               >
-                打开 Cloudinary 控制台 ↗
+                {t("openCloudinary")}
               </a>
             </div>
             <form onSubmit={(event) => void submit(event, "integrations", 4)}>
               <label>
-                Cloud name{" "}
+                {t("cloudName")}{" "}
                 <span className="optional">
-                  {status.credentials.cloudinaryCloudName ? "已保存" : ""}
+                  {status.credentials.cloudinaryCloudName ? t("saved") : ""}
                 </span>
                 <input
                   name="cloudinaryCloudName"
@@ -585,15 +543,15 @@ export function Onboarding({
                   pattern="[a-z0-9_-]{1,128}"
                   placeholder={
                     status.credentials.cloudinaryCloudName
-                      ? "留空以保留已保存的 cloud name"
-                      : "你的 Cloudinary cloud name"
+                      ? t("leaveBlankKeepCloud")
+                      : t("cloudName")
                   }
                 />
               </label>
               <label>
-                API key{" "}
+                {t("apiKey")}{" "}
                 <span className="optional">
-                  {status.credentials.cloudinaryApiKey ? "已保存" : ""}
+                  {status.credentials.cloudinaryApiKey ? t("saved") : ""}
                 </span>
                 <input
                   name="cloudinaryApiKey"
@@ -602,15 +560,15 @@ export function Onboarding({
                   pattern="[0-9]{5,64}"
                   placeholder={
                     status.credentials.cloudinaryApiKey
-                      ? "留空以保留已保存的密钥"
-                      : "Cloudinary API key"
+                      ? t("leaveBlankKeepCloud")
+                      : t("apiKey")
                   }
                 />
               </label>
               <label>
-                API secret{" "}
+                {t("apiSecret")}{" "}
                 <span className="optional">
-                  {status.credentials.cloudinaryApiSecret ? "已保存" : ""}
+                  {status.credentials.cloudinaryApiSecret ? t("saved") : ""}
                 </span>
                 <input
                   name="cloudinaryApiSecret"
@@ -620,16 +578,14 @@ export function Onboarding({
                   maxLength={512}
                   placeholder={
                     status.credentials.cloudinaryApiSecret
-                      ? "留空以保留已保存的密钥"
-                      : "Cloudinary API secret"
+                      ? t("leaveBlankKeepCloud")
+                      : t("apiSecret")
                   }
                 />
               </label>
-              <p className="muted small">
-                凭据会在存储前加密。空白字段保留已保存值。首次上传会校验连接。
-              </p>
+              <p className="muted small">{t("firstUploadChecks")}</p>
               <button className="primary" disabled={busy}>
-                保存并继续 <span>→</span>
+                {t("saveContinue")} <span>→</span>
               </button>
             </form>
             <button
@@ -641,33 +597,31 @@ export function Onboarding({
                 setNotice("");
               }}
             >
-              暂时跳过 — 使用已有图片网址 →
+              {t("skipImages")}
             </button>
           </section>
         )}
         {step === 4 && (
           <section>
-            <p className="eyebrow">下一步</p>
-            <h2>工作台已就绪，可以开始探索。</h2>
-            <p className="muted">
-              创建模板、整理订阅者并设计第一个流程。一切默认从草稿开始。
-            </p>
+            <p className="eyebrow">{t("nextChapter")}</p>
+            <h2>{t("workspaceReady")}</h2>
+            <p className="muted">{t("buildDrafts")}</p>
             <div className="checklist">
               <p>
-                <span>{status.merchant ? "✓" : "○"}</span> 店铺与发件人信息
+                <span>{status.merchant ? "✓" : "○"}</span> {t("checkStoreSender")}
               </p>
               <p>
                 <span>{status.credentials.resendApiKey ? "✓" : "○"}</span>{" "}
-                邮件服务商凭据
+                {t("checkProvider")}
               </p>
               <p>
-                <span>{status.shopifyVerifiedAt ? "✓" : "○"}</span> Shopify
-                凭据已验证
+                <span>{status.shopifyVerifiedAt ? "✓" : "○"}</span>{" "}
+                {t("checkShopifyVerified")}
               </p>
               <p>
-                <span>{status.shopifyConnectorActive ? "✓" : "○"}</span> Shopify
-                同步
-                {status.shopifyConnectorActive ? "进行中" : "已暂停"}
+                <span>{status.shopifyConnectorActive ? "✓" : "○"}</span>{" "}
+                {t("checkShopifySync")}{" "}
+                {status.shopifyConnectorActive ? t("active") : t("paused")}
               </p>
               <p>
                 <span>
@@ -679,7 +633,7 @@ export function Onboarding({
                     ? "✓"
                     : "○"}
                 </span>{" "}
-                图片存储凭据
+                {t("checkImages")}
               </p>
             </div>
             {status.shopifyVerifiedAt && status.shopDomain && (
@@ -688,16 +642,13 @@ export function Onboarding({
             <div className="info-box">
               <strong>
                 {status.deliveryEnabled
-                  ? "正式发信已启用"
-                  : "发信已暂停"}
+                  ? t("liveSending")
+                  : t("sendingPaused")}
               </strong>
-              <p>
-                仅在 Resend
-                发信域名验证通过后启用。之后已发布流程与已排期活动可发送真实邮件。
-              </p>
+              <p>{t("enableAfterVerify")}</p>
               <label className="checkbox-label">
                 <input id="confirmed-sender" type="checkbox" />{" "}
-                我已在 Resend 验证发件域名。
+                {t("confirmSender")}
               </label>
               <button
                 className="secondary"
@@ -714,12 +665,12 @@ export function Onboarding({
                 }
               >
                 {status.deliveryEnabled
-                  ? "暂停邮件发送"
-                  : "启用邮件发送"}
+                  ? t("pauseDelivery")
+                  : t("enableDelivery")}
               </button>
             </div>
             <Link className="primary" href="/messaging">
-              打开工作台 <span>↗</span>
+              {t("openWorkspace")} <span>↗</span>
             </Link>
           </section>
         )}
