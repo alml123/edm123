@@ -30,6 +30,30 @@ export const ermesInstallation = pgTable(
   (table) => [check("ermes_installation_singleton", sql`${table.id} = 1`)],
 );
 
+/** One connected Shopify store (and its Resend sender) inside this installation. */
+export const ermesStores = pgTable(
+  "ermes_store",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    shopDomain: text("shop_domain"),
+    merchant: jsonb("merchant"),
+    credentials: jsonb("credentials").notNull().default({}),
+    deliveryEnabled: boolean("delivery_enabled").notNull().default(false),
+    shopifyVerifiedAt: timestamp("shopify_verified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("ermes_store_shop_domain_unique").on(table.shopDomain),
+    index("ermes_store_updated").on(table.updatedAt, table.id),
+  ],
+);
+
 export const ermesAdmin = pgTable("ermes_admin", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),

@@ -66,6 +66,10 @@
       "types": "./dist/installation.d.ts",
       "default": "./dist/installation.js"
     },
+    "./stores": {
+      "types": "./dist/stores.d.ts",
+      "default": "./dist/stores.js"
+    },
     "./secret-box": {
       "types": "./dist/secret-box.d.ts",
       "default": "./dist/secret-box.js"

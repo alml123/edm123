@@ -105,17 +105,17 @@ export async function saveMerchant(input: unknown) {
 }
 export async function saveIntegrations(input: unknown) {
   const parsed = integrationInputSchema.parse(input);
-  if (parsed.shopDomain) {
-    const previous = await installationRow();
-    if (
-      previous.shop_domain &&
-      parsed.shopDomain !== previous.shop_domain &&
-      (await getPool().query("SELECT 1 FROM shopify_connector LIMIT 1"))
-        .rowCount
-    )
-      throw new Error(
-        "This installation is linked to one store. Use a separate Ermes installation for another store.",
-      );
+  const previous = await installationRow();
+  // Legacy onboarding still updates the singleton. Additional shops must use
+  // /api/stores so each store keeps its own Shopify/Resend credentials.
+  if (
+    parsed.shopDomain &&
+    previous.shop_domain &&
+    parsed.shopDomain !== previous.shop_domain
+  ) {
+    throw new Error(
+      "This legacy setup path updates the primary store only. Create another store via /api/stores for a second Shopify domain.",
+    );
   }
   const credentials: Record<string, string> = {};
   for (const key of credentialKeys)
@@ -128,6 +128,66 @@ export async function saveIntegrations(input: unknown) {
       Object.keys(parsed).some((key) => key.startsWith("shop")),
     ],
   );
+  // Keep the primary ermes_store row in sync when it already exists.
+  const primary = (
+    await getPool().query(
+      "SELECT id FROM ermes_store ORDER BY created_at ASC, id ASC LIMIT 1",
+    )
+  ).rows[0];
+  if (primary) {
+    await getPool().query(
+      `UPDATE ermes_store SET
+        credentials=credentials || $2::jsonb,
+        shop_domain=COALESCE($3, shop_domain),
+        shopify_verified_at=CASE WHEN $4 THEN NULL ELSE shopify_verified_at END,
+        updated_at=now()
+      WHERE id=$1`,
+      [
+        primary.id,
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(credentials).filter(([key]) =>
+              [
+                "resendApiKey",
+                "resendWebhookSecret",
+                "shopifyClientId",
+                "shopifyClientSecret",
+              ].includes(key),
+            ),
+          ),
+        ),
+        parsed.shopDomain ?? null,
+        Object.keys(parsed).some((key) => key.startsWith("shop")),
+      ],
+    );
+  } else if (
+    parsed.shopDomain ||
+    Object.keys(credentials).some((key) =>
+      ["resendApiKey", "shopifyClientId", "shopifyClientSecret"].includes(key),
+    )
+  ) {
+    await getPool().query(
+      `INSERT INTO ermes_store(id,name,shop_domain,credentials)
+       VALUES($1,$2,$3,$4::jsonb)`,
+      [
+        `store_${randomUUID().replace(/-/g, "")}`,
+        parsed.shopDomain ?? "Primary store",
+        parsed.shopDomain ?? null,
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(credentials).filter(([key]) =>
+              [
+                "resendApiKey",
+                "resendWebhookSecret",
+                "shopifyClientId",
+                "shopifyClientSecret",
+              ].includes(key),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
   return installationStatus();
 }
 export async function getCredential(key: (typeof credentialKeys)[number]) {

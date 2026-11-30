@@ -113,6 +113,13 @@
       "when": 1790668273536,
       "tag": "0015_organic_prowler",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1793500000000,
+      "tag": "0016_ermes_stores",
+      "breakpoints": true
     }
   ]
 }
