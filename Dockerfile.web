@@ -11,7 +11,7 @@ COPY packages/db/package*.json packages/db/
 COPY packages/ui/package*.json packages/ui/
 COPY packages/shopify/package*.json packages/shopify/
 
-RUN --mount=type=cache,target=/root/.npm npm ci
+RUN npm ci
 
 FROM node:22-alpine AS builder
 WORKDIR /app
