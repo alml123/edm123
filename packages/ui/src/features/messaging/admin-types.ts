@@ -2,6 +2,7 @@ export type JsonRecord = Record<string, unknown>;
 
 export interface SignupForm {
   id: string;
+  store_id?: string;
   name: string;
   type: "popup" | "flyout" | "embedded" | "full-page";
   status: "draft" | "published";

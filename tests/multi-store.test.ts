@@ -43,4 +43,5 @@ test("messaging tables declare store_id in the drizzle schema", async () => {
   assert.ok(schema.emailFlows.storeId);
   assert.ok(schema.emailSegments.storeId);
   assert.ok(schema.emailTemplates.storeId);
+  assert.ok(schema.signupForms.storeId);
 });

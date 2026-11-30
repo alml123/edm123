@@ -649,6 +649,9 @@ export const signupForms = pgTable(
   {
     draftVersionId: text("draft_version_id"),
     id: text("id").primaryKey(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
     type: signupFormType("type").notNull().default("popup"),
     status: signupFormStatus("status").notNull().default("draft"),
@@ -665,6 +668,7 @@ export const signupForms = pgTable(
     index("IDX_signup_form_status").on(table.status),
     index("IDX_signup_form_type").on(table.type),
     index("IDX_signup_form_status_type").on(table.status, table.type),
+    index("IDX_signup_form_store_id").on(table.storeId),
   ],
 );
 

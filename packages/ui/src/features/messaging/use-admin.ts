@@ -198,12 +198,14 @@ export function useCampaignAnalytics(campaignId?: string) {
 }
 
 export function useSignupForms() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("signup-forms").then(
-        collection<SignupForm>("signup_forms"),
-      ),
-    queryKey: ["messaging", "signup-forms"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("signup-forms", storeId),
+      ).then(collection<SignupForm>("signup_forms")),
+    queryKey: ["messaging", "signup-forms", storeId],
   });
 }
 
@@ -405,6 +407,7 @@ export function useAdminCreate<TInput extends Record<string, unknown>>(
           "email-subscribers",
           "email-segments",
           "email-templates",
+          "signup-forms",
         ].includes(resource)
           ? { ...input, store_id: storeId }
           : input;

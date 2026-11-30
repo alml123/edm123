@@ -4,7 +4,7 @@ import {
   createDefaultSignupForm,
   type SignupFormType,
 } from "@ermes/core/signup-form-schema";
-import { getMessagingService } from "@ermes/db";
+import { getMessagingService, resolveStoreId } from "@ermes/db";
 
 import { handleRouteError, parseBody } from "@/lib/http";
 import { enforcePublicRateLimit } from "@/lib/public-security";
@@ -27,11 +27,16 @@ export async function GET(request: NextRequest) {
     const type = resolveType(requestedType);
     const allowFallback =
       request.nextUrl.searchParams.get("fallback") !== "false";
+    const storeId = await resolveStoreId({
+      storeId: request.nextUrl.searchParams.get("store_id"),
+      shopDomain: request.nextUrl.searchParams.get("shop"),
+      fallbackToPrimary: true,
+    });
     const service = getMessagingService();
     const form =
       requestedType === "overlay"
-        ? await service.getActiveOverlaySignupForm()
-        : await service.getActiveSignupForm(type);
+        ? await service.getActiveOverlaySignupForm(storeId)
+        : await service.getActiveSignupForm(type, storeId);
 
     if (!form) {
       if (!allowFallback) {

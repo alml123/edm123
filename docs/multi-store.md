@@ -22,16 +22,16 @@ These tables carry a required `store_id` (FK to `ermes_store`):
 
 - `email_subscriber` — unique on `(store_id, email)` when active
 - `email_campaign`, `email_flow`
-- `email_segment`, `email_template` (needed so audiences and creative stay
-  store-local; segment refresh only evaluates that store's subscribers)
+- `email_segment`, `email_template` (audiences and creative stay store-local)
+- `signup_form` (published overlay/popup/flyout resolved per shop → store)
 
-Operator UI: the messaging sidebar has a **当前店铺** switcher (Simplified
-Chinese nav). List/create hooks send `store_id` for the active store.
+Operator UI: the messaging sidebar has a store switcher and zh/en + theme
+controls. List/create hooks send `store_id` for the active store.
 
 - Campaign and flow sends resolve that row's store and call **that store's**
   Resend API key + sender.
 - Shopify customer sync and storefront signup attach subscribers to the store
-  matching the shop domain.
+  matching the shop domain; storefront form fetch uses the same mapping.
 
 ## Auth note
 

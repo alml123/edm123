@@ -29,7 +29,12 @@ function formToken(shop: string, id: string, version: string, expires: number) {
 }
 export async function storefrontForm(shop: string) {
   await requireConnector(shop);
-  const form = await getMessagingService().getActiveOverlaySignupForm();
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    fallbackToPrimary: false,
+  });
+  const form =
+    await getMessagingService().getActiveOverlaySignupForm(storeId);
   if (!form) return { form: null };
   return {
     form: {
@@ -48,7 +53,12 @@ export async function storefrontForm(shop: string) {
   };
 }
 async function validateForm(shop: string, input: Json) {
-  const form = await getMessagingService().getActiveOverlaySignupForm();
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    fallbackToPrimary: false,
+  });
+  const form =
+    await getMessagingService().getActiveOverlaySignupForm(storeId);
   if (
     !form ||
     form.id !== input.form_id ||

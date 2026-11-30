@@ -2184,10 +2184,20 @@ export class MessagingService {
   }
 
   async createSignupForms(rows: AnyRecord[]) {
+    const fallbackStoreId = await primaryStoreId();
+    const scoped = rows.map((row) => {
+      const storeId =
+        typeof row.store_id === "string"
+          ? row.store_id
+          : typeof row.storeId === "string"
+            ? row.storeId
+            : fallbackStoreId;
+      return { ...row, store_id: storeId };
+    });
     const created = await createRows(
       this.db,
       tableConfigs.signupForms.table,
-      rows,
+      scoped,
       tableConfigs.signupForms.prefix,
     );
     for (const row of created) {
@@ -2236,20 +2246,25 @@ export class MessagingService {
 
   // The single published form of a given type that the storefront should render.
   // Most-recently published wins if more than one is somehow live.
-  async getActiveSignupForm(type: SignupFormType = "popup") {
+  async getActiveSignupForm(
+    type: SignupFormType = "popup",
+    storeId?: string,
+  ) {
     const rows = await listRows(this.db, tableConfigs.signupForms.table, {
       type,
       status: "published",
+      ...(storeId ? { store_id: storeId } : {}),
     });
     return this.publishedSignupForm(this.latestPublishedSignupForm(rows));
   }
 
-  // Popup and flyout share the global storefront overlay slot. Only one can be
-  // active at a time, so the most recently published supported overlay wins.
-  async getActiveOverlaySignupForm() {
+  // Popup and flyout share the storefront overlay slot per store. Only one can
+  // be active at a time, so the most recently published supported overlay wins.
+  async getActiveOverlaySignupForm(storeId?: string) {
     const rows = await listRows(this.db, tableConfigs.signupForms.table, {
       status: "published",
       type: ["popup", "flyout"],
+      ...(storeId ? { store_id: storeId } : {}),
     });
     return this.publishedSignupForm(this.latestPublishedSignupForm(rows));
   }
