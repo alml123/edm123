@@ -1,5 +1,9 @@
 import { getPool } from "@ermes/db";
-import { shopifyClient, type ShopifyClient } from "./client.js";
+import {
+  loadShopifyCredentials,
+  shopifyClient,
+  ShopifyClient,
+} from "./client.js";
 import { connector, flushCommerceOutbox } from "./store.js";
 import { reconcileCheckouts, dispatchRecoveries } from "./recovery.js";
 import { syncResourcePage } from "./catalog.js";
@@ -8,9 +12,7 @@ import { collectConsentChanges, drainConsentCommands } from "./commands.js";
 
 import { cleanupShopifyData } from "./configuration.js";
 
-export async function runShopifyTick(client?: ShopifyClient) {
-  await cleanupShopifyData();
-  const active = client ?? (await shopifyClient());
+async function runShopifyTickForClient(active: ShopifyClient) {
   const shop = active.credentials.shop;
   if (!(await connector(shop))?.enabled) return;
   const db = await getPool().connect(),
@@ -65,5 +67,41 @@ export async function runShopifyTick(client?: ShopifyClient) {
         lock,
       ]);
     db.release();
+  }
+}
+
+export async function runShopifyTick(client?: ShopifyClient) {
+  await cleanupShopifyData();
+  if (client) {
+    await runShopifyTickForClient(client);
+    return;
+  }
+  const enabled = (
+    await getPool().query(
+      "SELECT shop_domain FROM shopify_connector WHERE enabled=true ORDER BY shop_domain",
+    )
+  ).rows as { shop_domain: string }[];
+  if (!enabled.length) {
+    // Preserve single-store behaviour before any connector rows exist.
+    try {
+      await runShopifyTickForClient(await shopifyClient());
+    } catch {
+      // No credentials configured yet.
+    }
+    return;
+  }
+  for (const row of enabled) {
+    try {
+      const credentials = await loadShopifyCredentials(row.shop_domain);
+      await runShopifyTickForClient(new ShopifyClient(credentials));
+    } catch {
+      await getPool().query(
+        "UPDATE shopify_connector SET last_error=$2,updated_at=now() WHERE shop_domain=$1",
+        [
+          row.shop_domain,
+          "Store credentials need attention; check Shopify connection.",
+        ],
+      );
+    }
   }
 }

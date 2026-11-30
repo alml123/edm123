@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { unseal } from "@ermes/core/secret-box";
-import { installationRow } from "@ermes/db";
+import {
+  installationRow,
+  storeRow,
+  storeRowByShopDomain,
+} from "@ermes/db";
 
 export type Json = Record<string, any>;
 export interface ShopifyCredentials {
@@ -12,16 +16,45 @@ export const API_VERSION = "2026-07";
 export const READ_SCOPES = ["read_orders", "read_customers", "read_products"];
 const tokenCache = new Map<string, { value: string; expiresAt: number }>();
 
-export async function loadShopifyCredentials(): Promise<ShopifyCredentials> {
+function readSealed(
+  credentials: Record<string, string>,
+  key: string,
+): string {
+  return credentials[key] ? unseal(credentials[key], key) : "";
+}
+
+export async function loadShopifyCredentials(
+  shopDomain?: string,
+): Promise<ShopifyCredentials> {
+  if (shopDomain) {
+    const store = await storeRowByShopDomain(shopDomain);
+    if (store) {
+      return {
+        shop: store.shop_domain ?? shopDomain,
+        clientId: readSealed(store.credentials, "shopifyClientId"),
+        clientSecret: readSealed(store.credentials, "shopifyClientSecret"),
+      };
+    }
+  }
   const row = await installationRow();
-  const read = (key: string) =>
-    row.credentials[key] ? unseal(row.credentials[key], key) : "";
   return {
-    shop: row.shop_domain ?? "",
-    clientId: read("shopifyClientId"),
-    clientSecret: read("shopifyClientSecret"),
+    shop: shopDomain ?? row.shop_domain ?? "",
+    clientId: readSealed(row.credentials, "shopifyClientId"),
+    clientSecret: readSealed(row.credentials, "shopifyClientSecret"),
   };
 }
+
+export async function loadShopifyCredentialsForStore(
+  storeId: string,
+): Promise<ShopifyCredentials> {
+  const store = await storeRow(storeId);
+  return {
+    shop: store.shop_domain ?? "",
+    clientId: readSealed(store.credentials, "shopifyClientId"),
+    clientSecret: readSealed(store.credentials, "shopifyClientSecret"),
+  };
+}
+
 export class ShopifyClient {
   constructor(
     readonly credentials: ShopifyCredentials,
@@ -127,6 +160,9 @@ export class ShopifyClient {
     return { shop: data.shop, scopes: scopes as string[] };
   }
 }
-export async function shopifyClient() {
-  return new ShopifyClient(await loadShopifyCredentials());
+export async function shopifyClient(shopDomain?: string) {
+  return new ShopifyClient(await loadShopifyCredentials(shopDomain));
+}
+export async function shopifyClientForStore(storeId: string) {
+  return new ShopifyClient(await loadShopifyCredentialsForStore(storeId));
 }

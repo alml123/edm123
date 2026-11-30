@@ -3,7 +3,11 @@ import {
   merchantSettingsSchema,
 } from "@ermes/core/installation";
 import { seal, unseal } from "@ermes/core/secret-box";
-import { installationRow } from "@ermes/db";
+import {
+  installationRow,
+  markStoreShopifyVerified,
+  storeRow,
+} from "@ermes/db";
 import { ShopifyClient, type Json } from "./client.js";
 import { CONNECTOR_SCOPES } from "./configuration.js";
 import { transaction } from "./store.js";
@@ -51,14 +55,14 @@ export async function connectShopify(
     clientSecret: parsed.shopifyClientSecret ?? read("shopifyClientSecret"),
   };
   const client = new ShopifyClient(credentials, request);
-  // Avoid making requests to a different store once this installation has imported data.
+  // Legacy onboarding remains primary-store only. Additional shops use connectShopifyStore.
   await transaction(async (db) => {
     if (
       !sameShop &&
       (await db.query("SELECT 1 FROM shopify_connector LIMIT 1")).rowCount
     )
       throw new Error(
-        "This installation is linked to one store. Use a separate Ermes installation for another store.",
+        "This legacy setup path updates the primary store only. Create another store via /api/stores for a second Shopify domain.",
       );
   });
   const { shop: details, scopes } = await client.profile();
@@ -92,7 +96,7 @@ export async function connectShopify(
       (await db.query("SELECT 1 FROM shopify_connector LIMIT 1")).rowCount
     )
       throw new Error(
-        "This installation is linked to one store. Use a separate Ermes installation for another store.",
+        "This legacy setup path updates the primary store only. Create another store via /api/stores for a second Shopify domain.",
       );
     const updated: Record<string, string> = {};
     for (const [key, value] of [
@@ -105,6 +109,74 @@ export async function connectShopify(
       "UPDATE ermes_installation SET credentials=credentials || $1::jsonb,shop_domain=$2,shopify_verified_at=now(),updated_at=now() WHERE id=1",
       [JSON.stringify(updated), shop],
     );
+    const primary = (
+      await db.query(
+        "SELECT id FROM ermes_store ORDER BY created_at ASC, id ASC LIMIT 1 FOR UPDATE",
+      )
+    ).rows[0];
+    if (primary) {
+      await db.query(
+        `UPDATE ermes_store SET
+          credentials=credentials || $2::jsonb,
+          shop_domain=$3,
+          shopify_verified_at=now(),
+          updated_at=now()
+        WHERE id=$1`,
+        [primary.id, JSON.stringify(updated), shop],
+      );
+    }
   });
   return { shopName: details.name, scopes, profile };
+}
+
+/** Connect or rotate Shopify credentials for a specific ermes_store row. */
+export async function connectShopifyStore(
+  storeId: string,
+  input: unknown,
+  request: typeof fetch = fetch,
+) {
+  const parsed = connectionSchema.parse(input);
+  const previous = await storeRow(storeId);
+  const shop = parsed.shopDomain ?? previous.shop_domain;
+  if (!shop) throw new Error("Enter the store myshopify.com domain");
+  const sameShop = shop === previous.shop_domain;
+  const read = (key: string) =>
+    sameShop && previous.credentials[key]
+      ? unseal(previous.credentials[key], key)
+      : "";
+  const credentials = {
+    shop,
+    clientId: parsed.shopifyClientId ?? read("shopifyClientId"),
+    clientSecret: parsed.shopifyClientSecret ?? read("shopifyClientSecret"),
+  };
+  const client = new ShopifyClient(credentials, request);
+  await transaction(async (db) => {
+    const conflict = (
+      await db.query(
+        "SELECT id FROM ermes_store WHERE shop_domain=$1 AND id<>$2",
+        [shop, storeId],
+      )
+    ).rows[0];
+    if (conflict)
+      throw new Error("Another store already uses this Shopify domain");
+  });
+  const { shop: details, scopes } = await client.profile();
+  const missing = CONNECTOR_SCOPES.filter(
+    (scope) =>
+      !scopes.includes(scope) &&
+      !(
+        scope.startsWith("read_") &&
+        scopes.includes(scope.replace("read_", "write_"))
+      ),
+  );
+  if (missing.length)
+    throw new Error(
+      `Add these Shopify app permissions, release the version and approve the updated access: ${missing.join(", ")}`,
+    );
+  const profile = shopifyStoreProfile(details);
+  await markStoreShopifyVerified(storeId, shop, {
+    clientId: credentials.clientId,
+    clientSecret: credentials.clientSecret,
+  });
+  return { storeId, shopName: details.name, scopes, profile };
 }
