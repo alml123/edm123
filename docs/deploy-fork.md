@@ -50,3 +50,16 @@ Webhook 与 App Proxy 需指向上述 `APP_URL`。跨商家 / 跨 org 安装见�
 - 拉代码后：`npm run db:migrate`（或 Compose 启动时由 web 迁移）
 - 同时备份数据库与 `.env`（加密密钥丢失则无法解密已存凭据）
 - 许可：AGPL-3.0-only（见 `LICENSE`、`NOTICE`）
+
+## 7. 临时公网（Cloudflare quick tunnel）
+
+本 Cloud Agent 环境**不能**用 Cursor `publish-app`（run 未绑定可发布仓）。可用 `cloudflared tunnel --url http://127.0.0.1:3025` 暴露本机 web：
+
+1. 本机 Postgres + `npm run db:migrate`
+2. `APP_URL` 设为隧道给出的 `https://*.trycloudflare.com`
+3. 启动 `dev:web`（3025）与 `dev:worker`
+4. 浏览器打开 `{APP_URL}/setup` 创建首个 owner（未设 `ERMES_SETUP_TOKEN` 时无需安装密钥）
+
+Webhook 基址：`{APP_URL}/api/resend/webhook`、Shopify webhook 指向同一 `APP_URL`。
+
+**限制**：quick tunnel 无 SLA，URL 重启会变；Agent VM 结束后不可用。Shopify 生产 Webhook 请改用命名 Cloudflare Tunnel 或长期主机 + 固定 HTTPS 域名。
