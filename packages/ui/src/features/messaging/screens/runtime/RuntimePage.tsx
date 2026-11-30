@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { format } from "date-fns";
 import {
   ImageIcon,
@@ -27,8 +27,7 @@ import { Input } from "../../../../components/ui/input";
 import { Label } from "../../../../components/ui/label";
 import { useErmesHost } from "../../../../host";
 import { useSettings, useUpdateSettings } from "../../use-admin";
-
-type UiLocale = "zh" | "en";
+import { useDocumentLocale } from "../../use-document-locale";
 
 const copy = {
   zh: {
@@ -114,24 +113,6 @@ const copy = {
     none: "none",
   },
 } as const;
-
-function useDocumentLocale(): UiLocale {
-  const [locale, setLocale] = useState<UiLocale>("zh");
-  useEffect(() => {
-    const sync = () => {
-      const lang = document.documentElement.lang || "zh-CN";
-      setLocale(lang.toLowerCase().startsWith("zh") ? "zh" : "en");
-    };
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["lang"],
-    });
-    return () => observer.disconnect();
-  }, []);
-  return locale;
-}
 
 export default function RuntimePage() {
   const locale = useDocumentLocale();

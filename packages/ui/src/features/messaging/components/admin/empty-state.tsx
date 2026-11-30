@@ -1,25 +1,45 @@
+"use client";
+
 import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 
 import { Button } from "../../../../components/ui/button";
 import { MessagingAdminError } from "../../admin-api";
+import { useDocumentLocale } from "../../use-document-locale";
 
-export function EmptyState({
-  message = "No records yet.",
-}: {
-  message?: string;
-}) {
+const copy = {
+  zh: {
+    empty: "暂无记录。",
+    loading: "正在加载消息数据",
+    loadFailed: "无法加载消息数据。",
+    rateLimited: "消息接口触发限流",
+    unavailable: "消息服务暂时不可用",
+    requestFailed: "消息请求失败",
+    request: "请求",
+    tryAgain: "重试",
+  },
+  en: {
+    empty: "No records yet.",
+    loading: "Loading messaging data",
+    loadFailed: "Messaging data could not be loaded.",
+    rateLimited: "Messaging is rate limited",
+    unavailable: "Messaging is temporarily unavailable",
+    requestFailed: "Messaging request failed",
+    request: "Request",
+    tryAgain: "Try again",
+  },
+} as const;
+
+export function EmptyState({ message }: { message?: string }) {
+  const locale = useDocumentLocale();
   return (
     <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-      {message}
+      {message ?? copy[locale].empty}
     </div>
   );
 }
 
-export function LoadingState({
-  label = "Loading messaging data",
-}: {
-  label?: string;
-}) {
+export function LoadingState({ label }: { label?: string }) {
+  const locale = useDocumentLocale();
   return (
     <div
       aria-live="polite"
@@ -27,7 +47,7 @@ export function LoadingState({
       role="status"
     >
       <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />
-      <span>{label}…</span>
+      <span>{label ?? copy[locale].loading}…</span>
     </div>
   );
 }
@@ -41,15 +61,16 @@ export function ErrorState({
   message?: string;
   onRetry?: () => void;
 }) {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const adminError = error instanceof MessagingAdminError ? error : null;
-  const description =
-    message ?? error?.message ?? "Messaging data could not be loaded.";
+  const description = message ?? error?.message ?? t.loadFailed;
   const title =
     adminError?.status === 429
-      ? "Messaging is rate limited"
+      ? t.rateLimited
       : adminError?.status === 503 || adminError?.status === 502
-        ? "Messaging is temporarily unavailable"
-        : "Messaging request failed";
+        ? t.unavailable
+        : t.requestFailed;
 
   return (
     <div
@@ -66,7 +87,7 @@ export function ErrorState({
           <p className="text-muted-foreground">{description}</p>
           {adminError?.requestId ? (
             <p className="font-mono text-xs text-muted-foreground">
-              Request {adminError.requestId}
+              {t.request} {adminError.requestId}
             </p>
           ) : null}
         </div>
@@ -74,7 +95,7 @@ export function ErrorState({
       {onRetry ? (
         <Button className="w-fit" onClick={onRetry} size="sm" variant="outline">
           <RefreshCw aria-hidden="true" className="size-4" />
-          Try again
+          {t.tryAgain}
         </Button>
       ) : null}
     </div>
