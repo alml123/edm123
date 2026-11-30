@@ -35,3 +35,10 @@ test("store integration schema keeps Resend and Shopify keys per store", () => {
     }),
   );
 });
+
+test("messaging tables declare store_id in the drizzle schema", async () => {
+  const schema = await import("../packages/db/dist/schema.js");
+  assert.ok(schema.emailSubscribers.storeId);
+  assert.ok(schema.emailCampaigns.storeId);
+  assert.ok(schema.emailFlows.storeId);
+});

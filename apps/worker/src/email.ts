@@ -1,4 +1,4 @@
-import { deliveryCredentials } from "@ermes/db";
+import type { MessagingService } from "@ermes/db";
 import { Resend } from "resend";
 
 import {
@@ -6,7 +6,6 @@ import {
   type MessageKind,
   renderHandlebarsTemplate,
 } from "@ermes/core";
-import type { MessagingService } from "@ermes/db";
 
 interface SendRenderedEmailInput {
   campaignId?: string;
@@ -19,6 +18,7 @@ interface SendRenderedEmailInput {
   messageKind: MessageKind;
   metadata?: Record<string, unknown>;
   subject: string;
+  storeId?: string | null;
   subscriberEmail: string;
   smartSendingHours?: number;
   template: Record<string, unknown>;
@@ -31,15 +31,33 @@ interface SendRenderedEmailInput {
   unsubscribeUrl?: string;
 }
 
+async function resolveStoreIdForSend(
+  service: MessagingService,
+  input: SendRenderedEmailInput,
+) {
+  if (typeof input.storeId === "string" && input.storeId) return input.storeId;
+  if (input.campaignId) {
+    const campaign = await service.retrieveEmailCampaign(input.campaignId);
+    if (typeof campaign.store_id === "string") return campaign.store_id;
+  }
+  if (input.flowId) {
+    const flow = await service.retrieveEmailFlow(input.flowId);
+    if (typeof flow.store_id === "string") return flow.store_id;
+  }
+  return null;
+}
+
 export async function sendRenderedEmail(
   service: MessagingService,
   input: SendRenderedEmailInput,
 ) {
-  const { apiKey } = await deliveryCredentials();
+  const storeId = await resolveStoreIdForSend(service, input);
+  const deliveryAccount = await service.resolveDeliveryAccount(storeId);
   const runtime = await service.getRuntimeSettings();
-  const senderName = runtime.emailSenderName;
-  const senderEmail = runtime.emailFrom;
+  const senderName = deliveryAccount.senderName || runtime.emailSenderName;
+  const senderEmail = deliveryAccount.senderEmail || runtime.emailFrom;
   const from = `${senderName} <${senderEmail}>`;
+  const apiKey = deliveryAccount.apiKey;
   const eventId = input.idempotencyKey;
   const claimed = await service.claimDelivery({
     campaignId: input.campaignId,
@@ -101,6 +119,7 @@ export async function sendRenderedEmail(
             skip_category: "smart_sending",
             skip_reason: contact.reason,
             smart_sending_hours: input.smartSendingHours,
+            store_id: storeId ?? undefined,
           },
           provider_event_id: `skip:${input.idempotencyKey}:smart-sending`,
           subscriber_email: input.subscriberEmail,
@@ -156,7 +175,11 @@ export async function sendRenderedEmail(
       error: result.error.message,
       eventId,
       provider: "resend",
-      request: { subject: input.subject, to: input.subscriberEmail },
+      request: {
+        subject: input.subject,
+        to: input.subscriberEmail,
+        store_id: storeId ?? undefined,
+      },
       status: "failed",
     });
     await service.failDelivery(input.idempotencyKey, result.error.message);
@@ -167,7 +190,11 @@ export async function sendRenderedEmail(
     deliveredAt: new Date(),
     eventId,
     provider: "resend",
-    request: { subject: input.subject, to: input.subscriberEmail },
+    request: {
+      subject: input.subject,
+      to: input.subscriberEmail,
+      store_id: storeId ?? undefined,
+    },
     response: { message_id: result.data?.id },
     status: "delivered",
   });
@@ -182,6 +209,7 @@ export async function sendRenderedEmail(
       idempotency_key: input.idempotencyKey,
       message_kind: input.messageKind,
       provider: "resend",
+      store_id: storeId ?? undefined,
     },
     subscriber_email: input.subscriberEmail,
     template_id: String(input.template.id),

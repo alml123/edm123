@@ -1,4 +1,9 @@
 import { installationRow } from "./installation.js";
+import {
+  primaryStoreId,
+  resolveStoreId,
+  storeDeliveryCredentials,
+} from "./stores.js";
 import { createHash, randomBytes } from "node:crypto";
 
 import {
@@ -329,6 +334,7 @@ const keyAliases: Record<string, string> = {
   state: "state",
   step_key: "stepKey",
   steps_snapshot: "stepsSnapshot",
+  store_id: "storeId",
   subscriber_email: "subscriberEmail",
   subscriber_id: "subscriberId",
   subscriber_filter: "subscriberFilter",
@@ -996,9 +1002,16 @@ export class MessagingService {
   }
 
   async createEmailFlows(rows: AnyRecord[]) {
-    const sanitized = rows.map(
-      ({ graph_document: _graphDocument, ...row }) => row,
-    );
+    const fallbackStoreId = await primaryStoreId();
+    const sanitized = rows.map(({ graph_document: _graphDocument, ...row }) => {
+      const storeId =
+        typeof row.store_id === "string"
+          ? row.store_id
+          : typeof row.storeId === "string"
+            ? row.storeId
+            : fallbackStoreId;
+      return { ...row, store_id: storeId };
+    });
     const created = await createRows(
       this.db,
       tableConfigs.emailFlows.table,
@@ -1302,7 +1315,16 @@ export class MessagingService {
   }
 
   async createEmailSubscribers(rows: AnyRecord[]) {
-    const sanitized = rows.map(({ _consent_source: _source, ...row }) => row);
+    const fallbackStoreId = await primaryStoreId();
+    const sanitized = rows.map(({ _consent_source: _source, ...row }) => {
+      const storeId =
+        typeof row.store_id === "string"
+          ? row.store_id
+          : typeof row.storeId === "string"
+            ? row.storeId
+            : fallbackStoreId;
+      return { ...row, store_id: storeId };
+    });
     const created = await createRows(
       this.db,
       tableConfigs.emailSubscribers.table,
@@ -1840,10 +1862,20 @@ export class MessagingService {
   }
 
   async createEmailCampaigns(rows: AnyRecord[]) {
+    const fallbackStoreId = await primaryStoreId();
+    const scoped = rows.map((row) => {
+      const storeId =
+        typeof row.store_id === "string"
+          ? row.store_id
+          : typeof row.storeId === "string"
+            ? row.storeId
+            : fallbackStoreId;
+      return { ...row, store_id: storeId };
+    });
     const created = await createRows(
       this.db,
       tableConfigs.emailCampaigns.table,
-      rows,
+      scoped,
       tableConfigs.emailCampaigns.prefix,
     );
     for (const row of created) {
@@ -2241,17 +2273,27 @@ export class MessagingService {
       last_name?: string;
       lastName?: string;
       source?: string;
+      store_id?: string;
+      storeId?: string;
       properties?: SubscriberProperties;
     } = {},
   ) {
     const normalizedEmail = normalizeEmail(email);
     const firstName = options.first_name ?? options.firstName;
     const lastName = options.last_name ?? options.lastName;
+    const storeId = await resolveStoreId({
+      storeId: options.store_id ?? options.storeId,
+      shopDomain:
+        typeof options.properties?.shopify_shop === "string"
+          ? options.properties.shopify_shop
+          : undefined,
+    });
 
     await this.clearSuppression(normalizedEmail, "unsubscribe");
     let subscriber = (
       await this.listEmailSubscribers({
         email: normalizedEmail,
+        store_id: storeId,
       })
     )[0];
 
@@ -2264,6 +2306,7 @@ export class MessagingService {
           id: createId("emsub"),
           lastName: lastName ?? null,
           properties: options.properties ?? null,
+          storeId,
           subscribed: true,
           subscribedAt: new Date(),
           subscriptionSource: options.source ?? null,
@@ -2287,6 +2330,7 @@ export class MessagingService {
       subscriber = (
         await this.listEmailSubscribers({
           email: normalizedEmail,
+          store_id: storeId,
         })
       )[0];
       if (!subscriber) {
@@ -2340,8 +2384,12 @@ export class MessagingService {
     // transition. Refresh before merging metadata so we do not reset the
     // winner's subscribed_at timestamp.
     const current =
-      (await this.listEmailSubscribers({ email: normalizedEmail }))[0] ??
-      subscriber;
+      (
+        await this.listEmailSubscribers({
+          email: normalizedEmail,
+          store_id: storeId,
+        })
+      )[0] ?? subscriber;
     const updated = await this.updateEmailSubscribers({
       id: current.id,
       ...(firstName ? { first_name: firstName } : {}),
@@ -2446,11 +2494,47 @@ export class MessagingService {
     return link ?? null;
   }
 
-  getActiveFlowsForEvent(triggerEvent: string) {
+  getActiveFlowsForEvent(triggerEvent: string, storeId?: string) {
     return this.listEmailFlows({
       status: "active",
       trigger_event: triggerEvent,
+      ...(storeId ? { store_id: storeId } : {}),
     });
+  }
+
+  async resolveDeliveryAccount(storeId?: string | null) {
+    if (storeId) {
+      const delivery = await storeDeliveryCredentials(storeId);
+      return {
+        apiKey: delivery.apiKey,
+        senderEmail: delivery.senderEmail,
+        senderName: delivery.senderName,
+        storeId,
+      };
+    }
+    const installation = await installationRow();
+    if (!installation.delivery_enabled) {
+      const { EmailDeliveryDisabledError } = await import(
+        "@ermes/core/installation"
+      );
+      throw new EmailDeliveryDisabledError();
+    }
+    const { unseal } = await import("@ermes/core/secret-box");
+    const apiKey = installation.credentials.resendApiKey
+      ? unseal(installation.credentials.resendApiKey, "resendApiKey")
+      : process.env.RESEND_API_KEY;
+    const runtime = await this.getRuntimeSettings();
+    if (!apiKey || !runtime.emailFrom) {
+      throw new Error(
+        "Configure the email provider and sender before enabling delivery",
+      );
+    }
+    return {
+      apiKey,
+      senderEmail: runtime.emailFrom,
+      senderName: runtime.emailSenderName,
+      storeId: null as string | null,
+    };
   }
 
   async logEmailEvent(data: {
@@ -2537,10 +2621,30 @@ export class MessagingService {
     messageKind: MessageKind = "marketing",
     sourceEventId?: string,
   ): Promise<FlowTriggerResult[]> {
-    const flows = await this.getActiveFlowsForEvent(triggerEvent);
+    const shopDomain =
+      typeof context.shop === "string"
+        ? context.shop
+        : typeof context.shopify_shop === "string"
+          ? context.shopify_shop
+          : typeof context.shop_domain === "string"
+            ? context.shop_domain
+            : null;
+    const storeId =
+      typeof context.store_id === "string"
+        ? context.store_id
+        : typeof context.storeId === "string"
+          ? context.storeId
+          : shopDomain
+            ? await resolveStoreId({
+                shopDomain,
+                fallbackToPrimary: false,
+              }).catch(() => undefined)
+            : undefined;
+    const flows = await this.getActiveFlowsForEvent(triggerEvent, storeId);
     const normalizedEmail = normalizeEmail(email);
     const subscribers = await this.listEmailSubscribers({
       email: normalizedEmail,
+      ...(storeId ? { store_id: storeId } : {}),
     });
     const subscriber = subscribers[0] ?? null;
     const results: FlowTriggerResult[] = [];
@@ -2611,9 +2715,13 @@ export class MessagingService {
     return this.updateEmailFlowRuns({ id: flowRunId, status: "cancelled" });
   }
 
-  async getFilteredSubscribers(filter: CampaignFilter | null) {
+  async getFilteredSubscribers(
+    filter: CampaignFilter | null,
+    storeId?: string,
+  ) {
     const allSubscribers = await this.listEmailSubscribers({
       subscribed: true,
+      ...(storeId ? { store_id: storeId } : {}),
     });
     if (!filter || Object.keys(filter).length === 0) {
       return allSubscribers;
@@ -2681,8 +2789,11 @@ export class MessagingService {
     });
   }
 
-  async previewCampaignAudience(filter: CampaignFilter | null) {
-    const subscribers = await this.getFilteredSubscribers(filter);
+  async previewCampaignAudience(
+    filter: CampaignFilter | null,
+    storeId?: string,
+  ) {
+    const subscribers = await this.getFilteredSubscribers(filter, storeId);
     return { count: subscribers.length };
   }
 

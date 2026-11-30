@@ -106,6 +106,37 @@ export async function storeRow(id: string): Promise<StoreRow> {
   return rows[0] as StoreRow;
 }
 
+export async function primaryStoreId(): Promise<string> {
+  const { rows } = await getPool().query(
+    "SELECT id FROM ermes_store ORDER BY created_at ASC, id ASC LIMIT 1",
+  );
+  if (!rows[0]?.id) {
+    throw new Error("Create a store before managing messaging data");
+  }
+  return String(rows[0].id);
+}
+
+export async function requireStoreId(storeId: string): Promise<string> {
+  const id = storeId.trim();
+  if (!id) throw new Error("store_id is required");
+  await storeRow(id);
+  return id;
+}
+
+export async function resolveStoreId(input?: {
+  storeId?: string | null;
+  shopDomain?: string | null;
+  fallbackToPrimary?: boolean;
+}): Promise<string> {
+  if (input?.storeId) return requireStoreId(input.storeId);
+  if (input?.shopDomain) {
+    const store = await storeRowByShopDomain(input.shopDomain);
+    if (store) return store.id;
+  }
+  if (input?.fallbackToPrimary !== false) return primaryStoreId();
+  throw new Error("Could not resolve store_id");
+}
+
 export async function storeRowByShopDomain(
   shopDomain: string,
 ): Promise<StoreRow | undefined> {

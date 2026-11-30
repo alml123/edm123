@@ -1,4 +1,8 @@
-import { getPool, getMessagingService } from "@ermes/db";
+import {
+  getPool,
+  getMessagingService,
+  resolveStoreId,
+} from "@ermes/db";
 import type { ShopifyClient, Json } from "./client.js";
 import {
   transaction,
@@ -157,26 +161,28 @@ export async function syncCustomer(shop: string, customer: Json) {
   if (!saved.changed && saved.previous) customer = saved.previous;
   const email = emailOf(customer.defaultEmailAddress?.emailAddress);
   if (!email) return;
+  const storeId = await resolveStoreId({ shopDomain: shop });
   const optedIn = customer.defaultEmailAddress?.marketingState === "SUBSCRIBED";
   await transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-      `shopify-subscriber:${email}`,
+      `shopify-subscriber:${storeId}:${email}`,
     ]);
     // Respect deleted records and all existing local opt-outs. Imports never call
     // subscribeWithStatus, clear suppressions, or trigger newsletter flows.
     const existing = (
       await db.query(
-        "SELECT * FROM email_subscriber WHERE email=$1 ORDER BY deleted_at NULLS FIRST LIMIT 1",
-        [email],
+        "SELECT * FROM email_subscriber WHERE store_id=$1 AND email=$2 ORDER BY deleted_at NULLS FIRST LIMIT 1",
+        [storeId, email],
       )
     ).rows[0];
     if (existing?.deleted_at) return;
     const properties = { shopify_customer_id: customer.id, shopify_shop: shop };
     if (!existing) {
       const inserted = await db.query(
-        `INSERT INTO email_subscriber(id,email,first_name,last_name,properties,subscribed,subscribed_at,subscription_source) VALUES($1,$2,$3,$4,$5,$6,$7,'shopify-import') ON CONFLICT DO NOTHING RETURNING id`,
+        `INSERT INTO email_subscriber(id,store_id,email,first_name,last_name,properties,subscribed,subscribed_at,subscription_source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'shopify-import') ON CONFLICT DO NOTHING RETURNING id`,
         [
           `emsub_${stableId(shop, email).slice(0, 32)}`,
+          storeId,
           email,
           customer.firstName ?? null,
           customer.lastName ?? null,

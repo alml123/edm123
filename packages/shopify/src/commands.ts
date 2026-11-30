@@ -177,10 +177,18 @@ export async function collectConsentChanges(client: ShopifyClient) {
 export async function syncConsent(client: ShopifyClient, p: Json) {
   const email = emailOf(p.email);
   if (!email) return;
+  const store = (
+    await getPool().query(
+      "SELECT id FROM ermes_store WHERE shop_domain=$1 LIMIT 1",
+      [client.credentials.shop],
+    )
+  ).rows[0];
   const local = (
     await getPool().query(
-      "SELECT subscribed,deleted_at,first_name FROM email_subscriber WHERE email=$1 ORDER BY deleted_at NULLS FIRST LIMIT 1",
-      [email],
+      store
+        ? "SELECT subscribed,deleted_at,first_name FROM email_subscriber WHERE store_id=$1 AND email=$2 ORDER BY deleted_at NULLS FIRST LIMIT 1"
+        : "SELECT subscribed,deleted_at,first_name FROM email_subscriber WHERE email=$1 ORDER BY deleted_at NULLS FIRST LIMIT 1",
+      store ? [store.id, email] : [email],
     )
   ).rows[0];
   const latest = (

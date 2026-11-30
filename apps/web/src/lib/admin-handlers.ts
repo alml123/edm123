@@ -1,4 +1,3 @@
-import { deliveryCredentials } from "@ermes/db";
 import { NextResponse, type NextRequest } from "next/server";
 import { Resend } from "resend";
 import { z } from "zod";
@@ -308,7 +307,15 @@ export async function dispatchAdminPOST(
     if (path[0] === "email-campaigns" && path[1] === "preview-audience") {
       const filter =
         (body.filter as Record<string, unknown> | null | undefined) ?? null;
-      return NextResponse.json(await service.previewCampaignAudience(filter));
+      const storeId =
+        typeof body.store_id === "string"
+          ? body.store_id
+          : typeof body.storeId === "string"
+            ? body.storeId
+            : undefined;
+      return NextResponse.json(
+        await service.previewCampaignAudience(filter, storeId),
+      );
     }
 
     if (path[0] === "email-segments" && path[1] === "preview") {
@@ -654,11 +661,16 @@ async function sendTestEmail(
     contextData,
   );
 
-  const { apiKey } = await deliveryCredentials();
-
-  const senderName = runtime.emailSenderName;
-  const senderEmail = runtime.emailFrom;
-  const result = await new Resend(apiKey).emails.send(
+  const storeId =
+    typeof body.store_id === "string"
+      ? body.store_id
+      : typeof body.storeId === "string"
+        ? body.storeId
+        : undefined;
+  const delivery = await service.resolveDeliveryAccount(storeId);
+  const senderName = delivery.senderName || runtime.emailSenderName;
+  const senderEmail = delivery.senderEmail || runtime.emailFrom;
+  const result = await new Resend(delivery.apiKey).emails.send(
     {
       from: `${senderName} <${senderEmail}>`,
       html,
@@ -726,11 +738,12 @@ async function sendCampaignTestEmail(
     contextData,
   );
 
-  const { apiKey } = await deliveryCredentials();
-
-  const senderName = runtime.emailSenderName;
-  const senderEmail = runtime.emailFrom;
-  const result = await new Resend(apiKey).emails.send(
+  const storeId =
+    typeof campaign.store_id === "string" ? campaign.store_id : undefined;
+  const delivery = await service.resolveDeliveryAccount(storeId);
+  const senderName = delivery.senderName || runtime.emailSenderName;
+  const senderEmail = delivery.senderEmail || runtime.emailFrom;
+  const result = await new Resend(delivery.apiKey).emails.send(
     {
       from: `${senderName} <${senderEmail}>`,
       html,

@@ -1,4 +1,3 @@
-import { deliveryCredentials } from "@ermes/db";
 import { createHash } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -42,7 +41,11 @@ export async function POST(request: NextRequest) {
   if (rateLimited) return rateLimited;
   const service = getMessagingService();
   const subscriber = (await service.listEmailSubscribers({ email }))[0];
-  const delivery = await deliveryCredentials().catch(() => null);
+  const storeId =
+    typeof subscriber?.store_id === "string" ? subscriber.store_id : undefined;
+  const delivery = await service
+    .resolveDeliveryAccount(storeId)
+    .catch(() => null);
   if (subscriber && process.env.PREFERENCE_TOKEN_SECRET && delivery) {
     const runtime = await service.getRuntimeSettings();
     const token = createPreferenceToken({
@@ -57,8 +60,8 @@ export async function POST(request: NextRequest) {
       .update(email)
       .digest("hex")
       .slice(0, 24);
-    const senderName = runtime.emailSenderName;
-    const senderEmail = runtime.emailFrom;
+    const senderName = delivery.senderName || runtime.emailSenderName;
+    const senderEmail = delivery.senderEmail || runtime.emailFrom;
     await new Resend(delivery.apiKey).emails
       .send(
         {

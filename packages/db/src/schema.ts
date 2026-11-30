@@ -233,6 +233,9 @@ export const emailFlows = pgTable(
   {
     draftVersionId: text("draft_version_id"),
     id: text("id").primaryKey(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
     description: text("description"),
     messageKind: text("message_kind").notNull().default("marketing"),
@@ -253,6 +256,12 @@ export const emailFlows = pgTable(
     index("IDX_email_flow_status").on(table.status),
     index("IDX_email_flow_trigger_event").on(table.triggerEvent),
     index("IDX_email_flow_status_trigger").on(table.status, table.triggerEvent),
+    index("IDX_email_flow_store_id").on(table.storeId),
+    index("IDX_email_flow_store_status_trigger").on(
+      table.storeId,
+      table.status,
+      table.triggerEvent,
+    ),
   ],
 );
 
@@ -314,6 +323,9 @@ export const emailSubscribers = pgTable(
   "email_subscriber",
   {
     id: text("id").primaryKey(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     email: text("email").notNull(),
     firstName: text("first_name"),
     lastName: text("last_name"),
@@ -325,12 +337,13 @@ export const emailSubscribers = pgTable(
     ...timestamps,
   },
   (table) => [
-    uniqueIndex("IDX_email_subscriber_email_unique")
-      .on(table.email)
+    uniqueIndex("IDX_email_subscriber_store_email_unique")
+      .on(table.storeId, table.email)
       .where(sql`deleted_at IS NULL`),
     index("IDX_email_subscriber_deleted_at").on(table.deletedAt),
     index("IDX_email_subscriber_subscribed").on(table.subscribed),
     index("IDX_email_subscriber_source").on(table.subscriptionSource),
+    index("IDX_email_subscriber_store_id").on(table.storeId),
   ],
 );
 
@@ -456,6 +469,9 @@ export const emailCampaigns = pgTable(
   {
     draftRevisionId: text("draft_revision_id"),
     id: text("id").primaryKey(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
     subject: text("subject").notNull(),
     templateId: text("template_id").notNull(),
@@ -477,6 +493,7 @@ export const emailCampaigns = pgTable(
     index("IDX_email_campaign_deleted_at").on(table.deletedAt),
     index("IDX_email_campaign_status").on(table.status),
     index("IDX_email_campaign_scheduled_at").on(table.scheduledAt),
+    index("IDX_email_campaign_store_id").on(table.storeId),
   ],
 );
 

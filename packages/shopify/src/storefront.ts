@@ -1,6 +1,10 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { getMessagingService, installationRow } from "@ermes/db";
+import {
+  getMessagingService,
+  installationRow,
+  resolveStoreId,
+} from "@ermes/db";
 import { isDisposableEmail, isValidEmail } from "@ermes/core/validation";
 import { opaqueKey } from "./security.js";
 import { bindCart } from "./recovery.js";
@@ -95,9 +99,10 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
   await requireConnector(shop);
   await validateForm(shop, p);
   const settings = await installationRow();
+  const storeId = await resolveStoreId({ shopDomain: shop });
   return transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-      `shopify-subscriber:${p.email}`,
+      `shopify-subscriber:${storeId}:${p.email}`,
     ]);
     const event = await db.query(
       "INSERT INTO shopify_form_event(id,form_id,event_type) VALUES($1,$2,'submitted') ON CONFLICT DO NOTHING RETURNING id",
@@ -106,8 +111,8 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
     if (!event.rowCount) return { success: true, already_subscribed: true };
     const previous = (
       await db.query(
-        "SELECT * FROM email_subscriber WHERE email=$1 AND deleted_at IS NULL FOR UPDATE",
-        [p.email],
+        "SELECT * FROM email_subscriber WHERE store_id=$1 AND email=$2 AND deleted_at IS NULL FOR UPDATE",
+        [storeId, p.email],
       )
     ).rows[0];
     const now = new Date(),
@@ -115,8 +120,15 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
     const welcome = !previous?.subscribed;
     if (!previous)
       await db.query(
-        "INSERT INTO email_subscriber(id,email,first_name,subscribed,subscribed_at,subscription_source) VALUES($1,$2,$3,true,$4,'storefront-form')",
-        [id, p.email, p.first_name ?? null, now],
+        "INSERT INTO email_subscriber(id,store_id,email,first_name,subscribed,subscribed_at,subscription_source,properties) VALUES($1,$2,$3,$4,true,$5,'storefront-form',$6)",
+        [
+          id,
+          storeId,
+          p.email,
+          p.first_name ?? null,
+          now,
+          { shopify_shop: shop },
+        ],
       );
     else
       await db.query(

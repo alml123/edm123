@@ -16,6 +16,18 @@ Authenticated browser session required (`ermes_session` cookie, same-origin POST
 
 Legacy `/api/onboarding` still manages the **primary** store only.
 
+## Messaging isolation
+
+`email_subscriber`, `email_campaign` and `email_flow` rows carry a required
+`store_id` (FK to `ermes_store`). Subscriber emails are unique per store
+`(store_id, email)`.
+
+- Create/list with `store_id` / `storeId` to keep audiences and automations apart.
+- Campaign and flow sends resolve that row's store and call **that store's**
+  Resend API key + sender.
+- Shopify customer sync and storefront signup attach subscribers to the store
+  matching the shop domain.
+
 ## Auth note
 
 Shopify still uses the client-credentials grant. Apps and shops must live in the

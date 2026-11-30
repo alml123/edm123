@@ -774,6 +774,7 @@ async function executeEmailStep(
     html = insertBeforeBodyClose(html, buildUnsubscribeFooter(unsubscribeUrl));
   }
 
+  const flow = await service.retrieveEmailFlow(String(run.flow_id));
   const delivery = await sendRenderedEmail(service, {
     context,
     flowRunId: String(run.id),
@@ -794,6 +795,7 @@ async function executeEmailStep(
       ab_variant: selectedVariant?.key,
       ab_variant_template_id: selectedVariant?.template_id,
     },
+    storeId: typeof flow.store_id === "string" ? flow.store_id : undefined,
     subject: built.subject,
     subscriberEmail,
     smartSendingHours: step.skip_recently_emailed
@@ -934,6 +936,7 @@ async function sendCampaign(
 
   const subscribers = await service.getFilteredSubscribers(
     revision.audience_definition as Record<string, unknown> | null,
+    typeof campaign.store_id === "string" ? campaign.store_id : undefined,
   );
   const recipients = await service.snapshotCampaignRecipients(
     campaignId,
@@ -1036,6 +1039,8 @@ async function sendCampaignRecipient(
       messageKind: "marketing",
       metadata: { campaign_id: data.campaignId, campaign_name: campaign.name },
       oneClickUnsubscribeUrl,
+      storeId:
+        typeof campaign.store_id === "string" ? campaign.store_id : undefined,
       subject,
       subscriberEmail: email,
       smartSendingHours: 16,
