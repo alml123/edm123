@@ -1,0 +1,9 @@
+Ermes
+Copyright (c) Ermes contributors
+https://github.com/giaggiola/Ermes
+
+This project is a derivative work of Ermes and remains licensed under the
+GNU Affero General Public License v3.0 only (AGPL-3.0-only). See LICENSE.
+
+Modifications for multi-store Shopify connections and per-store Resend
+credentials are maintained in this fork for self-hosted email marketing.
