@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { adminFetch, deleteInit, jsonBody, patchBody } from "./admin-api";
+import { useOptionalStoreScope } from "./store-scope";
 import type {
   AdminSettings,
   AdminSettingsUpdate,
@@ -39,6 +40,15 @@ type CollectionKey =
 
 function collection<T>(key: CollectionKey) {
   return (payload: Record<string, unknown>) => (payload[key] ?? []) as T[];
+}
+
+function withStoreQuery(path: string, storeId: string | null | undefined) {
+  if (!storeId) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}store_id=${encodeURIComponent(storeId)}`;
+}
+
+function useActiveStoreId() {
+  return useOptionalStoreScope()?.storeId ?? null;
 }
 
 export function useDashboardStats() {
@@ -85,32 +95,38 @@ export function useUpdateSettings() {
 }
 
 export function useEmailTemplates() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("email-templates").then(
-        collection<EmailTemplate>("email_templates"),
-      ),
-    queryKey: ["messaging", "email-templates"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-templates", storeId),
+      ).then(collection<EmailTemplate>("email_templates")),
+    queryKey: ["messaging", "email-templates", storeId],
   });
 }
 
 export function useEmailCampaigns() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("email-campaigns").then(
-        collection<EmailCampaign>("email_campaigns"),
-      ),
-    queryKey: ["messaging", "email-campaigns"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-campaigns", storeId),
+      ).then(collection<EmailCampaign>("email_campaigns")),
+    queryKey: ["messaging", "email-campaigns", storeId],
   });
 }
 
 export function useEmailFlows() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("email-flows").then(
-        collection<EmailFlow>("email_flows"),
-      ),
-    queryKey: ["messaging", "email-flows"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-flows", storeId),
+      ).then(collection<EmailFlow>("email_flows")),
+    queryKey: ["messaging", "email-flows", storeId],
   });
 }
 
@@ -125,32 +141,38 @@ export function useEmailFlowRuns() {
 }
 
 export function useEmailSubscribers() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("email-subscribers").then(
-        collection<EmailSubscriber>("email_subscribers"),
-      ),
-    queryKey: ["messaging", "email-subscribers"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-subscribers", storeId),
+      ).then(collection<EmailSubscriber>("email_subscribers")),
+    queryKey: ["messaging", "email-subscribers", storeId],
   });
 }
 
 export function useEmailSegments() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("email-segments").then(
-        collection<EmailSegment>("email_segments"),
-      ),
-    queryKey: ["messaging", "email-segments"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-segments", storeId),
+      ).then(collection<EmailSegment>("email_segments")),
+    queryKey: ["messaging", "email-segments", storeId],
   });
 }
 
 export function useSubscriberTags() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<{ tags: string[] }>("email-subscribers/tags").then(
-        (data) => data.tags,
-      ),
-    queryKey: ["messaging", "email-subscribers", "tags"],
+      adminFetch<{ tags: string[] }>(
+        withStoreQuery("email-subscribers/tags", storeId),
+      ).then((data) => data.tags),
+    queryKey: ["messaging", "email-subscribers", "tags", storeId],
   });
 }
 
@@ -370,8 +392,24 @@ export function useAdminCreate<TInput extends Record<string, unknown>>(
   invalidate: string[],
 ) {
   const queryClient = useQueryClient();
+  const storeId = useActiveStoreId();
   return useMutation({
-    mutationFn: (input: TInput) => adminFetch(resource, jsonBody(input)),
+    mutationFn: (input: TInput) => {
+      const scoped =
+        storeId &&
+        !("store_id" in input) &&
+        !("storeId" in input) &&
+        [
+          "email-campaigns",
+          "email-flows",
+          "email-subscribers",
+          "email-segments",
+          "email-templates",
+        ].includes(resource)
+          ? { ...input, store_id: storeId }
+          : input;
+      return adminFetch(resource, jsonBody(scoped));
+    },
     onSuccess: () => {
       for (const key of invalidate) {
         void queryClient.invalidateQueries({ queryKey: ["messaging", key] });

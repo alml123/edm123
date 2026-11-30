@@ -2,6 +2,12 @@
 export { ErmesProvider } from "./host";
 export type { ErmesHost } from "./host";
 export { MessagingContractProvider } from "./features/messaging/contract";
+export {
+  StoreScopeProvider,
+  useStoreScope,
+  useOptionalStoreScope,
+} from "./features/messaging/store-scope";
+export type { WorkspaceStore } from "./features/messaging/store-scope";
 export { default as DashboardPage } from "./features/messaging/screens/dashboard/DashboardPage";
 export { default as FlowsPage } from "./features/messaging/screens/flows/FlowsPage";
 export { default as TemplateLibraryPage } from "./features/messaging/screens/templates/TemplateLibraryPage";

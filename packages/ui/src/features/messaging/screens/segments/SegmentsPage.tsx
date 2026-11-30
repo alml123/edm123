@@ -28,6 +28,7 @@ import {
 import { PageHeader } from "../../components/admin/page-header";
 import { StatusBadge } from "../../components/admin/status-badge";
 import { useMessagingCompatibility } from "../../contract";
+import { useStoreScope } from "../../store-scope";
 import {
   useAdminCreate,
   useAdminDelete,
@@ -63,6 +64,7 @@ const blankCondition: SegmentCondition = {
 
 export default function SegmentsPage() {
   const compatibility = useMessagingCompatibility();
+  const { storeId } = useStoreScope();
   const segments = useEmailSegments();
   const create = useAdminCreate<{
     description: string | null;
@@ -122,7 +124,10 @@ export default function SegmentsPage() {
       const result = await adminFetch<{
         count: number;
         sample: Array<{ email: string; id: string }>;
-      }>("email-segments/preview", jsonBody({ rules }));
+      }>(
+        "email-segments/preview",
+        jsonBody({ rules, store_id: storeId ?? undefined }),
+      );
       setPreview(result);
     } catch (error) {
       toast.error(

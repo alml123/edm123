@@ -766,17 +766,25 @@ export class MessagingService {
   }
 
   async createEmailTemplates(rows: AnyRecord[]) {
+    const fallbackStoreId = await primaryStoreId();
     const sanitized = rows.map(
       ({ document, editor_kind: editorKind, _publish: _publish, ...row }) => {
+        const storeId =
+          typeof row.store_id === "string"
+            ? row.store_id
+            : typeof row.storeId === "string"
+              ? row.storeId
+              : fallbackStoreId;
+        const withStore = { ...row, store_id: storeId };
         if (editorKind === "visual_v1") {
           const compiled = compileEmailDocument(document);
           return {
-            ...row,
+            ...withStore,
             html_content: compiled.html,
             text_content: compiled.text,
           };
         }
-        return row;
+        return withStore;
       },
     );
     const created = await createRows(
@@ -1432,10 +1440,20 @@ export class MessagingService {
   }
 
   async createEmailSegments(rows: AnyRecord[]) {
+    const fallbackStoreId = await primaryStoreId();
+    const scoped = rows.map((row) => {
+      const storeId =
+        typeof row.store_id === "string"
+          ? row.store_id
+          : typeof row.storeId === "string"
+            ? row.storeId
+            : fallbackStoreId;
+      return { ...row, store_id: storeId };
+    });
     const created = await createRows(
       this.db,
       tableConfigs.emailSegments.table,
-      rows,
+      scoped,
       tableConfigs.emailSegments.prefix,
     );
     for (const segment of created) {
@@ -1468,8 +1486,11 @@ export class MessagingService {
     return deleteRows(this.db, tableConfigs.emailSegments.table, ids);
   }
 
-  async previewEmailSegment(rules: SegmentRuleGroup) {
-    const subscribers = await this.listEmailSubscribers({ subscribed: true });
+  async previewEmailSegment(rules: SegmentRuleGroup, storeId?: string) {
+    const subscribers = await this.listEmailSubscribers({
+      subscribed: true,
+      ...(storeId ? { store_id: storeId } : {}),
+    });
     const matches = subscribers.filter((subscriber) =>
       evaluateSegmentRules(rules, profileForSegment(subscriber)),
     );
@@ -1486,10 +1507,16 @@ export class MessagingService {
 
   async refreshEmailSegmentMembers(segmentId: string) {
     const segment = await this.retrieveEmailSegment(segmentId);
+    const storeId =
+      typeof segment.store_id === "string" ? segment.store_id : undefined;
     const preview = await this.previewEmailSegment(
       segment.rules as SegmentRuleGroup,
+      storeId,
     );
-    const subscribers = await this.listEmailSubscribers({ subscribed: true });
+    const subscribers = await this.listEmailSubscribers({
+      subscribed: true,
+      ...(storeId ? { store_id: storeId } : {}),
+    });
     const matches = subscribers.filter((subscriber) =>
       evaluateSegmentRules(
         segment.rules as SegmentRuleGroup,
@@ -3125,8 +3152,11 @@ export class MessagingService {
     };
   }
 
-  async getAllTags() {
-    const subscribers = await this.listEmailSubscribers({ subscribed: true });
+  async getAllTags(storeId?: string) {
+    const subscribers = await this.listEmailSubscribers({
+      subscribed: true,
+      ...(storeId ? { store_id: storeId } : {}),
+    });
     const tags = new Set<string>();
     for (const subscriber of subscribers) {
       const properties =

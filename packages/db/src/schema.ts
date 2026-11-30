@@ -181,6 +181,9 @@ export const emailTemplates = pgTable(
   {
     draftVersionId: text("draft_version_id"),
     id: text("id").primaryKey(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
     previewText: text("preview_text"),
     publishedVersionId: text("published_version_id"),
@@ -196,6 +199,7 @@ export const emailTemplates = pgTable(
     index("IDX_email_template_deleted_at").on(table.deletedAt),
     index("IDX_email_template_is_active").on(table.isActive),
     index("IDX_email_template_category").on(table.category),
+    index("IDX_email_template_store_id").on(table.storeId),
   ],
 );
 
@@ -394,6 +398,9 @@ export const emailSegments = pgTable(
     description: text("description"),
     estimatedCount: integer("estimated_count").notNull().default(0),
     id: text("id").primaryKey(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     lastEvaluatedAt: timestamp("last_evaluated_at", { withTimezone: true }),
     name: text("name").notNull(),
     rules: jsonb("rules").notNull(),
@@ -403,6 +410,7 @@ export const emailSegments = pgTable(
   (table) => [
     index("IDX_email_segment_deleted_at").on(table.deletedAt),
     index("IDX_email_segment_status").on(table.status),
+    index("IDX_email_segment_store_id").on(table.storeId),
   ],
 );
 

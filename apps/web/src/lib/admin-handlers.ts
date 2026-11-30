@@ -14,7 +14,7 @@ import {
   renderHandlebarsTemplate,
 } from "@ermes/core/render-template";
 import { isValidEmail, normalizeEmail } from "@ermes/core/validation";
-import { getMessagingService } from "@ermes/db";
+import { getMessagingService, listStores } from "@ermes/db";
 
 import { handleRouteError, HttpError, parseBody } from "@/lib/http";
 
@@ -171,6 +171,10 @@ export async function dispatchAdminGET(
       });
     }
 
+    if (path[0] === "stores" && path.length === 1) {
+      return NextResponse.json({ stores: await listStores() });
+    }
+
     if (path[0] === "analytics") {
       const range = getAnalyticsRange(request.nextUrl.searchParams);
       return NextResponse.json({
@@ -203,7 +207,8 @@ export async function dispatchAdminGET(
     }
 
     if (path[0] === "email-subscribers" && path[1] === "tags") {
-      return NextResponse.json({ tags: await service.getAllTags() });
+      const storeId = request.nextUrl.searchParams.get("store_id") ?? undefined;
+      return NextResponse.json({ tags: await service.getAllTags(storeId) });
     }
 
     if (path[0] === "email-subscribers" && path[1] && path[2] === "timeline") {
@@ -330,7 +335,15 @@ export async function dispatchAdminPOST(
           { status: 400 },
         );
       }
-      return NextResponse.json(await service.previewEmailSegment(rules));
+      const storeId =
+        typeof body.store_id === "string"
+          ? body.store_id
+          : typeof body.storeId === "string"
+            ? body.storeId
+            : undefined;
+      return NextResponse.json(
+        await service.previewEmailSegment(rules, storeId),
+      );
     }
 
     if (path[0] === "email-campaigns" && path[1] && path[2] === "send-test") {

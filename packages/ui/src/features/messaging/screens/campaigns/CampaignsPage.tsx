@@ -61,6 +61,7 @@ import {
 import { adminFetch, jsonBody } from "../../admin-api";
 import type { CampaignAudienceFilter, EmailCampaign } from "../../admin-types";
 import { useMessagingCompatibility } from "../../contract";
+import { useStoreScope } from "../../store-scope";
 import {
   useAdminCreate,
   useCampaignAnalytics,
@@ -160,6 +161,7 @@ function CampaignAnalyticsSummary({ campaign }: { campaign: EmailCampaign }) {
 
 export default function CampaignsPage() {
   const compatibility = useMessagingCompatibility();
+  const { storeId } = useStoreScope();
   const campaigns = useEmailCampaigns();
   const templates = useEmailTemplates();
   const tags = useSubscriberTags();
@@ -203,7 +205,7 @@ export default function CampaignsPage() {
     mutationFn: (filter: CampaignAudienceFilter | null) =>
       adminFetch<{ count: number }>(
         "email-campaigns/preview-audience",
-        jsonBody({ filter }),
+        jsonBody({ filter, store_id: storeId ?? undefined }),
       ),
   });
   const sendTest = useMutation({

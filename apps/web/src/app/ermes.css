@@ -398,6 +398,40 @@ small {
 .workspace-nav .eyebrow {
   font-size: 9px;
 }
+.store-switcher {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 12px;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--sidebar-accent) 55%, transparent);
+}
+.store-switcher span {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.store-switcher select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 10px;
+}
+.store-switcher small,
+.store-switcher-hint {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  line-height: 1.4;
+}
+.store-switcher-hint {
+  margin: 0 0 18px;
+}
 .workspace-nav nav {
   display: grid;
   gap: 3px;
