@@ -70,6 +70,177 @@ import {
   useEmailTemplates,
   useSubscriberTags,
 } from "../../use-admin";
+import {
+  useDocumentLocale,
+  type UiLocale,
+} from "../../use-document-locale";
+
+const copy = {
+  zh: {
+    title: "活动",
+    description: "撰写、排期、发送并查看一次性营销活动。",
+    compose: "撰写",
+    campaignName: "活动名称",
+    subject: "主题",
+    template: "模板",
+    chooseTemplate: "选择模板",
+    publishTemplateFirst: "请先发布此模板，活动才能进入发送队列。",
+    scheduleOptional: "排期（可选）",
+    scheduleHint: (tz: string) =>
+      `按 ${tz} 输入。通过审核前活动保持为草稿。`,
+    audience: "受众",
+    allSubscribers: "全部订阅者",
+    byTag: "按标签",
+    segments: "分群",
+    include: "包含",
+    exclude: "排除",
+    includeAny: "包含任一",
+    noSubscriberTags: "暂无订阅者标签。",
+    createSegmentFirst: "请先创建一个分群。",
+    estimatingAudience: "正在估算受众…",
+    audienceEstimateUnavailable:
+      "无法获取受众估算。审核加载完成前将无法发送。",
+    estimatedEligible: (count: number) =>
+      `预计 ${count} 位符合条件的订阅者`,
+    saveDraft: "保存草稿",
+    campaigns: "活动",
+    loadingCampaigns: "加载活动",
+    name: "名称",
+    status: "状态",
+    results: "结果",
+    schedule: "排期",
+    actions: "操作",
+    unscheduled: "未排期",
+    test: "测试",
+    reviewSchedule: "审核排期",
+    reviewRetry: "审核重试",
+    reviewSend: "审核发送",
+    cancelSchedule: "取消排期",
+    noCampaigns: "暂无活动。",
+    reviewScheduledTitle: "审核已排期活动",
+    reviewSendTitle: "审核活动发送",
+    reviewDescription:
+      "这将把已发布模板、受众定义、主题和排期冻结为不可变的发送版本。",
+    published: "已发布",
+    notPublished: "未发布",
+    recipients: "收件人",
+    sendAsSoonAsQueued: "进入队列后立即发送",
+    acknowledgement:
+      "我已核对主题、已发布模板、受众、排除项、收件人估算和发送时间。",
+    cancel: "取消",
+    confirmSchedule: "确认排期",
+    queueSend: "加入发送队列",
+    sendTest: "发送测试",
+    campaignTest: "活动测试",
+    testEmail: "测试邮箱",
+    campaignCreated: "活动已创建",
+    campaignCreateFailed: "创建活动失败",
+    audienceEstimateFailed: "受众估算失败",
+    campaignScheduled: "活动已排期",
+    campaignQueued: "活动已加入队列",
+    queueFailed: "加入队列失败",
+    testDryRun: "活动测试已按试运行渲染",
+    testSent: "活动测试已发送",
+    testSendFailed: "测试发送失败",
+    cancelConfirm:
+      "取消此排期并将活动退回草稿？它将不会被发送。",
+    scheduleCancelled: "活动排期已取消",
+    cancelFailed: "取消失败",
+    allSubscribersLabel: "全部订阅者",
+    includeTags: (tags: string) => `包含 ${tags}`,
+    excludeTags: (tags: string) => `排除 ${tags}`,
+    includedSegments: (count: number) => `已包含 ${count} 个分群`,
+    excludedSegments: (count: number) => `已排除 ${count} 个分群`,
+    sentFailed: (sent: number, recipients: number, failed: number) =>
+      `${sent}/${recipients} 已发送，${failed} 失败`,
+    analyticsRates: (open: number, click: number, bounced: number) =>
+      `${open}% 打开，${click}% 点击，${bounced} 退回`,
+  },
+  en: {
+    title: "Campaigns",
+    description:
+      "Compose, schedule, send, and inspect one-off marketing campaigns.",
+    compose: "Compose",
+    campaignName: "Campaign name",
+    subject: "Subject",
+    template: "Template",
+    chooseTemplate: "Choose template",
+    publishTemplateFirst:
+      "Publish this template before the campaign can be queued.",
+    scheduleOptional: "Schedule (optional)",
+    scheduleHint: (tz: string) =>
+      `Entered in ${tz}. The campaign remains a draft until it passes review.`,
+    audience: "Audience",
+    allSubscribers: "All subscribers",
+    byTag: "By tag",
+    segments: "Segments",
+    include: "Include",
+    exclude: "Exclude",
+    includeAny: "Include any",
+    noSubscriberTags: "No subscriber tags yet.",
+    createSegmentFirst: "Create a segment first.",
+    estimatingAudience: "Estimating audience…",
+    audienceEstimateUnavailable:
+      "Audience estimate unavailable. Sending will remain blocked until review can load it.",
+    estimatedEligible: (count: number) =>
+      `Estimated ${count} eligible subscribers`,
+    saveDraft: "Save draft",
+    campaigns: "Campaigns",
+    loadingCampaigns: "Loading campaigns",
+    name: "Name",
+    status: "Status",
+    results: "Results",
+    schedule: "Schedule",
+    actions: "Actions",
+    unscheduled: "unscheduled",
+    test: "Test",
+    reviewSchedule: "Review schedule",
+    reviewRetry: "Review retry",
+    reviewSend: "Review send",
+    cancelSchedule: "Cancel schedule",
+    noCampaigns: "No campaigns yet.",
+    reviewScheduledTitle: "Review scheduled campaign",
+    reviewSendTitle: "Review campaign send",
+    reviewDescription:
+      "This freezes the published template, audience definition, subject, and schedule into an immutable send revision.",
+    published: "published",
+    notPublished: "not published",
+    recipients: "Recipients",
+    sendAsSoonAsQueued: "Send as soon as it is queued",
+    acknowledgement:
+      "I verified the subject, published template, audience, exclusions, recipient estimate, and send time.",
+    cancel: "Cancel",
+    confirmSchedule: "Confirm schedule",
+    queueSend: "Queue send",
+    sendTest: "Send test",
+    campaignTest: "Campaign test",
+    testEmail: "Test email",
+    campaignCreated: "Campaign created",
+    campaignCreateFailed: "Campaign create failed",
+    audienceEstimateFailed: "Audience estimate failed",
+    campaignScheduled: "Campaign scheduled",
+    campaignQueued: "Campaign queued",
+    queueFailed: "Queue failed",
+    testDryRun: "Campaign test rendered as dry run",
+    testSent: "Campaign test sent",
+    testSendFailed: "Test send failed",
+    cancelConfirm:
+      "Cancel this schedule and return the campaign to draft? It will not be sent.",
+    scheduleCancelled: "Campaign schedule cancelled",
+    cancelFailed: "Cancel failed",
+    allSubscribersLabel: "All subscribers",
+    includeTags: (tags: string) => `Include ${tags}`,
+    excludeTags: (tags: string) => `Exclude ${tags}`,
+    includedSegments: (count: number) => `${count} included segment(s)`,
+    excludedSegments: (count: number) => `${count} excluded segment(s)`,
+    sentFailed: (sent: number, recipients: number, failed: number) =>
+      `${sent}/${recipients} sent, ${failed} failed`,
+    analyticsRates: (open: number, click: number, bounced: number) =>
+      `${open}% open, ${click}% click, ${bounced} bounced`,
+  },
+} as const;
+
+type CampaignCopy = (typeof copy)[UiLocale];
 
 const campaignSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -110,7 +281,10 @@ function buildAudienceFilter(
   return Object.keys(filter).length > 0 ? filter : null;
 }
 
-function tagList(filter: CampaignAudienceFilter | null | undefined) {
+function tagList(
+  filter: CampaignAudienceFilter | null | undefined,
+  t: CampaignCopy,
+) {
   const include = filter?.tags ?? [];
   const exclude = filter?.exclude_tags ?? [];
   const includeSegments = filter?.segment_ids ?? [];
@@ -121,26 +295,35 @@ function tagList(filter: CampaignAudienceFilter | null | undefined) {
     includeSegments.length === 0 &&
     excludeSegments.length === 0
   )
-    return "All subscribers";
+    return t.allSubscribersLabel;
   const parts = [];
-  if (include.length > 0) parts.push(`Include ${include.join(", ")}`);
-  if (exclude.length > 0) parts.push(`Exclude ${exclude.join(", ")}`);
+  if (include.length > 0) parts.push(t.includeTags(include.join(", ")));
+  if (exclude.length > 0) parts.push(t.excludeTags(exclude.join(", ")));
   if (includeSegments.length > 0)
-    parts.push(`${includeSegments.length} included segment(s)`);
+    parts.push(t.includedSegments(includeSegments.length));
   if (excludeSegments.length > 0)
-    parts.push(`${excludeSegments.length} excluded segment(s)`);
+    parts.push(t.excludedSegments(excludeSegments.length));
   return parts.join("; ");
 }
 
-function CampaignAnalyticsSummary({ campaign }: { campaign: EmailCampaign }) {
+function CampaignAnalyticsSummary({
+  campaign,
+  t,
+}: {
+  campaign: EmailCampaign;
+  t: CampaignCopy;
+}) {
   const analytics = useCampaignAnalytics(campaign.id);
   const data = analytics.data;
 
   if (!data) {
     return (
       <span>
-        {campaign.sent_count}/{campaign.recipient_count} sent,{" "}
-        {campaign.failed_count} failed
+        {t.sentFailed(
+          campaign.sent_count,
+          campaign.recipient_count,
+          campaign.failed_count,
+        )}
       </span>
     );
   }
@@ -148,18 +331,23 @@ function CampaignAnalyticsSummary({ campaign }: { campaign: EmailCampaign }) {
   return (
     <div className="grid gap-1 text-xs text-muted-foreground">
       <span>
-        {campaign.sent_count}/{campaign.recipient_count} sent,{" "}
-        {campaign.failed_count} failed
+        {t.sentFailed(
+          campaign.sent_count,
+          campaign.recipient_count,
+          campaign.failed_count,
+        )}
       </span>
       <span className="inline-flex items-center gap-1">
         <BarChart3 className="size-3" />
-        {data.open_rate}% open, {data.click_rate}% click, {data.bounced} bounced
+        {t.analyticsRates(data.open_rate, data.click_rate, data.bounced)}
       </span>
     </div>
   );
 }
 
 export default function CampaignsPage() {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const compatibility = useMessagingCompatibility();
   const { storeId } = useStoreScope();
   const campaigns = useEmailCampaigns();
@@ -276,10 +464,10 @@ export default function CampaignsPage() {
       setExcludeTags([]);
       setIncludeSegments([]);
       setExcludeSegments([]);
-      toast.success("Campaign created");
+      toast.success(t.campaignCreated);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Campaign create failed",
+        error instanceof Error ? error.message : t.campaignCreateFailed,
       );
     }
   }
@@ -295,7 +483,7 @@ export default function CampaignsPage() {
       setReviewEstimate(estimate.count);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Audience estimate failed",
+        error instanceof Error ? error.message : t.audienceEstimateFailed,
       );
     }
   }
@@ -308,11 +496,11 @@ export default function CampaignsPage() {
       toast.success(
         reviewCampaign?.scheduled_at &&
           new Date(reviewCampaign.scheduled_at).getTime() > Date.now()
-          ? "Campaign scheduled"
-          : "Campaign queued",
+          ? t.campaignScheduled
+          : t.campaignQueued,
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Queue failed");
+      toast.error(error instanceof Error ? error.message : t.queueFailed);
     }
   }
 
@@ -323,31 +511,23 @@ export default function CampaignsPage() {
         campaignId: testCampaign.id,
         email: testEmail,
       });
-      toast.success(
-        result.dry_run
-          ? "Campaign test rendered as dry run"
-          : "Campaign test sent",
-      );
+      toast.success(result.dry_run ? t.testDryRun : t.testSent);
       setTestCampaign(null);
       setTestEmail("");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Test send failed");
+      toast.error(error instanceof Error ? error.message : t.testSendFailed);
     }
   }
 
   async function cancel(id: string) {
-    if (
-      !window.confirm(
-        "Cancel this schedule and return the campaign to draft? It will not be sent.",
-      )
-    ) {
+    if (!window.confirm(t.cancelConfirm)) {
       return;
     }
     try {
       await cancelCampaign.mutateAsync(id);
-      toast.success("Campaign schedule cancelled");
+      toast.success(t.scheduleCancelled);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Cancel failed");
+      toast.error(error instanceof Error ? error.message : t.cancelFailed);
     }
   }
 
@@ -389,10 +569,7 @@ export default function CampaignsPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title="Campaigns"
-        description="Compose, schedule, send, and inspect one-off marketing campaigns."
-      />
+      <PageHeader title={t.title} description={t.description} />
 
       {campaigns.error ? (
         <ErrorState
@@ -404,12 +581,12 @@ export default function CampaignsPage() {
       <section className="grid gap-4 xl:grid-cols-[minmax(360px,0.45fr)_minmax(0,0.55fr)]">
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>Compose</CardTitle>
+            <CardTitle>{t.compose}</CardTitle>
           </CardHeader>
           <CardContent>
             <form className="grid gap-4" onSubmit={form.handleSubmit(onSubmit)}>
               <label className="grid gap-2 text-sm font-medium">
-                Campaign name
+                {t.campaignName}
                 <Input {...form.register("name")} />
                 {form.formState.errors.name ? (
                   <span className="text-xs font-normal text-destructive">
@@ -418,7 +595,7 @@ export default function CampaignsPage() {
                 ) : null}
               </label>
               <label className="grid gap-2 text-sm font-medium">
-                Subject
+                {t.subject}
                 <Input
                   {...form.register("subject")}
                   placeholder={selectedTemplate?.subject ?? ""}
@@ -430,7 +607,7 @@ export default function CampaignsPage() {
                 ) : null}
               </label>
               <label className="grid gap-2 text-sm font-medium">
-                Template
+                {t.template}
                 <Select
                   value={selectedTemplateId}
                   onValueChange={(value) =>
@@ -440,7 +617,7 @@ export default function CampaignsPage() {
                   }
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Choose template" />
+                    <SelectValue placeholder={t.chooseTemplate} />
                   </SelectTrigger>
                   <SelectContent>
                     {(templates.data ?? []).map((template) => (
@@ -457,19 +634,18 @@ export default function CampaignsPage() {
                 ) : selectedTemplate &&
                   !selectedTemplate.published_version_id ? (
                   <span className="text-xs font-normal text-amber-700 dark:text-amber-300">
-                    Publish this template before the campaign can be queued.
+                    {t.publishTemplateFirst}
                   </span>
                 ) : null}
               </label>
               <label className="grid gap-2 text-sm font-medium">
-                Schedule (optional)
+                {t.scheduleOptional}
                 <Input
                   type="datetime-local"
                   {...form.register("scheduled_at")}
                 />
                 <span className="text-xs font-normal text-muted-foreground">
-                  Entered in {localTimeZone}. The campaign remains a draft until
-                  it passes review.
+                  {t.scheduleHint(localTimeZone)}
                 </span>
                 {form.formState.errors.scheduled_at ? (
                   <span className="text-xs font-normal text-destructive">
@@ -481,7 +657,7 @@ export default function CampaignsPage() {
               <div className="grid gap-3">
                 <div className="flex items-center gap-2 text-sm font-medium">
                   <Users className="size-4" />
-                  Audience
+                  {t.audience}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <Button
@@ -489,14 +665,14 @@ export default function CampaignsPage() {
                     variant={audienceMode === "all" ? "default" : "outline"}
                     onClick={() => setAudienceMode("all")}
                   >
-                    All subscribers
+                    {t.allSubscribers}
                   </Button>
                   <Button
                     type="button"
                     variant={audienceMode === "tags" ? "default" : "outline"}
                     onClick={() => setAudienceMode("tags")}
                   >
-                    By tag
+                    {t.byTag}
                   </Button>
                   <Button
                     type="button"
@@ -505,7 +681,7 @@ export default function CampaignsPage() {
                     }
                     onClick={() => setAudienceMode("segments")}
                   >
-                    Segments
+                    {t.segments}
                   </Button>
                 </div>
 
@@ -514,7 +690,7 @@ export default function CampaignsPage() {
                     <div className="grid gap-2">
                       <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
                         <Tags className="size-3" />
-                        Include
+                        {t.include}
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {(tags.data ?? []).map((tag) => (
@@ -532,14 +708,14 @@ export default function CampaignsPage() {
                         ))}
                         {(tags.data ?? []).length === 0 ? (
                           <span className="text-xs text-muted-foreground">
-                            No subscriber tags yet.
+                            {t.noSubscriberTags}
                           </span>
                         ) : null}
                       </div>
                     </div>
                     <div className="grid gap-2">
                       <span className="text-xs font-medium text-muted-foreground">
-                        Exclude
+                        {t.exclude}
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {(tags.data ?? []).map((tag) => (
@@ -564,7 +740,7 @@ export default function CampaignsPage() {
                   <div className="grid gap-3 rounded-lg border border-border p-3">
                     <div className="grid gap-2">
                       <span className="text-xs font-medium text-muted-foreground">
-                        Include any
+                        {t.includeAny}
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {(segments.data ?? []).map((segment) => (
@@ -584,14 +760,14 @@ export default function CampaignsPage() {
                         ))}
                         {(segments.data ?? []).length === 0 ? (
                           <span className="text-xs text-muted-foreground">
-                            Create a segment first.
+                            {t.createSegmentFirst}
                           </span>
                         ) : null}
                       </div>
                     </div>
                     <div className="grid gap-2">
                       <span className="text-xs font-medium text-muted-foreground">
-                        Exclude
+                        {t.exclude}
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {(segments.data ?? []).map((segment) => (
@@ -616,10 +792,12 @@ export default function CampaignsPage() {
 
                 <div className="rounded-md border border-border bg-muted px-3 py-2 text-sm">
                   {audienceEstimate.isLoading
-                    ? "Estimating audience…"
+                    ? t.estimatingAudience
                     : audienceEstimate.error
-                      ? "Audience estimate unavailable. Sending will remain blocked until review can load it."
-                      : `Estimated ${audienceEstimate.data?.count ?? 0} eligible subscribers`}
+                      ? t.audienceEstimateUnavailable
+                      : t.estimatedEligible(
+                          audienceEstimate.data?.count ?? 0,
+                        )}
                 </div>
               </div>
 
@@ -628,7 +806,7 @@ export default function CampaignsPage() {
                 type="submit"
               >
                 <Megaphone className="size-4" />
-                Save draft
+                {t.saveDraft}
               </Button>
             </form>
           </CardContent>
@@ -636,20 +814,20 @@ export default function CampaignsPage() {
 
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>Campaigns</CardTitle>
+            <CardTitle>{t.campaigns}</CardTitle>
           </CardHeader>
           <CardContent>
             {campaigns.isPending ? (
-              <LoadingState label="Loading campaigns" />
+              <LoadingState label={t.loadingCampaigns} />
             ) : campaigns.error ? null : (campaigns.data ?? []).length > 0 ? (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Results</TableHead>
-                    <TableHead>Schedule</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>{t.name}</TableHead>
+                    <TableHead>{t.status}</TableHead>
+                    <TableHead>{t.results}</TableHead>
+                    <TableHead>{t.schedule}</TableHead>
+                    <TableHead className="text-right">{t.actions}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -662,7 +840,7 @@ export default function CampaignsPage() {
                             {campaign.subject}
                           </span>
                           <span className="max-w-72 truncate text-xs text-muted-foreground">
-                            {tagList(campaign.subscriber_filter)}
+                            {tagList(campaign.subscriber_filter, t)}
                           </span>
                         </div>
                       </TableCell>
@@ -670,7 +848,7 @@ export default function CampaignsPage() {
                         <StatusBadge value={campaign.status} />
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        <CampaignAnalyticsSummary campaign={campaign} />
+                        <CampaignAnalyticsSummary campaign={campaign} t={t} />
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         <span className="inline-flex items-center gap-1">
@@ -680,7 +858,7 @@ export default function CampaignsPage() {
                                 new Date(campaign.scheduled_at),
                                 "MMM d, HH:mm",
                               )
-                            : "unscheduled"}
+                            : t.unscheduled}
                         </span>
                       </TableCell>
                       <TableCell className="text-right">
@@ -694,7 +872,7 @@ export default function CampaignsPage() {
                                 onClick={() => setTestCampaign(campaign)}
                               >
                                 <FlaskConical className="size-4" />
-                                Test
+                                {t.test}
                               </Button>
                               <Button
                                 disabled={!compatibility.canEdit}
@@ -704,10 +882,10 @@ export default function CampaignsPage() {
                               >
                                 <Send className="size-4" />
                                 {campaign.scheduled_at
-                                  ? "Review schedule"
+                                  ? t.reviewSchedule
                                   : campaign.status === "failed"
-                                    ? "Review retry"
-                                    : "Review send"}
+                                    ? t.reviewRetry
+                                    : t.reviewSend}
                               </Button>
                             </>
                           ) : null}
@@ -725,7 +903,7 @@ export default function CampaignsPage() {
                               onClick={() => cancel(campaign.id)}
                             >
                               <XCircle className="size-4" />
-                              Cancel schedule
+                              {t.cancelSchedule}
                             </Button>
                           ) : null}
                         </div>
@@ -735,7 +913,7 @@ export default function CampaignsPage() {
                 </TableBody>
               </Table>
             ) : (
-              <EmptyState message="No campaigns yet." />
+              <EmptyState message={t.noCampaigns} />
             )}
           </CardContent>
         </Card>
@@ -754,53 +932,50 @@ export default function CampaignsPage() {
           <DialogHeader>
             <DialogTitle>
               {reviewIsScheduled
-                ? "Review scheduled campaign"
-                : "Review campaign send"}
+                ? t.reviewScheduledTitle
+                : t.reviewSendTitle}
             </DialogTitle>
-            <DialogDescription>
-              This freezes the published template, audience definition, subject,
-              and schedule into an immutable send revision.
-            </DialogDescription>
+            <DialogDescription>{t.reviewDescription}</DialogDescription>
           </DialogHeader>
           {reviewCampaign ? (
             <div className="grid gap-3 text-sm">
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Subject
+                  {t.subject}
                 </span>
                 <span>{reviewCampaign.subject}</span>
               </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Template
+                  {t.template}
                 </span>
                 <span>
                   {reviewedTemplate?.name ?? reviewCampaign.template_id}
                   {reviewedTemplate?.published_version_id
-                    ? " · published"
-                    : " · not published"}
+                    ? ` · ${t.published}`
+                    : ` · ${t.notPublished}`}
                 </span>
               </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Audience
+                  {t.audience}
                 </span>
-                <span>{tagList(reviewCampaign.subscriber_filter)}</span>
+                <span>{tagList(reviewCampaign.subscriber_filter, t)}</span>
               </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Recipients
+                  {t.recipients}
                 </span>
                 <span>{reviewEstimate ?? "..."}</span>
               </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Schedule
+                  {t.schedule}
                 </span>
                 <span>
                   {reviewCampaign.scheduled_at
                     ? `${format(new Date(reviewCampaign.scheduled_at), "MMM d, yyyy HH:mm")} (${localTimeZone})`
-                    : "Send as soon as it is queued"}
+                    : t.sendAsSoonAsQueued}
                 </span>
                 {reviewCampaign.scheduled_at ? (
                   <span className="text-xs text-muted-foreground">
@@ -816,10 +991,7 @@ export default function CampaignsPage() {
                     setReviewAcknowledged(checked === true)
                   }
                 />
-                <span className="text-sm leading-5">
-                  I verified the subject, published template, audience,
-                  exclusions, recipient estimate, and send time.
-                </span>
+                <span className="text-sm leading-5">{t.acknowledgement}</span>
               </label>
             </div>
           ) : null}
@@ -829,7 +1001,7 @@ export default function CampaignsPage() {
               variant="outline"
               onClick={() => setReviewCampaign(null)}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               type="button"
@@ -846,7 +1018,7 @@ export default function CampaignsPage() {
               }
             >
               <Send className="size-4" />
-              {reviewIsScheduled ? "Confirm schedule" : "Queue send"}
+              {reviewIsScheduled ? t.confirmSchedule : t.queueSend}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -858,14 +1030,14 @@ export default function CampaignsPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Send test</DialogTitle>
+            <DialogTitle>{t.sendTest}</DialogTitle>
             <DialogDescription>
-              {testCampaign ? testCampaign.name : "Campaign test"}
+              {testCampaign ? testCampaign.name : t.campaignTest}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
             <label className="grid gap-2 text-sm font-medium">
-              Test email
+              {t.testEmail}
               <Input
                 value={testEmail}
                 onChange={(event) => setTestEmail(event.target.value)}
@@ -882,7 +1054,7 @@ export default function CampaignsPage() {
               variant="outline"
               onClick={() => setTestCampaign(null)}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               type="button"
@@ -895,7 +1067,7 @@ export default function CampaignsPage() {
               onClick={sendCampaignTest}
             >
               <FlaskConical className="size-4" />
-              Send test
+              {t.sendTest}
             </Button>
           </DialogFooter>
         </DialogContent>

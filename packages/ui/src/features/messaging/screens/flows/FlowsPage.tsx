@@ -74,15 +74,115 @@ import {
   useEmailTemplates,
 } from "../../use-admin";
 import { useMessagingCompatibility } from "../../contract";
+import { useDocumentLocale } from "../../use-document-locale";
 
-const statusOptions = [
-  { value: "all", label: "All statuses" },
-  { value: "active", label: "Live" },
-  { value: "draft", label: "Draft" },
-  { value: "paused", label: "Disabled" },
-] as const;
+const copy = {
+  zh: {
+    title: "自动化",
+    description: "可视化构建与管理自动化流程。打开流程即可在画布上编辑步骤。",
+    newFlow: "新建流程",
+    moreActions: "更多流程操作",
+    installStarter: "安装入门流程",
+    definitions: "定义",
+    operations: "运行",
+    searchFlows: "搜索流程",
+    allStatuses: "全部状态",
+    live: "已上线",
+    draft: "草稿",
+    disabled: "已停用",
+    filters: "筛选",
+    flowHealth: "流程健康",
+    senderAlertsOnly: "仅显示发信告警",
+    tags: "标签",
+    clearFilters: "清除筛选",
+    loadingFlows: "加载流程",
+    name: "名称",
+    status: "状态",
+    steps: "步骤",
+    updated: "更新时间",
+    senderAlert: "发信告警",
+    noMatch: "没有符合当前筛选条件的流程。",
+    noFlows: "暂无流程。创建一个开始吧。",
+    recentRuns: "最近运行",
+    loadingRuns: "加载流程运行",
+    flow: "流程",
+    subscriber: "订阅者",
+    started: "开始时间",
+    context: "上下文",
+    noRuns: "暂无流程运行。",
+    testAFlow: "测试流程",
+    selectAFlow: "选择流程",
+    sendTestTrigger: "发送测试触发",
+    testQueued: "测试触发已加入队列",
+    testFailed: "测试触发失败",
+    installConfirm:
+      "创建缺失的入门流程，并为现有入门草稿应用标准安全排除？邮件步骤仍保持停用，不会发送。",
+    startersCreated: (n: number) =>
+      `已创建 ${n} 个入门流程草稿`,
+    legacyRetired: (n: number) =>
+      `已停用 ${n} 个旧版购后流程`,
+    startersUpdated: (n: number) =>
+      `已为 ${n} 个入门流程更新安全排除`,
+    alreadyInstalled: "所有入门流程均已安装",
+    legacyRetained:
+      "仍保留处于启用状态的旧版购后流程；发布合并流程后请停用它们。",
+    installFailed: "无法安装入门流程",
+  },
+  en: {
+    title: "Flows",
+    description:
+      "Build and manage automation flows visually. Open a flow to edit its steps on the canvas.",
+    newFlow: "New flow",
+    moreActions: "More flow actions",
+    installStarter: "Install starter flows",
+    definitions: "Definitions",
+    operations: "Operations",
+    searchFlows: "Search flows",
+    allStatuses: "All statuses",
+    live: "Live",
+    draft: "Draft",
+    disabled: "Disabled",
+    filters: "Filters",
+    flowHealth: "Flow health",
+    senderAlertsOnly: "Sender alerts only",
+    tags: "Tags",
+    clearFilters: "Clear filters",
+    loadingFlows: "Loading flows",
+    name: "Name",
+    status: "Status",
+    steps: "Steps",
+    updated: "Updated",
+    senderAlert: "Sender alert",
+    noMatch: "No flows match the current filters.",
+    noFlows: "No flows yet. Create one to get started.",
+    recentRuns: "Recent Runs",
+    loadingRuns: "Loading flow runs",
+    flow: "Flow",
+    subscriber: "Subscriber",
+    started: "Started",
+    context: "Context",
+    noRuns: "No flow runs yet.",
+    testAFlow: "Test a flow",
+    selectAFlow: "Select a flow",
+    sendTestTrigger: "Send test trigger",
+    testQueued: "Test trigger queued",
+    testFailed: "Test trigger failed",
+    installConfirm:
+      "Create missing starter flows and apply the standard safety exclusions to existing starter drafts? Email steps remain disabled and nothing will send.",
+    startersCreated: (n: number) =>
+      `${n} starter flow${n === 1 ? "" : "s"} created as drafts`,
+    legacyRetired: (n: number) =>
+      `${n} legacy post-purchase flow${n === 1 ? "" : "s"} retired`,
+    startersUpdated: (n: number) =>
+      `${n} starter flow${n === 1 ? "" : "s"} updated with safety exclusions`,
+    alreadyInstalled: "All starter flows are already installed",
+    legacyRetained:
+      "Active legacy post-purchase flows were retained; disable them after publishing the consolidated flow.",
+    installFailed: "Starter flows could not be installed",
+  },
+} as const;
 
-type StatusFilter = (typeof statusOptions)[number]["value"];
+type StatusFilter = "all" | "active" | "draft" | "paused";
 
 type FlowListStep = {
   ab_test_enabled?: boolean;
@@ -91,10 +191,13 @@ type FlowListStep = {
   type?: string;
 };
 
-function flowStatusLabel(status: EmailFlow["status"]) {
-  if (status === "active") return "Live";
-  if (status === "paused") return "Disabled";
-  return "Draft";
+function flowStatusLabel(
+  status: EmailFlow["status"],
+  t: (typeof copy)["zh"] | (typeof copy)["en"],
+) {
+  if (status === "active") return t.live;
+  if (status === "paused") return t.disabled;
+  return t.draft;
 }
 
 function flowStatusTone(status: EmailFlow["status"]) {
@@ -132,12 +235,21 @@ function flowHasAbTest(flow: EmailFlow) {
 }
 
 export default function FlowsPage() {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const router = useRouter();
   const compatibility = useMessagingCompatibility();
   const flows = useEmailFlows();
   const runs = useEmailFlowRuns();
   const templates = useEmailTemplates();
   const queryClient = useQueryClient();
+
+  const statusOptions = [
+    { value: "all" as const, label: t.allStatuses },
+    { value: "active" as const, label: t.live },
+    { value: "draft" as const, label: t.draft },
+    { value: "paused" as const, label: t.disabled },
+  ];
 
   const [alertOnly, setAlertOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -223,21 +335,17 @@ export default function FlowsPage() {
     if (!compatibility.canEdit) return;
     try {
       await testTrigger.mutateAsync({ email: testEmail, flow_id: testFlowId });
-      toast.success("Test trigger queued");
+      toast.success(t.testQueued);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Test trigger failed",
+        error instanceof Error ? error.message : t.testFailed,
       );
     }
   }
 
   async function installStarterFlows() {
     if (!compatibility.canEdit || installRecipes.isPending) return;
-    if (
-      !window.confirm(
-        "Create missing starter flows and apply the standard safety exclusions to existing starter drafts? Email steps remain disabled and nothing will send.",
-      )
-    ) {
+    if (!window.confirm(t.installConfirm)) {
       return;
     }
 
@@ -248,23 +356,19 @@ export default function FlowsPage() {
       const updated = result.installation.updated_flow_ids.length;
       toast.success(
         created > 0
-          ? `${created} starter flow${created === 1 ? "" : "s"} created as drafts`
+          ? t.startersCreated(created)
           : retired > 0
-            ? `${retired} legacy post-purchase flow${retired === 1 ? "" : "s"} retired`
+            ? t.legacyRetired(retired)
             : updated > 0
-              ? `${updated} starter flow${updated === 1 ? "" : "s"} updated with safety exclusions`
-              : "All starter flows are already installed",
+              ? t.startersUpdated(updated)
+              : t.alreadyInstalled,
       );
       if (result.installation.retained_legacy_active_flow_ids.length > 0) {
-        toast.warning(
-          "Active legacy post-purchase flows were retained; disable them after publishing the consolidated flow.",
-        );
+        toast.warning(t.legacyRetained);
       }
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Starter flows could not be installed",
+        error instanceof Error ? error.message : t.installFailed,
       );
     }
   }
@@ -280,8 +384,8 @@ export default function FlowsPage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Flows"
-        description="Build and manage automation flows visually. Open a flow to edit its steps on the canvas."
+        title={t.title}
+        description={t.description}
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -289,12 +393,12 @@ export default function FlowsPage() {
               onClick={() => router.push("/messaging/flows/new")}
             >
               <Plus className="size-4" />
-              New flow
+              {t.newFlow}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  aria-label="More flow actions"
+                  aria-label={t.moreActions}
                   size="icon"
                   variant="outline"
                 >
@@ -307,7 +411,7 @@ export default function FlowsPage() {
                   onSelect={() => void installStarterFlows()}
                 >
                   <WandSparkles className="size-4" />
-                  Install starter flows
+                  {t.installStarter}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -321,8 +425,8 @@ export default function FlowsPage() {
 
       <Tabs defaultValue="definitions" className="gap-4">
         <TabsList>
-          <TabsTrigger value="definitions">Definitions</TabsTrigger>
-          <TabsTrigger value="operations">Operations</TabsTrigger>
+          <TabsTrigger value="definitions">{t.definitions}</TabsTrigger>
+          <TabsTrigger value="operations">{t.operations}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="definitions" className="grid gap-4">
@@ -333,7 +437,7 @@ export default function FlowsPage() {
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     className="pl-9"
-                    placeholder="Search flows"
+                    placeholder={t.searchFlows}
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                   />
@@ -359,7 +463,7 @@ export default function FlowsPage() {
                   <DropdownMenuTrigger asChild>
                     <Button className="sm:ml-auto" variant="outline">
                       <ListFilter className="size-4" />
-                      Filters
+                      {t.filters}
                       {selectedTags.length + (alertOnly ? 1 : 0) > 0 ? (
                         <Badge className="ml-1" variant="secondary">
                           {selectedTags.length + (alertOnly ? 1 : 0)}
@@ -368,20 +472,20 @@ export default function FlowsPage() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-64">
-                    <DropdownMenuLabel>Flow health</DropdownMenuLabel>
+                    <DropdownMenuLabel>{t.flowHealth}</DropdownMenuLabel>
                     <DropdownMenuCheckboxItem
                       checked={alertOnly}
                       onCheckedChange={setAlertOnly}
                     >
                       <TriangleAlert className="size-4" />
-                      Sender alerts only
+                      {t.senderAlertsOnly}
                     </DropdownMenuCheckboxItem>
                     {allTags.length > 0 ? (
                       <>
                         <DropdownMenuSeparator />
                         <DropdownMenuLabel className="flex items-center gap-2">
                           <Tags className="size-4" />
-                          Tags
+                          {t.tags}
                         </DropdownMenuLabel>
                         {allTags.map((tag) => (
                           <DropdownMenuCheckboxItem
@@ -403,7 +507,7 @@ export default function FlowsPage() {
                             setAlertOnly(false);
                           }}
                         >
-                          Clear filters
+                          {t.clearFilters}
                         </DropdownMenuItem>
                       </>
                     ) : null}
@@ -413,16 +517,16 @@ export default function FlowsPage() {
             </CardHeader>
             <CardContent className="px-0">
               {flows.isPending ? (
-                <LoadingState label="Loading flows" />
+                <LoadingState label={t.loadingFlows} />
               ) : flows.error ? null : (flows.data ?? []).length > 0 ? (
                 filteredFlows.length > 0 ? (
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Steps</TableHead>
-                        <TableHead>Updated</TableHead>
+                        <TableHead>{t.name}</TableHead>
+                        <TableHead>{t.status}</TableHead>
+                        <TableHead>{t.steps}</TableHead>
+                        <TableHead>{t.updated}</TableHead>
                         <TableHead className="w-0" />
                       </TableRow>
                     </TableHeader>
@@ -456,7 +560,7 @@ export default function FlowsPage() {
                                       className="gap-1 border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
                                     >
                                       <TriangleAlert className="size-3" />
-                                      Sender alert
+                                      {t.senderAlert}
                                     </Badge>
                                   ) : null}
                                   {hasAbTest ? (
@@ -485,7 +589,7 @@ export default function FlowsPage() {
                             <TableCell>
                               <StatusBadge
                                 value={statusTone.tone}
-                                label={flowStatusLabel(flow.status)}
+                                label={flowStatusLabel(flow.status, t)}
                                 dotClassName={statusTone.dot}
                               />
                             </TableCell>
@@ -509,10 +613,10 @@ export default function FlowsPage() {
                     </TableBody>
                   </Table>
                 ) : (
-                  <EmptyState message="No flows match the current filters." />
+                  <EmptyState message={t.noMatch} />
                 )
               ) : (
-                <EmptyState message="No flows yet. Create one to get started." />
+                <EmptyState message={t.noFlows} />
               )}
             </CardContent>
           </Card>
@@ -522,11 +626,11 @@ export default function FlowsPage() {
           <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
             <Card className="rounded-lg">
               <CardHeader>
-                <CardTitle>Recent Runs</CardTitle>
+                <CardTitle>{t.recentRuns}</CardTitle>
               </CardHeader>
               <CardContent>
                 {runs.isPending ? (
-                  <LoadingState label="Loading flow runs" />
+                  <LoadingState label={t.loadingRuns} />
                 ) : runs.error ? (
                   <ErrorState
                     error={runs.error}
@@ -536,11 +640,11 @@ export default function FlowsPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Flow</TableHead>
-                        <TableHead>Subscriber</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Started</TableHead>
-                        <TableHead>Context</TableHead>
+                        <TableHead>{t.flow}</TableHead>
+                        <TableHead>{t.subscriber}</TableHead>
+                        <TableHead>{t.status}</TableHead>
+                        <TableHead>{t.started}</TableHead>
+                        <TableHead>{t.context}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -564,19 +668,19 @@ export default function FlowsPage() {
                     </TableBody>
                   </Table>
                 ) : (
-                  <EmptyState message="No flow runs yet." />
+                  <EmptyState message={t.noRuns} />
                 )}
               </CardContent>
             </Card>
 
             <Card className="rounded-lg">
               <CardHeader>
-                <CardTitle>Test a flow</CardTitle>
+                <CardTitle>{t.testAFlow}</CardTitle>
               </CardHeader>
               <CardContent className="grid gap-3">
                 <Select value={testFlowId} onValueChange={setTestFlowId}>
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select a flow" />
+                    <SelectValue placeholder={t.selectAFlow} />
                   </SelectTrigger>
                   <SelectContent>
                     {(flows.data ?? []).map((flow) => (
@@ -603,7 +707,7 @@ export default function FlowsPage() {
                   onClick={runTest}
                 >
                   <Play className="size-4" />
-                  Send test trigger
+                  {t.sendTestTrigger}
                 </Button>
               </CardContent>
             </Card>

@@ -56,6 +56,10 @@ import {
   useAdminPatch,
   useEmailSubscribers,
 } from "../../use-admin";
+import {
+  useDocumentLocale,
+  type UiLocale,
+} from "../../use-document-locale";
 
 const PAGE_SIZE = 25;
 
@@ -75,15 +79,160 @@ const emptyForm: SubscriberForm = {
   subscribed: true,
 };
 
-// date-fns `format` throws on an invalid Date, which would crash the whole page
-// render. Guard so a single malformed timestamp degrades to "—" instead.
+const copy = {
+  zh: {
+    title: "资料库",
+    description: "搜索客户资料、查看同意与消息活动，并管理受众数据。",
+    importing: "导入中…",
+    importCsv: "导入 CSV",
+    exportCsv: "导出 CSV",
+    addProfile: "添加资料",
+    total: "总计",
+    active: "有效",
+    unsubscribed: "已退订",
+    profiles: "资料库",
+    searchPlaceholder: "按邮箱、姓名或来源搜索",
+    loading: "加载资料",
+    email: "邮箱",
+    name: "姓名",
+    source: "来源",
+    status: "状态",
+    tags: "标签",
+    subscribed: "已订阅",
+    actions: "操作",
+    activity: "活动",
+    edit: "编辑",
+    delete: "删除",
+    subscriberCount: (n: number) =>
+      `${n} 位订阅者`,
+    filtered: "（已筛选）",
+    pageOf: (current: number, total: number) =>
+      `第 ${current} 页，共 ${total} 页`,
+    previous: "上一页",
+    next: "下一页",
+    noMatch: "没有符合此搜索的订阅者。",
+    noSubscribers: "暂无订阅者。",
+    profileActivity: "资料活动",
+    timelineDescription:
+      "按时间顺序显示同意变更、送达、流程进入与抑制记录。",
+    loadingTimeline: "加载时间线…",
+    noActivity: "此资料尚无活动记录。",
+    editSubscriber: "编辑订阅者",
+    addSubscriber: "添加订阅者",
+    editDescription: "更新此联系人的详情与同意状态。",
+    addDescription: "手动将联系人加入订阅列表。",
+    emailRequired: "邮箱 *",
+    firstName: "名",
+    lastName: "姓",
+    sourcePlaceholder: "例如 popup、checkout、footer、manual",
+    cancel: "取消",
+    saveChanges: "保存更改",
+    validEmailRequired: "需要有效的邮箱地址",
+    subscriberUpdated: "订阅者已更新",
+    subscriberAdded: "订阅者已添加",
+    saveFailed: "保存订阅者失败",
+    deleteConfirm: (email: string) =>
+      `删除 ${email}？此操作无法撤销。`,
+    subscriberDeleted: "订阅者已删除",
+    deleteFailed: "删除订阅者失败",
+    noValidRows: "未找到有效行。CSV 需要包含 email 列。",
+    importConfirm: (n: number) =>
+      `导入 ${n} 个资料并标记为已订阅？`,
+    imported: (imported: number, failed: number) =>
+      `已导入 ${imported}${failed ? `，${failed} 个失败（可能是重复）` : ""}`,
+    importFailed: "导入 CSV 失败",
+    consentChanged: "同意状态已变更",
+    unknownSource: "未知来源",
+    emailEvent: (type: string, template: string) =>
+      `邮件 ${type} · ${template}`,
+    unknownTemplate: "未知模板",
+    flowRun: (flow: string, status: string) => `流程 ${flow} · ${status}`,
+    unknownFlow: "未知",
+    unknownStatus: "未知状态",
+    suppressed: "已抑制",
+  },
+  en: {
+    title: "Profiles",
+    description:
+      "Search customer profiles, inspect consent and messaging activity, and manage audience data.",
+    importing: "Importing…",
+    importCsv: "Import CSV",
+    exportCsv: "Export CSV",
+    addProfile: "Add profile",
+    total: "Total",
+    active: "Active",
+    unsubscribed: "Unsubscribed",
+    profiles: "Profiles",
+    searchPlaceholder: "Search by email, name, or source",
+    loading: "Loading profiles",
+    email: "Email",
+    name: "Name",
+    source: "Source",
+    status: "Status",
+    tags: "Tags",
+    subscribed: "Subscribed",
+    actions: "Actions",
+    activity: "Activity",
+    edit: "Edit",
+    delete: "Delete",
+    subscriberCount: (n: number) =>
+      `${n} subscriber${n === 1 ? "" : "s"}`,
+    filtered: " (filtered)",
+    pageOf: (current: number, total: number) =>
+      `Page ${current} of ${total}`,
+    previous: "Previous",
+    next: "Next",
+    noMatch: "No subscribers match this search.",
+    noSubscribers: "No subscribers yet.",
+    profileActivity: "Profile activity",
+    timelineDescription:
+      "Consent changes, deliveries, flow entries, and suppressions in chronological order.",
+    loadingTimeline: "Loading timeline…",
+    noActivity: "No activity has been recorded for this profile.",
+    editSubscriber: "Edit subscriber",
+    addSubscriber: "Add subscriber",
+    editDescription: "Update this contact's details and consent state.",
+    addDescription: "Manually add a contact to the subscriber list.",
+    emailRequired: "Email *",
+    firstName: "First name",
+    lastName: "Last name",
+    sourcePlaceholder: "e.g. popup, checkout, footer, manual",
+    cancel: "Cancel",
+    saveChanges: "Save changes",
+    validEmailRequired: "A valid email is required",
+    subscriberUpdated: "Subscriber updated",
+    subscriberAdded: "Subscriber added",
+    saveFailed: "Failed to save subscriber",
+    deleteConfirm: (email: string) =>
+      `Delete ${email}? This cannot be undone.`,
+    subscriberDeleted: "Subscriber deleted",
+    deleteFailed: "Failed to delete subscriber",
+    noValidRows: "No valid rows found. The CSV needs an 'email' column.",
+    importConfirm: (n: number) =>
+      `Import ${n} profile${n === 1 ? "" : "s"} and mark them subscribed?`,
+    imported: (imported: number, failed: number) =>
+      `Imported ${imported}${failed ? `, ${failed} failed (likely duplicates)` : ""}`,
+    importFailed: "Failed to import CSV",
+    consentChanged: "Consent changed",
+    unknownSource: "unknown source",
+    emailEvent: (type: string, template: string) =>
+      `Email ${type} · ${template}`,
+    unknownTemplate: "unknown template",
+    flowRun: (flow: string, status: string) => `Flow ${flow} · ${status}`,
+    unknownFlow: "unknown",
+    unknownStatus: "unknown status",
+    suppressed: "Suppressed",
+  },
+} as const;
+
+type SubCopy = (typeof copy)[UiLocale];
+
 function formatDate(value: string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : format(date, "MMM d, yyyy");
 }
 
-// Header-aware CSV parser: first row is the header, supports quoted values.
 function parseCsv(content: string): Array<Record<string, string>> {
   const lines = content.split(/\r?\n/).filter((line) => line.trim());
   if (lines.length < 2) return [];
@@ -109,7 +258,32 @@ function parseCsv(content: string): Array<Record<string, string>> {
   return rows;
 }
 
+function timelineLabel(
+  kind: "consent" | "email_event" | "flow_run" | "suppression",
+  data: Record<string, unknown>,
+  t: SubCopy,
+) {
+  if (kind === "consent") {
+    return `${String(data.action ?? t.consentChanged)} · ${String(data.source ?? t.unknownSource)}`;
+  }
+  if (kind === "email_event") {
+    return t.emailEvent(
+      String(data.event_type ?? "event"),
+      String(data.template_id ?? t.unknownTemplate),
+    );
+  }
+  if (kind === "flow_run") {
+    return t.flowRun(
+      String(data.flow_id ?? t.unknownFlow),
+      String(data.status ?? t.unknownStatus),
+    );
+  }
+  return `${String(data.reason ?? t.suppressed)} · ${String(data.source ?? t.unknownSource)}`;
+}
+
 export default function SubscribersPage() {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const compatibility = useMessagingCompatibility();
   const subscribers = useEmailSubscribers();
   const createSubscriber = useAdminCreate<Record<string, unknown>>(
@@ -208,7 +382,7 @@ export default function SubscribersPage() {
     if (!compatibility.canEdit) return;
     const email = form.email.trim();
     if (!email || !email.includes("@")) {
-      setFormError("A valid email is required");
+      setFormError(t.validEmailRequired);
       return;
     }
 
@@ -229,32 +403,31 @@ export default function SubscribersPage() {
             ? null
             : (editing.unsubscribed_at ?? new Date().toISOString()),
         });
-        toast.success("Subscriber updated");
+        toast.success(t.subscriberUpdated);
       } else {
         await createSubscriber.mutateAsync({
           ...payload,
           subscribed_at: form.subscribed ? new Date().toISOString() : null,
         });
-        toast.success("Subscriber added");
+        toast.success(t.subscriberAdded);
       }
       setModalOpen(false);
     } catch (error) {
       setFormError(
-        error instanceof Error ? error.message : "Failed to save subscriber",
+        error instanceof Error ? error.message : t.saveFailed,
       );
     }
   }
 
   async function remove(subscriber: EmailSubscriber) {
     if (!compatibility.canEdit) return;
-    if (!window.confirm(`Delete ${subscriber.email}? This cannot be undone.`))
-      return;
+    if (!window.confirm(t.deleteConfirm(subscriber.email))) return;
     try {
       await deleteSubscriber.mutateAsync(subscriber.id);
-      toast.success("Subscriber deleted");
+      toast.success(t.subscriberDeleted);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to delete subscriber",
+        error instanceof Error ? error.message : t.deleteFailed,
       );
     }
   }
@@ -268,14 +441,10 @@ export default function SubscribersPage() {
     try {
       const rows = parseCsv(await file.text());
       if (rows.length === 0) {
-        toast.error("No valid rows found. The CSV needs an 'email' column.");
+        toast.error(t.noValidRows);
         return;
       }
-      if (
-        !window.confirm(
-          `Import ${rows.length} profile${rows.length === 1 ? "" : "s"} and mark them subscribed?`,
-        )
-      ) {
+      if (!window.confirm(t.importConfirm(rows.length))) {
         return;
       }
 
@@ -308,12 +477,10 @@ export default function SubscribersPage() {
         (result) => result.status === "fulfilled",
       ).length;
       const failed = results.length - imported;
-      toast.success(
-        `Imported ${imported}${failed ? `, ${failed} failed (likely duplicates)` : ""}`,
-      );
+      toast.success(t.imported(imported, failed));
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to import CSV",
+        error instanceof Error ? error.message : t.importFailed,
       );
     } finally {
       setImporting(false);
@@ -356,8 +523,8 @@ export default function SubscribersPage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Profiles"
-        description="Search customer profiles, inspect consent and messaging activity, and manage audience data."
+        title={t.title}
+        description={t.description}
         actions={
           <div className="flex flex-wrap gap-2">
             <input
@@ -373,7 +540,7 @@ export default function SubscribersPage() {
               disabled={!compatibility.canEdit || importing}
             >
               <Upload className="size-4" />
-              {importing ? "Importing…" : "Import CSV"}
+              {importing ? t.importing : t.importCsv}
             </Button>
             <Button
               variant="outline"
@@ -381,11 +548,11 @@ export default function SubscribersPage() {
               disabled={all.length === 0}
             >
               <Download className="size-4" />
-              Export CSV
+              {t.exportCsv}
             </Button>
             <Button disabled={!compatibility.canEdit} onClick={openAdd}>
               <Plus className="size-4" />
-              Add profile
+              {t.addProfile}
             </Button>
           </div>
         }
@@ -402,7 +569,7 @@ export default function SubscribersPage() {
         <Card className="rounded-lg">
           <CardHeader>
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Total
+              {t.total}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -412,7 +579,7 @@ export default function SubscribersPage() {
         <Card className="rounded-lg">
           <CardHeader>
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Active
+              {t.active}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -424,7 +591,7 @@ export default function SubscribersPage() {
         <Card className="rounded-lg">
           <CardHeader>
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Unsubscribed
+              {t.unsubscribed}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -439,12 +606,12 @@ export default function SubscribersPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Users className="size-4" />
-            Profiles
+            {t.profiles}
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
           <Input
-            placeholder="Search by email, name, or source"
+            placeholder={t.searchPlaceholder}
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
@@ -453,19 +620,19 @@ export default function SubscribersPage() {
           />
 
           {subscribers.isPending ? (
-            <LoadingState label="Loading profiles" />
+            <LoadingState label={t.loading} />
           ) : subscribers.error ? null : pageRows.length > 0 ? (
             <>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Tags</TableHead>
-                    <TableHead>Subscribed</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>{t.email}</TableHead>
+                    <TableHead>{t.name}</TableHead>
+                    <TableHead>{t.source}</TableHead>
+                    <TableHead>{t.status}</TableHead>
+                    <TableHead>{t.tags}</TableHead>
+                    <TableHead>{t.subscribed}</TableHead>
+                    <TableHead className="text-right">{t.actions}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -504,27 +671,27 @@ export default function SubscribersPage() {
                             <Button
                               size="icon-sm"
                               variant="ghost"
-                              title="Activity"
+                              title={t.activity}
                               onClick={() => setProfile(subscriber)}
                             >
                               <Activity className="size-4" />
                             </Button>
                             <Button
-                              aria-label={`Edit ${subscriber.email}`}
+                              aria-label={`${t.edit} ${subscriber.email}`}
                               disabled={!compatibility.canEdit}
                               size="icon-sm"
                               variant="ghost"
-                              title="Edit"
+                              title={t.edit}
                               onClick={() => openEdit(subscriber)}
                             >
                               <Pencil className="size-4" />
                             </Button>
                             <Button
-                              aria-label={`Delete ${subscriber.email}`}
+                              aria-label={`${t.delete} ${subscriber.email}`}
                               disabled={!compatibility.canEdit}
                               size="icon-sm"
                               variant="ghost"
-                              title="Delete"
+                              title={t.delete}
                               onClick={() => remove(subscriber)}
                             >
                               <Trash2 className="size-4 text-red-600" />
@@ -539,20 +706,18 @@ export default function SubscribersPage() {
 
               <div className="flex items-center justify-between text-sm text-muted-foreground">
                 <span>
-                  {filtered.length} subscriber{filtered.length === 1 ? "" : "s"}
-                  {search ? " (filtered)" : ""}
+                  {t.subscriberCount(filtered.length)}
+                  {search ? t.filtered : ""}
                 </span>
                 <div className="flex items-center gap-2">
-                  <span>
-                    Page {currentPage + 1} of {totalPages}
-                  </span>
+                  <span>{t.pageOf(currentPage + 1, totalPages)}</span>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={currentPage <= 0}
                     onClick={() => setPage(currentPage - 1)}
                   >
-                    Previous
+                    {t.previous}
                   </Button>
                   <Button
                     size="sm"
@@ -560,18 +725,14 @@ export default function SubscribersPage() {
                     disabled={currentPage >= totalPages - 1}
                     onClick={() => setPage(currentPage + 1)}
                   >
-                    Next
+                    {t.next}
                   </Button>
                 </div>
               </div>
             </>
           ) : (
             <EmptyState
-              message={
-                search
-                  ? "No subscribers match this search."
-                  : "No subscribers yet."
-              }
+              message={search ? t.noMatch : t.noSubscribers}
             />
           )}
         </CardContent>
@@ -585,15 +746,14 @@ export default function SubscribersPage() {
       >
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{profile?.email ?? "Profile activity"}</DialogTitle>
-            <DialogDescription>
-              Consent changes, deliveries, flow entries, and suppressions in
-              chronological order.
-            </DialogDescription>
+            <DialogTitle>
+              {profile?.email ?? t.profileActivity}
+            </DialogTitle>
+            <DialogDescription>{t.timelineDescription}</DialogDescription>
           </DialogHeader>
           {timeline.isLoading ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              Loading timeline…
+              {t.loadingTimeline}
             </p>
           ) : timeline.error ? (
             <ErrorState message={timeline.error.message} />
@@ -612,12 +772,12 @@ export default function SubscribersPage() {
                       </span>
                     </div>
                     <p className="text-sm">
-                      {timelineLabel(item.kind, item.data)}
+                      {timelineLabel(item.kind, item.data, t)}
                     </p>
                   </div>
                 ))
               ) : (
-                <EmptyState message="No activity has been recorded for this profile." />
+                <EmptyState message={t.noActivity} />
               )}
             </div>
           )}
@@ -628,12 +788,10 @@ export default function SubscribersPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {editing ? "Edit subscriber" : "Add subscriber"}
+              {editing ? t.editSubscriber : t.addSubscriber}
             </DialogTitle>
             <DialogDescription>
-              {editing
-                ? "Update this contact's details and consent state."
-                : "Manually add a contact to the subscriber list."}
+              {editing ? t.editDescription : t.addDescription}
             </DialogDescription>
           </DialogHeader>
 
@@ -645,7 +803,7 @@ export default function SubscribersPage() {
             ) : null}
 
             <div className="grid gap-2">
-              <Label htmlFor="sub-email">Email *</Label>
+              <Label htmlFor="sub-email">{t.emailRequired}</Label>
               <Input
                 id="sub-email"
                 type="email"
@@ -657,7 +815,7 @@ export default function SubscribersPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-2">
-                <Label htmlFor="sub-first">First name</Label>
+                <Label htmlFor="sub-first">{t.firstName}</Label>
                 <Input
                   id="sub-first"
                   placeholder="Jane"
@@ -668,7 +826,7 @@ export default function SubscribersPage() {
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="sub-last">Last name</Label>
+                <Label htmlFor="sub-last">{t.lastName}</Label>
                 <Input
                   id="sub-last"
                   placeholder="Doe"
@@ -681,10 +839,10 @@ export default function SubscribersPage() {
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="sub-source">Source</Label>
+              <Label htmlFor="sub-source">{t.source}</Label>
               <Input
                 id="sub-source"
-                placeholder="e.g. popup, checkout, footer, manual"
+                placeholder={t.sourcePlaceholder}
                 value={form.subscription_source}
                 onChange={(e) =>
                   setForm({ ...form, subscription_source: e.target.value })
@@ -701,14 +859,14 @@ export default function SubscribersPage() {
                 }
               />
               <Label htmlFor="sub-consent" className="cursor-pointer">
-                {form.subscribed ? "Subscribed" : "Unsubscribed"}
+                {form.subscribed ? t.subscribed : t.unsubscribed}
               </Label>
             </div>
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setModalOpen(false)}>
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               onClick={save}
@@ -718,27 +876,11 @@ export default function SubscribersPage() {
                 updateSubscriber.isPending
               }
             >
-              {editing ? "Save changes" : "Add profile"}
+              {editing ? t.saveChanges : t.addProfile}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
   );
-}
-
-function timelineLabel(
-  kind: "consent" | "email_event" | "flow_run" | "suppression",
-  data: Record<string, unknown>,
-) {
-  if (kind === "consent") {
-    return `${String(data.action ?? "Consent changed")} · ${String(data.source ?? "unknown source")}`;
-  }
-  if (kind === "email_event") {
-    return `Email ${String(data.event_type ?? "event")} · ${String(data.template_id ?? "unknown template")}`;
-  }
-  if (kind === "flow_run") {
-    return `Flow ${String(data.flow_id ?? "unknown")} · ${String(data.status ?? "unknown status")}`;
-  }
-  return `${String(data.reason ?? "Suppressed")} · ${String(data.source ?? "unknown source")}`;
 }

@@ -28,6 +28,7 @@ import { PageHeader } from "../../components/admin/page-header";
 import { StatusBadge } from "../../components/admin/status-badge";
 import { useMessagingCompatibility } from "../../contract";
 import { useAdminCreate, useEmailTemplates } from "../../use-admin";
+import { useDocumentLocale } from "../../use-document-locale";
 import { displayTemplateName } from "./template-labels";
 
 const newTemplate = {
@@ -54,7 +55,59 @@ const newTemplate = {
   text_content: "Hello {{first_name}},",
 };
 
-function TemplateThumbnail({ template }: { template: EmailTemplate }) {
+const copy = {
+  zh: {
+    title: "邮件模板",
+    description:
+      "浏览以清晰标注的示例电商数据渲染的邮件，然后打开编辑内容、发送详情与已发布版本。",
+    newTemplate: "新建模板",
+    loading: "加载邮件模板",
+    search: "搜索模板",
+    allCategories: "全部分类",
+    renderingPreview: "正在渲染预览…",
+    previewUnavailable: "预览不可用",
+    disabled: "已停用",
+    published: "已发布",
+    draft: "草稿",
+    uncategorized: "未分类",
+    changesNotPublished: "更改未发布",
+    noMatch: "没有符合当前筛选条件的模板。",
+    noTemplates: "暂无邮件模板。创建一个空白模板开始吧。",
+    createFailed: "创建模板失败",
+    createdWithoutId: "模板已创建但缺少 id",
+  },
+  en: {
+    title: "Email templates",
+    description:
+      "Browse emails rendered with clearly labelled sample commerce data, then open one to edit its content, delivery details, and published version.",
+    newTemplate: "New template",
+    loading: "Loading email templates",
+    search: "Search templates",
+    allCategories: "All categories",
+    renderingPreview: "Rendering preview…",
+    previewUnavailable: "Preview unavailable",
+    disabled: "Disabled",
+    published: "Published",
+    draft: "Draft",
+    uncategorized: "uncategorized",
+    changesNotPublished: "Changes not published",
+    noMatch: "No templates match the current filters.",
+    noTemplates:
+      "No email templates yet. Create a blank template to get started.",
+    createFailed: "Template creation failed",
+    createdWithoutId: "The template was created without an id",
+  },
+} as const;
+
+function TemplateThumbnail({
+  template,
+  renderingLabel,
+  unavailableLabel,
+}: {
+  template: EmailTemplate;
+  renderingLabel: string;
+  unavailableLabel: string;
+}) {
   const preview = useQuery({
     queryFn: () =>
       adminFetch<TemplatePreview>(
@@ -68,7 +121,7 @@ function TemplateThumbnail({ template }: { template: EmailTemplate }) {
   if (preview.isPending) {
     return (
       <div className="grid h-56 place-items-center bg-[#efefef] text-xs text-muted-foreground">
-        Rendering preview…
+        {renderingLabel}
       </div>
     );
   }
@@ -76,7 +129,7 @@ function TemplateThumbnail({ template }: { template: EmailTemplate }) {
   if (!preview.data?.preview.html) {
     return (
       <div className="grid h-56 place-items-center bg-muted/40 px-6 text-center text-xs text-muted-foreground">
-        Preview unavailable
+        {unavailableLabel}
       </div>
     );
   }
@@ -100,6 +153,8 @@ function TemplateThumbnail({ template }: { template: EmailTemplate }) {
 }
 
 export default function TemplateLibraryPage() {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const router = useRouter();
   const compatibility = useMessagingCompatibility();
   const templates = useEmailTemplates();
@@ -117,11 +172,11 @@ export default function TemplateLibraryPage() {
         email_template?: EmailTemplate;
       };
       const id = result.email_template?.id;
-      if (!id) throw new Error("The template was created without an id");
+      if (!id) throw new Error(t.createdWithoutId);
       router.push(`/messaging/templates/${encodeURIComponent(id)}`);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Template creation failed",
+        error instanceof Error ? error.message : t.createFailed,
       );
     }
   }
@@ -159,11 +214,11 @@ export default function TemplateLibraryPage() {
             onClick={() => void create()}
           >
             <Plus className="size-4" />
-            New template
+            {t.newTemplate}
           </Button>
         }
-        description="Browse emails rendered with clearly labelled sample commerce data, then open one to edit its content, delivery details, and published version."
-        title="Email templates"
+        description={t.description}
+        title={t.title}
       />
 
       {templates.error ? (
@@ -172,7 +227,7 @@ export default function TemplateLibraryPage() {
           onRetry={() => void templates.refetch()}
         />
       ) : templates.isPending ? (
-        <LoadingState label="Loading email templates" />
+        <LoadingState label={t.loading} />
       ) : (templates.data ?? []).length > 0 ? (
         <div className="grid gap-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -181,7 +236,7 @@ export default function TemplateLibraryPage() {
               <Input
                 className="pl-9"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search templates"
+                placeholder={t.search}
                 value={search}
               />
             </div>
@@ -190,7 +245,7 @@ export default function TemplateLibraryPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All categories</SelectItem>
+                <SelectItem value="all">{t.allCategories}</SelectItem>
                 {categories.map((value) => (
                   <SelectItem key={value} value={value}>
                     {value}
@@ -208,7 +263,11 @@ export default function TemplateLibraryPage() {
                   key={template.id}
                 >
                   <Card className="h-full cursor-pointer overflow-hidden rounded-lg py-0 transition-colors group-hover:border-foreground/30">
-                    <TemplateThumbnail template={template} />
+                    <TemplateThumbnail
+                      renderingLabel={t.renderingPreview}
+                      template={template}
+                      unavailableLabel={t.previewUnavailable}
+                    />
                     <CardContent className="grid gap-3 border-t p-4">
                       <div className="flex min-w-0 items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -222,10 +281,10 @@ export default function TemplateLibraryPage() {
                         <StatusBadge
                           label={
                             !template.is_active
-                              ? "Disabled"
+                              ? t.disabled
                               : template.published_version_id
-                                ? "Published"
-                                : "Draft"
+                                ? t.published
+                                : t.draft
                           }
                           value={
                             !template.is_active
@@ -238,12 +297,12 @@ export default function TemplateLibraryPage() {
                       </div>
                       <div className="flex min-w-0 items-center justify-between gap-3 text-xs text-muted-foreground">
                         <span className="capitalize">
-                          {template.category ?? "uncategorized"}
+                          {template.category ?? t.uncategorized}
                         </span>
                         {template.draft_version_id !==
                         template.published_version_id ? (
                           <span className="text-amber-600">
-                            Changes not published
+                            {t.changesNotPublished}
                           </span>
                         ) : null}
                       </div>
@@ -255,7 +314,7 @@ export default function TemplateLibraryPage() {
           ) : (
             <Card className="rounded-lg">
               <CardContent className="grid min-h-56 place-items-center">
-                <EmptyState message="No templates match the current filters." />
+                <EmptyState message={t.noMatch} />
               </CardContent>
             </Card>
           )}
@@ -263,7 +322,7 @@ export default function TemplateLibraryPage() {
       ) : (
         <Card className="rounded-lg">
           <CardContent className="grid min-h-72 place-items-center">
-            <EmptyState message="No email templates yet. Create a blank template to get started." />
+            <EmptyState message={t.noTemplates} />
           </CardContent>
         </Card>
       )}

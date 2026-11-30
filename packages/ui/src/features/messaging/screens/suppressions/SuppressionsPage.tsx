@@ -44,6 +44,7 @@ import {
   useAdminDelete,
   useMessageSuppressions,
 } from "../../use-admin";
+import { useDocumentLocale } from "../../use-document-locale";
 
 const suppressionSchema = z.object({
   email: z.string().email(),
@@ -52,7 +53,65 @@ const suppressionSchema = z.object({
 
 type SuppressionForm = z.infer<typeof suppressionSchema>;
 
+const copy = {
+  zh: {
+    title: "抑制名单",
+    description: "查看硬退信、投诉、手动屏蔽与退订抑制。",
+    manualAdd: "手动添加",
+    email: "邮箱",
+    reason: "原因",
+    manual: "手动",
+    bounce: "退信",
+    complaint: "投诉",
+    unsubscribe: "退订",
+    add: "添加",
+    activeSuppressions: "有效抑制",
+    loading: "加载抑制名单",
+    source: "来源",
+    created: "创建时间",
+    action: "操作",
+    clear: "清除",
+    unknown: "未知",
+    noActive: "暂无有效抑制。",
+    suppressionAdded: "抑制已添加",
+    addFailed: "添加抑制失败",
+    clearConfirm: (reason: string, email: string) =>
+      `清除 ${email} 的 ${reason} 抑制？符合条件的邮件之后可能恢复发送。`,
+    suppressionCleared: "抑制已清除",
+    clearFailed: "清除失败",
+  },
+  en: {
+    title: "Suppressions",
+    description:
+      "Review hard bounces, complaints, manual blocks, and unsubscribe suppressions.",
+    manualAdd: "Manual Add",
+    email: "Email",
+    reason: "Reason",
+    manual: "Manual",
+    bounce: "Bounce",
+    complaint: "Complaint",
+    unsubscribe: "Unsubscribe",
+    add: "Add",
+    activeSuppressions: "Active Suppressions",
+    loading: "Loading suppressions",
+    source: "Source",
+    created: "Created",
+    action: "Action",
+    clear: "Clear",
+    unknown: "unknown",
+    noActive: "No active suppressions.",
+    suppressionAdded: "Suppression added",
+    addFailed: "Suppression add failed",
+    clearConfirm: (reason: string, email: string) =>
+      `Clear the ${reason} suppression for ${email}? Future eligible email may resume.`,
+    suppressionCleared: "Suppression cleared",
+    clearFailed: "Clear failed",
+  },
+} as const;
+
 export default function SuppressionsPage() {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const compatibility = useMessagingCompatibility();
   const suppressions = useMessageSuppressions();
   const addSuppression = useAdminCreate<SuppressionForm & { source: string }>(
@@ -72,15 +131,22 @@ export default function SuppressionsPage() {
     name: "reason",
   });
 
+  const reasonLabels = {
+    bounce: t.bounce,
+    complaint: t.complaint,
+    manual: t.manual,
+    unsubscribe: t.unsubscribe,
+  } as const;
+
   async function onSubmit(values: SuppressionForm) {
     if (!compatibility.canEdit) return;
     try {
       await addSuppression.mutateAsync({ ...values, source: "admin" });
       form.reset({ email: "", reason: "manual" });
-      toast.success("Suppression added");
+      toast.success(t.suppressionAdded);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Suppression add failed",
+        error instanceof Error ? error.message : t.addFailed,
       );
     }
   }
@@ -89,25 +155,22 @@ export default function SuppressionsPage() {
     if (!compatibility.canEdit) return;
     if (
       !window.confirm(
-        `Clear the ${suppression.reason} suppression for ${suppression.email}? Future eligible email may resume.`,
+        t.clearConfirm(suppression.reason, suppression.email),
       )
     ) {
       return;
     }
     try {
       await removeSuppression.mutateAsync(suppression.id);
-      toast.success("Suppression cleared");
+      toast.success(t.suppressionCleared);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Clear failed");
+      toast.error(error instanceof Error ? error.message : t.clearFailed);
     }
   }
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title="Suppressions"
-        description="Review hard bounces, complaints, manual blocks, and unsubscribe suppressions."
-      />
+      <PageHeader title={t.title} description={t.description} />
 
       {suppressions.error ? (
         <ErrorState
@@ -121,17 +184,17 @@ export default function SuppressionsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Ban className="size-4" />
-              Manual Add
+              {t.manualAdd}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <form className="grid gap-4" onSubmit={form.handleSubmit(onSubmit)}>
               <label className="grid gap-2 text-sm font-medium">
-                Email
+                {t.email}
                 <Input type="email" {...form.register("email")} />
               </label>
               <label className="grid gap-2 text-sm font-medium">
-                Reason
+                {t.reason}
                 <Select
                   value={selectedReason}
                   onValueChange={(value) =>
@@ -142,10 +205,14 @@ export default function SuppressionsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="manual">Manual</SelectItem>
-                    <SelectItem value="bounce">Bounce</SelectItem>
-                    <SelectItem value="complaint">Complaint</SelectItem>
-                    <SelectItem value="unsubscribe">Unsubscribe</SelectItem>
+                    <SelectItem value="manual">{reasonLabels.manual}</SelectItem>
+                    <SelectItem value="bounce">{reasonLabels.bounce}</SelectItem>
+                    <SelectItem value="complaint">
+                      {reasonLabels.complaint}
+                    </SelectItem>
+                    <SelectItem value="unsubscribe">
+                      {reasonLabels.unsubscribe}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </label>
@@ -154,7 +221,7 @@ export default function SuppressionsPage() {
                 type="submit"
               >
                 <Plus className="size-4" />
-                Add
+                {t.add}
               </Button>
             </form>
           </CardContent>
@@ -162,21 +229,21 @@ export default function SuppressionsPage() {
 
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle>Active Suppressions</CardTitle>
+            <CardTitle>{t.activeSuppressions}</CardTitle>
           </CardHeader>
           <CardContent>
             {suppressions.isPending ? (
-              <LoadingState label="Loading suppressions" />
+              <LoadingState label={t.loading} />
             ) : suppressions.error ? null : (suppressions.data ?? []).length >
               0 ? (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Reason</TableHead>
-                    <TableHead>Source</TableHead>
-                    <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableHead>{t.email}</TableHead>
+                    <TableHead>{t.reason}</TableHead>
+                    <TableHead>{t.source}</TableHead>
+                    <TableHead>{t.created}</TableHead>
+                    <TableHead className="text-right">{t.action}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -197,7 +264,7 @@ export default function SuppressionsPage() {
                               new Date(suppression.created_at),
                               "MMM d, yyyy HH:mm",
                             )
-                          : "unknown"}
+                          : t.unknown}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
@@ -210,7 +277,7 @@ export default function SuppressionsPage() {
                           onClick={() => clear(suppression)}
                         >
                           <Trash2 className="size-4" />
-                          Clear
+                          {t.clear}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -218,7 +285,7 @@ export default function SuppressionsPage() {
                 </TableBody>
               </Table>
             ) : (
-              <EmptyState message="No active suppressions." />
+              <EmptyState message={t.noActive} />
             )}
           </CardContent>
         </Card>

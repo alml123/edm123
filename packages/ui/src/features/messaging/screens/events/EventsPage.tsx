@@ -40,6 +40,7 @@ import {
   useEmailFlows,
   useEmailTemplates,
 } from "../../use-admin";
+import { useDocumentLocale } from "../../use-document-locale";
 
 const eventTypes = [
   "all",
@@ -52,7 +53,49 @@ const eventTypes = [
   "skipped",
 ] as const;
 
+const copy = {
+  zh: {
+    title: "送达 / 事件",
+    description: "Resend webhook 事件与消息自有送达状态的时间线。",
+    eventTimeline: "事件时间线",
+    allEvents: "全部事件",
+    searchPlaceholder: "搜索收件人、消息、模板或流程运行",
+    loading: "加载送达事件",
+    event: "事件",
+    recipient: "收件人",
+    template: "模板",
+    flowRun: "流程运行",
+    message: "消息",
+    metadata: "元数据",
+    created: "创建时间",
+    none: "无",
+    unknown: "未知",
+    noMatch: "没有符合这些筛选条件的送达事件。",
+  },
+  en: {
+    title: "Deliveries / Events",
+    description:
+      "Timeline of Resend webhook events and messaging-owned delivery state.",
+    eventTimeline: "Event Timeline",
+    allEvents: "All events",
+    searchPlaceholder: "Search recipient, message, template, or flow run",
+    loading: "Loading delivery events",
+    event: "Event",
+    recipient: "Recipient",
+    template: "Template",
+    flowRun: "Flow run",
+    message: "Message",
+    metadata: "Metadata",
+    created: "Created",
+    none: "none",
+    unknown: "unknown",
+    noMatch: "No delivery events match these filters.",
+  },
+} as const;
+
 export default function EventsPage() {
+  const locale = useDocumentLocale();
+  const t = copy[locale];
   const events = useEmailEvents();
   const templates = useEmailTemplates();
   const flows = useEmailFlows();
@@ -101,10 +144,7 @@ export default function EventsPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title="Deliveries / Events"
-        description="Timeline of Resend webhook events and messaging-owned delivery state."
-      />
+      <PageHeader title={t.title} description={t.description} />
 
       {events.error ? (
         <ErrorState
@@ -117,7 +157,7 @@ export default function EventsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Activity className="size-4" />
-            Event Timeline
+            {t.eventTimeline}
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -134,31 +174,31 @@ export default function EventsPage() {
               <SelectContent>
                 {eventTypes.map((eventType) => (
                   <SelectItem key={eventType} value={eventType}>
-                    {eventType === "all" ? "All events" : eventType}
+                    {eventType === "all" ? t.allEvents : eventType}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <Input
-              placeholder="Search recipient, message, template, or flow run"
+              placeholder={t.searchPlaceholder}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </div>
 
           {events.isPending ? (
-            <LoadingState label="Loading delivery events" />
+            <LoadingState label={t.loading} />
           ) : events.error ? null : filtered.length > 0 ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Event</TableHead>
-                  <TableHead>Recipient</TableHead>
-                  <TableHead>Template</TableHead>
-                  <TableHead>Flow run</TableHead>
-                  <TableHead>Message</TableHead>
-                  <TableHead>Metadata</TableHead>
-                  <TableHead>Created</TableHead>
+                  <TableHead>{t.event}</TableHead>
+                  <TableHead>{t.recipient}</TableHead>
+                  <TableHead>{t.template}</TableHead>
+                  <TableHead>{t.flowRun}</TableHead>
+                  <TableHead>{t.message}</TableHead>
+                  <TableHead>{t.metadata}</TableHead>
+                  <TableHead>{t.created}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -174,16 +214,16 @@ export default function EventsPage() {
                       {event.template_id
                         ? (templateById.get(event.template_id) ??
                           event.template_id)
-                        : "none"}
+                        : t.none}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {event.flow_run_id
                         ? (runLabelById.get(event.flow_run_id) ??
                           event.flow_run_id)
-                        : "none"}
+                        : t.none}
                     </TableCell>
                     <TableCell className="max-w-48 truncate text-muted-foreground">
-                      {event.message_id ?? "none"}
+                      {event.message_id ?? t.none}
                     </TableCell>
                     <TableCell className="min-w-80">
                       <JsonBlock value={event.metadata ?? {}} />
@@ -191,14 +231,14 @@ export default function EventsPage() {
                     <TableCell className="text-muted-foreground">
                       {event.created_at
                         ? format(new Date(event.created_at), "MMM d, HH:mm:ss")
-                        : "unknown"}
+                        : t.unknown}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           ) : (
-            <EmptyState message="No delivery events match these filters." />
+            <EmptyState message={t.noMatch} />
           )}
         </CardContent>
       </Card>
