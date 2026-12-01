@@ -10,6 +10,8 @@ export interface CampaignFilter extends JsonRecord {
   exclude_tags?: string[];
   segment_ids?: string[];
   exclude_segment_ids?: string[];
+  list_ids?: string[];
+  exclude_list_ids?: string[];
 }
 
 export interface TriggerCondition {

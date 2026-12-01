@@ -202,6 +202,8 @@ export interface CampaignAudienceFilter extends JsonRecord {
   exclude_tags?: string[];
   segment_ids?: string[];
   exclude_segment_ids?: string[];
+  list_ids?: string[];
+  exclude_list_ids?: string[];
 }
 
 export interface CampaignAnalytics {
@@ -368,6 +370,26 @@ export interface EmailSegment {
   rules: SegmentRuleGroup;
   status: "active" | "draft";
   updated_at?: string;
+}
+
+/** Static list (Klaviyo-style manual membership). */
+export interface EmailList {
+  created_at?: string;
+  description?: string | null;
+  id: string;
+  member_count: number;
+  name: string;
+  status: "active" | "archived";
+  store_id?: string;
+  updated_at?: string;
+}
+
+export interface EmailListMember {
+  added_at?: string;
+  email: string;
+  id: string;
+  list_id: string;
+  subscriber_id: string;
 }
 
 export interface EmailEvent {

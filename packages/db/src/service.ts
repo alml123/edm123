@@ -61,6 +61,8 @@ import {
   emailMarketingSendStates,
   emailPreferenceLinks,
   emailProductWatches,
+  emailListMembers,
+  emailLists,
   emailSegmentMembers,
   emailSegments,
   emailSubscribers,
@@ -259,6 +261,7 @@ const tableConfigs = {
   emailFlows: { table: emailFlows, prefix: "emflow" },
   emailProductWatches: { table: emailProductWatches, prefix: "emwatch" },
   emailSubscribers: { table: emailSubscribers, prefix: "emsub" },
+  emailLists: { table: emailLists, prefix: "emlist" },
   emailSegments: { table: emailSegments, prefix: "emseg" },
   emailTemplates: { table: emailTemplates, prefix: "emtpl" },
   signupForms: { table: signupForms, prefix: "form" },
@@ -1645,35 +1648,215 @@ export class MessagingService {
   async getSubscriberTimeline(subscriberId: string) {
     const subscriber = await this.retrieveEmailSubscriber(subscriberId);
     const email = normalizeEmail(String(subscriber.email));
-    const [events, flowRuns, suppressions, consent] = await Promise.all([
-      this.listEmailEvents({ subscriber_email: email }),
-      this.listEmailFlowRuns({ subscriber_email: email }),
-      this.listMessageSuppressions({ email }),
-      this.listConsentEvents(email),
-    ]);
+    const [events, flowRuns, suppressions, consent, orders] = await Promise.all(
+      [
+        this.listEmailEvents({ subscriber_email: email }),
+        this.listEmailFlowRuns({ subscriber_email: email }),
+        this.listMessageSuppressions({ email }),
+        this.listConsentEvents(email),
+        this.db.execute<{
+          amount: string | null;
+          created_at: string | null;
+          currency: string | null;
+          order_id: string;
+          order_name: string | null;
+        }>(sql`
+          select
+            external_id as order_id,
+            payload->>'name' as order_name,
+            payload->>'createdAt' as created_at,
+            payload->'currentTotalPriceSet'->'shopMoney'->>'amount' as amount,
+            payload->'currentTotalPriceSet'->'shopMoney'->>'currencyCode' as currency
+          from shopify_object
+          where kind = 'order'
+            and lower(payload->>'email') = ${email}
+          order by (payload->>'createdAt')::timestamptz desc nulls last
+          limit 50
+        `),
+      ],
+    );
+    const orderRows = rowsFromExecute<{
+      amount: string | null;
+      created_at: string | null;
+      currency: string | null;
+      order_id: string;
+      order_name: string | null;
+    }>(orders);
     const timeline = [
       ...events.map((event) => ({
         at: event.created_at,
         data: event,
-        kind: "email_event",
+        kind: "email_event" as const,
       })),
       ...flowRuns.map((run) => ({
         at: run.started_at,
         data: run,
-        kind: "flow_run",
+        kind: "flow_run" as const,
       })),
       ...suppressions.map((suppression) => ({
         at: suppression.created_at,
         data: suppression,
-        kind: "suppression",
+        kind: "suppression" as const,
       })),
       ...consent.map((entry) => ({
         at: entry.occurred_at,
         data: entry,
-        kind: "consent",
+        kind: "consent" as const,
+      })),
+      ...orderRows.map((order) => ({
+        at: order.created_at,
+        data: {
+          amount: Number(order.amount || 0),
+          currency: order.currency || "NZD",
+          order_id: order.order_id,
+          order_name: order.order_name,
+        },
+        kind: "order" as const,
       })),
     ].sort((left, right) => String(right.at).localeCompare(String(left.at)));
     return { subscriber, timeline };
+  }
+
+  listEmailLists(filter: AnyRecord = {}) {
+    return listRows(this.db, tableConfigs.emailLists.table, filter);
+  }
+
+  retrieveEmailList(id: string) {
+    return retrieveRow(this.db, tableConfigs.emailLists.table, id);
+  }
+
+  async createEmailLists(rows: AnyRecord[]) {
+    const fallbackStoreId = await primaryStoreId();
+    const scoped = rows.map((row) => {
+      const storeId =
+        typeof row.store_id === "string"
+          ? row.store_id
+          : typeof row.storeId === "string"
+            ? row.storeId
+            : fallbackStoreId;
+      return {
+        ...row,
+        member_count: Number(row.member_count ?? row.memberCount ?? 0),
+        status: row.status ?? "active",
+        store_id: storeId,
+      };
+    });
+    const created = await createRows(
+      this.db,
+      tableConfigs.emailLists.table,
+      scoped,
+      tableConfigs.emailLists.prefix,
+    );
+    return Promise.all(
+      created.map((list) => this.retrieveEmailList(String(list.id))),
+    );
+  }
+
+  async updateEmailLists<T extends RowInput>(
+    input: T,
+  ): Promise<UpdateRowsResult<T>> {
+    await updateRows(this.db, tableConfigs.emailLists.table, input);
+    const rows = Array.isArray(input) ? input : [input];
+    if (Array.isArray(input)) {
+      return (await Promise.all(
+        rows.map((list) => this.retrieveEmailList(String(list.id))),
+      )) as UpdateRowsResult<T>;
+    }
+    return (await this.retrieveEmailList(
+      String(rows[0].id),
+    )) as UpdateRowsResult<T>;
+  }
+
+  deleteEmailLists(ids: string | string[]) {
+    return deleteRows(this.db, tableConfigs.emailLists.table, ids);
+  }
+
+  async listEmailListMembers(listId: string, options: { limit?: number } = {}) {
+    const limit = Math.min(Math.max(Number(options.limit) || 100, 1), 500);
+    const rows = await this.db
+      .select()
+      .from(emailListMembers)
+      .where(eq(emailListMembers.listId, listId))
+      .orderBy(desc(emailListMembers.addedAt))
+      .limit(limit);
+    return rows.map((row) => toPublicRecord(row as AnyRecord));
+  }
+
+  async addEmailListMembers(
+    listId: string,
+    emails: string[],
+    storeId?: string,
+  ) {
+    const list = await this.retrieveEmailList(listId);
+    const scopedStoreId =
+      storeId ||
+      (typeof list.store_id === "string" ? list.store_id : await primaryStoreId());
+    let added = 0;
+    for (const raw of emails) {
+      const email = normalizeEmail(raw);
+      if (!email.includes("@")) continue;
+      let subscriber = (
+        await this.listEmailSubscribers({
+          email,
+          store_id: scopedStoreId,
+        })
+      )[0];
+      if (!subscriber) {
+        const [created] = await this.createEmailSubscribers([
+          {
+            _consent_source: "list_import",
+            email,
+            store_id: scopedStoreId,
+            subscribed: true,
+            subscription_source: "list_import",
+          },
+        ]);
+        subscriber = created;
+      }
+      if (!subscriber) continue;
+      const inserted = await this.db
+        .insert(emailListMembers)
+        .values({
+          email,
+          listId,
+          subscriberId: String(subscriber.id),
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (inserted.length) added += 1;
+    }
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(emailListMembers)
+      .where(eq(emailListMembers.listId, listId));
+    await this.updateEmailLists({
+      id: listId,
+      member_count: count ?? 0,
+    });
+    return { added, member_count: count ?? 0 };
+  }
+
+  async removeEmailListMembers(listId: string, emails: string[]) {
+    const normalized = emails.map(normalizeEmail).filter(Boolean);
+    if (!normalized.length) return { member_count: 0, removed: 0 };
+    const removed = await this.db
+      .delete(emailListMembers)
+      .where(
+        and(
+          eq(emailListMembers.listId, listId),
+          inArray(emailListMembers.email, normalized),
+        ),
+      )
+      .returning();
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(emailListMembers)
+      .where(eq(emailListMembers.listId, listId));
+    await this.updateEmailLists({
+      id: listId,
+      member_count: count ?? 0,
+    });
+    return { member_count: count ?? 0, removed: removed.length };
   }
 
   listEmailEvents(filter: AnyRecord = {}) {
@@ -2832,6 +3015,8 @@ export class MessagingService {
 
     const includeSegmentIds = filter.segment_ids ?? [];
     const excludeSegmentIds = filter.exclude_segment_ids ?? [];
+    const includeListIds = filter.list_ids ?? [];
+    const excludeListIds = filter.exclude_list_ids ?? [];
     for (const segmentId of new Set([
       ...includeSegmentIds,
       ...excludeSegmentIds,
@@ -2854,6 +3039,24 @@ export class MessagingService {
     const excludedSubscribers = new Set(
       segmentRows
         .filter((row) => excludeSegmentIds.includes(row.segmentId))
+        .map((row) => row.subscriberId),
+    );
+    const listIds = [...includeListIds, ...excludeListIds];
+    const listRows =
+      listIds.length > 0
+        ? await this.db
+            .select()
+            .from(emailListMembers)
+            .where(inArray(emailListMembers.listId, listIds))
+        : [];
+    const includedByList = new Set(
+      listRows
+        .filter((row) => includeListIds.includes(row.listId))
+        .map((row) => row.subscriberId),
+    );
+    const excludedByList = new Set(
+      listRows
+        .filter((row) => excludeListIds.includes(row.listId))
         .map((row) => row.subscriberId),
     );
 
@@ -2885,6 +3088,16 @@ export class MessagingService {
         return false;
       }
       if (excludedSubscribers.has(String(subscriber.id))) {
+        return false;
+      }
+
+      if (
+        includeListIds.length > 0 &&
+        !includedByList.has(String(subscriber.id))
+      ) {
+        return false;
+      }
+      if (excludedByList.has(String(subscriber.id))) {
         return false;
       }
 

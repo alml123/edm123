@@ -125,6 +125,13 @@ const resources = {
     retrieve: "retrieveEmailProductWatch",
     update: "updateEmailProductWatches",
   },
+  "email-lists": {
+    create: "createEmailLists",
+    delete: "deleteEmailLists",
+    list: "listEmailLists",
+    retrieve: "retrieveEmailList",
+    update: "updateEmailLists",
+  },
   "email-segments": {
     create: "createEmailSegments",
     delete: "deleteEmailSegments",
@@ -226,6 +233,19 @@ export async function dispatchAdminGET(
     if (path[0] === "email-subscribers" && path[1] === "tags") {
       const storeId = request.nextUrl.searchParams.get("store_id") ?? undefined;
       return NextResponse.json({ tags: await service.getAllTags(storeId) });
+    }
+
+    if (
+      path[0] === "email-lists" &&
+      path[1] &&
+      path[2] === "members" &&
+      path.length === 3
+    ) {
+      return NextResponse.json({
+        members: await service.listEmailListMembers(path[1], {
+          limit: Number(request.nextUrl.searchParams.get("limit") || 100),
+        }),
+      });
     }
 
     if (path[0] === "email-subscribers" && path.length === 1) {
@@ -392,6 +412,31 @@ export async function dispatchAdminPOST(
             : undefined;
       return NextResponse.json(
         await service.previewCampaignAudience(filter, storeId),
+      );
+    }
+
+    if (
+      path[0] === "email-lists" &&
+      path[1] &&
+      path[2] === "members" &&
+      path.length === 3
+    ) {
+      const emails = Array.isArray(body.emails)
+        ? body.emails.map(String)
+        : typeof body.email === "string"
+          ? [body.email]
+          : [];
+      if (body.action === "remove") {
+        return NextResponse.json(
+          await service.removeEmailListMembers(path[1], emails),
+        );
+      }
+      return NextResponse.json(
+        await service.addEmailListMembers(
+          path[1],
+          emails,
+          typeof body.store_id === "string" ? body.store_id : undefined,
+        ),
       );
     }
 

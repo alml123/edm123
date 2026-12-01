@@ -60,6 +60,7 @@ function NavLinks() {
     ["flows", t("navFlows")],
     ["forms", t("navForms")],
     ["profiles", t("navSubscribers")],
+    ["lists", t("navLists")],
     ["segments", t("navSegments")],
     ["events", t("navEvents")],
     ["suppressions", t("navSuppressions")],

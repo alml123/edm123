@@ -414,6 +414,48 @@ export const emailSegments = pgTable(
   ],
 );
 
+/** Static list (Klaviyo-style), manually maintained membership. */
+export const emailLists = pgTable(
+  "email_list",
+  {
+    description: text("description"),
+    id: text("id").primaryKey(),
+    memberCount: integer("member_count").notNull().default(0),
+    name: text("name").notNull(),
+    status: text("status").notNull().default("active"),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
+    ...timestamps,
+  },
+  (table) => [
+    index("IDX_email_list_deleted_at").on(table.deletedAt),
+    index("IDX_email_list_status").on(table.status),
+    index("IDX_email_list_store_id").on(table.storeId),
+  ],
+);
+
+export const emailListMembers = pgTable(
+  "email_list_member",
+  {
+    addedAt: timestamp("added_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    email: text("email").notNull(),
+    id: uuid("id").primaryKey().defaultRandom(),
+    listId: text("list_id").notNull(),
+    subscriberId: text("subscriber_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("IDX_email_list_member_list_subscriber_unique").on(
+      table.listId,
+      table.subscriberId,
+    ),
+    index("IDX_email_list_member_email").on(table.email),
+    index("IDX_email_list_member_list_id").on(table.listId),
+  ],
+);
+
 export const emailSegmentMembers = pgTable(
   "email_segment_member",
   {

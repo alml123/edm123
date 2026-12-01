@@ -16,6 +16,7 @@ import type {
   EmailFlow,
   EmailFlowRun,
   EmailSubscriber,
+  EmailList,
   EmailSegment,
   EmailTemplate,
   MessageSuppression,
@@ -33,6 +34,7 @@ type CollectionKey =
   | "email_events"
   | "email_flow_runs"
   | "email_flows"
+  | "email_lists"
   | "email_subscribers"
   | "email_segments"
   | "email_templates"
@@ -195,6 +197,18 @@ export function useEmailSegments() {
         withStoreQuery("email-segments", storeId),
       ).then(collection<EmailSegment>("email_segments")),
     queryKey: ["messaging", "email-segments", storeId],
+  });
+}
+
+export function useEmailLists() {
+  const storeId = useActiveStoreId();
+  return useQuery({
+    enabled: Boolean(storeId),
+    queryFn: () =>
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-lists", storeId),
+      ).then(collection<EmailList>("email_lists")),
+    queryKey: ["messaging", "email-lists", storeId],
   });
 }
 

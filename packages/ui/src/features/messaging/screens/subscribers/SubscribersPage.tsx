@@ -115,9 +115,12 @@ const copy = {
     noSubscribers: "暂无订阅者。",
     profileActivity: "资料活动",
     timelineDescription:
-      "按时间顺序显示同意变更、送达、流程进入与抑制记录。",
+      "按时间顺序显示订单、同意变更、送达、流程进入与抑制记录。",
     loadingTimeline: "加载时间线…",
     noActivity: "此资料尚无活动记录。",
+    orderEvent: (name: string, amount: string, currency: string) =>
+      `订单 ${name} · ${currency} ${amount}`,
+    unknownOrder: "未知订单",
     editSubscriber: "编辑订阅者",
     addSubscriber: "添加订阅者",
     editDescription: "更新此联系人的详情与同意状态。",
@@ -187,9 +190,12 @@ const copy = {
     noSubscribers: "No subscribers yet.",
     profileActivity: "Profile activity",
     timelineDescription:
-      "Consent changes, deliveries, flow entries, and suppressions in chronological order.",
+      "Orders, consent changes, deliveries, flow entries, and suppressions in chronological order.",
     loadingTimeline: "Loading timeline…",
     noActivity: "No activity has been recorded for this profile.",
+    orderEvent: (name: string, amount: string, currency: string) =>
+      `Order ${name} · ${currency} ${amount}`,
+    unknownOrder: "Unknown order",
     editSubscriber: "Edit subscriber",
     addSubscriber: "Add subscriber",
     editDescription: "Update this contact's details and consent state.",
@@ -260,10 +266,21 @@ function parseCsv(content: string): Array<Record<string, string>> {
 }
 
 function timelineLabel(
-  kind: "consent" | "email_event" | "flow_run" | "suppression",
+  kind: "consent" | "email_event" | "flow_run" | "order" | "suppression",
   data: Record<string, unknown>,
   t: SubCopy,
 ) {
+  if (kind === "order") {
+    const amount = Number(data.amount ?? 0);
+    return t.orderEvent(
+      String(data.order_name ?? data.order_id ?? t.unknownOrder),
+      amount.toLocaleString(undefined, {
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 0,
+      }),
+      String(data.currency ?? "NZD"),
+    );
+  }
   if (kind === "consent") {
     return `${String(data.action ?? t.consentChanged)} · ${String(data.source ?? t.unknownSource)}`;
   }
@@ -328,7 +345,7 @@ export default function SubscribersPage() {
         timeline: Array<{
           at?: string | null;
           data: Record<string, unknown>;
-          kind: "consent" | "email_event" | "flow_run" | "suppression";
+          kind: "consent" | "email_event" | "flow_run" | "order" | "suppression";
         }>;
       }>(`v2/profiles/${profile?.id}/timeline`),
     queryKey: ["messaging", "profiles", profile?.id, "timeline"],

@@ -66,6 +66,7 @@ import {
   useAdminCreate,
   useCampaignAnalytics,
   useEmailCampaigns,
+  useEmailLists,
   useEmailSegments,
   useEmailTemplates,
   useSubscriberTags,
@@ -92,11 +93,15 @@ const copy = {
     allSubscribers: "全部订阅者",
     byTag: "按标签",
     segments: "分群",
+    lists: "列表",
     include: "包含",
     exclude: "排除",
     includeAny: "包含任一",
     noSubscriberTags: "暂无订阅者标签。",
     createSegmentFirst: "请先创建一个分群。",
+    createListFirst: "请先创建一个列表。",
+    includedLists: (n: number) => `包含 ${n} 个列表`,
+    excludedLists: (n: number) => `排除 ${n} 个列表`,
     estimatingAudience: "正在估算受众…",
     audienceEstimateUnavailable:
       "无法获取受众估算。审核加载完成前将无法发送。",
@@ -174,11 +179,15 @@ const copy = {
     allSubscribers: "All subscribers",
     byTag: "By tag",
     segments: "Segments",
+    lists: "Lists",
     include: "Include",
     exclude: "Exclude",
     includeAny: "Include any",
     noSubscriberTags: "No subscriber tags yet.",
     createSegmentFirst: "Create a segment first.",
+    createListFirst: "Create a list first.",
+    includedLists: (n: number) => `Include ${n} list(s)`,
+    excludedLists: (n: number) => `Exclude ${n} list(s)`,
     estimatingAudience: "Estimating audience…",
     audienceEstimateUnavailable:
       "Audience estimate unavailable. Sending will remain blocked until review can load it.",
@@ -256,7 +265,7 @@ const campaignSchema = z.object({
 });
 
 type CampaignForm = z.infer<typeof campaignSchema>;
-type AudienceMode = "all" | "segments" | "tags";
+type AudienceMode = "all" | "segments" | "tags" | "lists";
 
 function buildAudienceFilter(
   mode: AudienceMode,
@@ -264,6 +273,8 @@ function buildAudienceFilter(
   excludeTags: string[],
   includeSegments: string[],
   excludeSegments: string[],
+  includeLists: string[],
+  excludeLists: string[],
 ): CampaignAudienceFilter | null {
   if (mode === "all") return null;
 
@@ -278,6 +289,10 @@ function buildAudienceFilter(
       filter.exclude_segment_ids = excludeSegments;
     }
   }
+  if (mode === "lists") {
+    if (includeLists.length > 0) filter.list_ids = includeLists;
+    if (excludeLists.length > 0) filter.exclude_list_ids = excludeLists;
+  }
   return Object.keys(filter).length > 0 ? filter : null;
 }
 
@@ -289,11 +304,15 @@ function tagList(
   const exclude = filter?.exclude_tags ?? [];
   const includeSegments = filter?.segment_ids ?? [];
   const excludeSegments = filter?.exclude_segment_ids ?? [];
+  const includeLists = filter?.list_ids ?? [];
+  const excludeLists = filter?.exclude_list_ids ?? [];
   if (
     include.length === 0 &&
     exclude.length === 0 &&
     includeSegments.length === 0 &&
-    excludeSegments.length === 0
+    excludeSegments.length === 0 &&
+    includeLists.length === 0 &&
+    excludeLists.length === 0
   )
     return t.allSubscribersLabel;
   const parts = [];
@@ -303,6 +322,8 @@ function tagList(
     parts.push(t.includedSegments(includeSegments.length));
   if (excludeSegments.length > 0)
     parts.push(t.excludedSegments(excludeSegments.length));
+  if (includeLists.length > 0) parts.push(t.includedLists(includeLists.length));
+  if (excludeLists.length > 0) parts.push(t.excludedLists(excludeLists.length));
   return parts.join("; ");
 }
 
@@ -354,6 +375,7 @@ export default function CampaignsPage() {
   const templates = useEmailTemplates();
   const tags = useSubscriberTags();
   const segments = useEmailSegments();
+  const lists = useEmailLists();
   const queryClient = useQueryClient();
   const createCampaign = useAdminCreate<Record<string, unknown>>(
     "email-campaigns",
@@ -365,6 +387,8 @@ export default function CampaignsPage() {
   const [excludeTags, setExcludeTags] = useState<string[]>([]);
   const [includeSegments, setIncludeSegments] = useState<string[]>([]);
   const [excludeSegments, setExcludeSegments] = useState<string[]>([]);
+  const [includeLists, setIncludeLists] = useState<string[]>([]);
+  const [excludeLists, setExcludeLists] = useState<string[]>([]);
   const [reviewCampaign, setReviewCampaign] = useState<EmailCampaign | null>(
     null,
   );
@@ -433,8 +457,18 @@ export default function CampaignsPage() {
         excludeTags,
         includeSegments,
         excludeSegments,
+        includeLists,
+        excludeLists,
       ),
-    [audienceMode, excludeSegments, excludeTags, includeSegments, includeTags],
+    [
+      audienceMode,
+      excludeLists,
+      excludeSegments,
+      excludeTags,
+      includeLists,
+      includeSegments,
+      includeTags,
+    ],
   );
   const audienceKey = JSON.stringify(audienceFilter ?? {});
   const audienceEstimate = useQuery({
@@ -567,6 +601,18 @@ export default function CampaignsPage() {
     otherSetter((current) => current.filter((item) => item !== id));
   }
 
+  function toggleList(id: string, target: "include" | "exclude") {
+    const setter = target === "include" ? setIncludeLists : setExcludeLists;
+    const otherSetter =
+      target === "include" ? setExcludeLists : setIncludeLists;
+    setter((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id],
+    );
+    otherSetter((current) => current.filter((item) => item !== id));
+  }
+
   return (
     <div className="grid gap-6">
       <PageHeader title={t.title} description={t.description} />
@@ -659,7 +705,7 @@ export default function CampaignsPage() {
                   <Users className="size-4" />
                   {t.audience}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <Button
                     type="button"
                     variant={audienceMode === "all" ? "default" : "outline"}
@@ -682,6 +728,13 @@ export default function CampaignsPage() {
                     onClick={() => setAudienceMode("segments")}
                   >
                     {t.segments}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={audienceMode === "lists" ? "default" : "outline"}
+                    onClick={() => setAudienceMode("lists")}
+                  >
+                    {t.lists}
                   </Button>
                 </div>
 
@@ -783,6 +836,60 @@ export default function CampaignsPage() {
                             }
                           >
                             {segment.name}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
+                {audienceMode === "lists" ? (
+                  <div className="grid gap-3 rounded-lg border border-border p-3">
+                    <div className="grid gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t.includeAny}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {(lists.data ?? []).map((list) => (
+                          <Button
+                            key={list.id}
+                            onClick={() => toggleList(list.id, "include")}
+                            size="sm"
+                            type="button"
+                            variant={
+                              includeLists.includes(list.id)
+                                ? "default"
+                                : "outline"
+                            }
+                          >
+                            {list.name} ({list.member_count})
+                          </Button>
+                        ))}
+                        {(lists.data ?? []).length === 0 ? (
+                          <span className="text-xs text-muted-foreground">
+                            {t.createListFirst}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="grid gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {t.exclude}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {(lists.data ?? []).map((list) => (
+                          <Button
+                            key={`${list.id}-ex`}
+                            onClick={() => toggleList(list.id, "exclude")}
+                            size="sm"
+                            type="button"
+                            variant={
+                              excludeLists.includes(list.id)
+                                ? "default"
+                                : "outline"
+                            }
+                          >
+                            {list.name}
                           </Button>
                         ))}
                       </div>
