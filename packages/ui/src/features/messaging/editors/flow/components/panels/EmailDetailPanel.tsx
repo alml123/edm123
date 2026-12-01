@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Monitor, Smartphone } from "lucide-react";
 
 import { Button } from "../../../../../../components/ui/button";
 import { Input } from "../../../../../../components/ui/input";
@@ -13,7 +15,9 @@ import {
   SelectValue,
 } from "../../../../../../components/ui/select";
 import { Switch } from "../../../../../../components/ui/switch";
-import { adminFetch } from "../../../../admin-api";
+import { adminFetch, jsonBody } from "../../../../admin-api";
+import type { TemplatePreview } from "../../../../admin-types";
+import { HtmlPreview } from "../../../../components/admin/html-preview";
 
 type EmailVariant = {
   template_id: string;
@@ -103,6 +107,33 @@ export function EmailDetailPanel({
     analyticsResult.templateId === data.template_id
       ? analyticsResult.analytics
       : null;
+  const templatePreview = useQuery({
+    enabled: Boolean(data.template_id),
+    queryFn: () =>
+      adminFetch<TemplatePreview>(
+        `email-templates/${encodeURIComponent(data.template_id)}/preview`,
+        jsonBody({
+          context: {
+            subject_override: data.subject_override || undefined,
+            preview_text_override: data.preview_text_override || undefined,
+          },
+        }),
+      ),
+    queryKey: [
+      "messaging",
+      "email-template-preview",
+      data.template_id,
+      data.subject_override ?? "",
+      data.preview_text_override ?? "",
+    ],
+    staleTime: 30_000,
+  });
+  const previewHtml = templatePreview.data?.preview.html ?? "";
+  const previewSubject =
+    data.subject_override ||
+    templatePreview.data?.preview.subject ||
+    templateDetails?.subject ||
+    "";
   const abVariants: Record<string, EmailVariant> = data.ab_variants ?? {
     a: { template_id: data.template_id || "" },
     b: { template_id: "" },
@@ -201,6 +232,67 @@ export function EmailDetailPanel({
 
   return (
     <div className="divide-y divide-border">
+      {/* Live email preview — first thing the merchant sees */}
+      <div className="space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <Label className="text-sm font-medium">Email preview</Label>
+            <p className="truncate text-xs text-muted-foreground">
+              {previewSubject ||
+                selectedTemplate?.name ||
+                "Select a template to preview"}
+            </p>
+          </div>
+          <div className="flex shrink-0 gap-1">
+            <Button
+              aria-label="Desktop preview"
+              size="sm"
+              type="button"
+              variant={previewMode === "desktop" ? "default" : "outline"}
+              onClick={() => setPreviewMode("desktop")}
+            >
+              <Monitor className="size-3.5" />
+            </Button>
+            <Button
+              aria-label="Mobile preview"
+              size="sm"
+              type="button"
+              variant={previewMode === "mobile" ? "default" : "outline"}
+              onClick={() => setPreviewMode("mobile")}
+            >
+              <Smartphone className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+
+        {!data.template_id ? (
+          <div className="grid h-72 place-items-center rounded-md border border-dashed border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground">
+            Choose a template on this step to see the rendered email.
+          </div>
+        ) : templatePreview.isPending ? (
+          <div className="grid h-72 place-items-center rounded-md border border-border bg-muted/40 text-xs text-muted-foreground">
+            Rendering preview…
+          </div>
+        ) : templatePreview.error || !previewHtml ? (
+          <div className="grid h-72 place-items-center rounded-md border border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground">
+            Preview unavailable for this template.
+          </div>
+        ) : (
+          <div className="overflow-auto rounded-md border border-border bg-[#efefef] p-3">
+            <div
+              className={`mx-auto ${previewMode === "mobile" ? "max-w-[390px]" : "max-w-full"}`}
+            >
+              <HtmlPreview
+                className="min-h-[28rem] shadow-sm"
+                device={previewMode}
+                html={previewHtml}
+                title={previewSubject || "Email preview"}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Email Name & Status */}
       <div className="space-y-3 p-4">
         <div className="flex items-start justify-between gap-4">
@@ -380,26 +472,7 @@ export function EmailDetailPanel({
 
       {/* Template Selection */}
       <div className="space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <Label className="text-sm font-medium">Template</Label>
-          <div className="flex gap-1">
-            <Button
-              variant={previewMode === "desktop" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setPreviewMode("desktop")}
-            >
-              🖥️
-            </Button>
-            <Button
-              variant={previewMode === "mobile" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setPreviewMode("mobile")}
-            >
-              📱
-            </Button>
-          </div>
-        </div>
-
+        <Label className="text-sm font-medium">Template</Label>
         <Select
           value={data.template_id || ""}
           onValueChange={(value) => onChange({ template_id: value })}
@@ -415,30 +488,6 @@ export function EmailDetailPanel({
             ))}
           </SelectContent>
         </Select>
-
-        {/* Template Preview */}
-        {templateDetails?.html_content ? (
-          <div
-            className="overflow-hidden rounded-lg border border-border bg-white"
-            style={{
-              width: previewMode === "desktop" ? "100%" : "180px",
-              margin: previewMode === "mobile" ? "0 auto" : undefined,
-            }}
-          >
-            <iframe
-              srcDoc={templateDetails.html_content}
-              className="pointer-events-none w-full"
-              style={{
-                height: "200px",
-                transform:
-                  previewMode === "mobile" ? "scale(0.6)" : "scale(0.5)",
-                transformOrigin: "top left",
-                width: previewMode === "desktop" ? "200%" : "300px",
-              }}
-              title="Email preview"
-            />
-          </div>
-        ) : null}
       </div>
 
       {/* A/B Testing */}
