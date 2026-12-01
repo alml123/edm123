@@ -93,7 +93,7 @@ async function listSegments() {
   const out = [];
   for await (const row of paginate("/segments", {
     "fields[segment]": "name,is_active",
-    "page[size]": "50",
+    "page[size]": "10",
   })) {
     out.push({
       id: row.id,
