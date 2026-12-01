@@ -67,14 +67,24 @@ import {
   TabsTrigger,
 } from "../../../../components/ui/tabs";
 import { adminFetch, jsonBody } from "../../admin-api";
-import type { EmailFlow, EmailTemplate } from "../../admin-types";
+import type {
+  EmailFlow,
+  EmailTemplate,
+  PerformanceRow,
+} from "../../admin-types";
 import {
   useEmailFlowRuns,
   useEmailFlows,
   useEmailTemplates,
+  usePerformanceSummary,
 } from "../../use-admin";
 import { useMessagingCompatibility } from "../../contract";
-import { useDocumentLocale } from "../../use-document-locale";
+import {
+  useDocumentLocale,
+  type UiLocale,
+} from "../../use-document-locale";
+
+const rangeOptions = [7, 30, 90] as const;
 
 const copy = {
   zh: {
@@ -99,10 +109,18 @@ const copy = {
     name: "名称",
     status: "状态",
     steps: "步骤",
+    openRate: "打开率",
+    clickRate: "点击率",
+    revenue: "收入",
+    revenuePerRecipient: "每收件人收入",
+    placedOrders: "归因订单",
+    rangeAria: "表现统计日期范围",
+    lastDays: (days: number) => `近 ${days} 天`,
     updated: "更新时间",
     senderAlert: "发信告警",
     noMatch: "没有符合当前筛选条件的流程。",
     noFlows: "暂无流程。创建一个开始吧。",
+    recipients: (n: number) => `${n.toLocaleString()} 人`,
     recentRuns: "最近运行",
     loadingRuns: "加载流程运行",
     flow: "流程",
@@ -151,10 +169,19 @@ const copy = {
     name: "Name",
     status: "Status",
     steps: "Steps",
+    openRate: "Open rate",
+    clickRate: "Click rate",
+    revenue: "Revenue",
+    revenuePerRecipient: "Revenue / recipient",
+    placedOrders: "Placed orders",
+    rangeAria: "Performance date range",
+    lastDays: (days: number) => `Last ${days} days`,
     updated: "Updated",
     senderAlert: "Sender alert",
     noMatch: "No flows match the current filters.",
     noFlows: "No flows yet. Create one to get started.",
+    recipients: (n: number) =>
+      `${n.toLocaleString()} recipient${n === 1 ? "" : "s"}`,
     recentRuns: "Recent Runs",
     loadingRuns: "Loading flow runs",
     flow: "Flow",
@@ -252,11 +279,22 @@ export default function FlowsPage() {
   ];
 
   const [alertOnly, setAlertOnly] = useState(false);
+  const [rangeDays, setRangeDays] =
+    useState<(typeof rangeOptions)[number]>(30);
   const [search, setSearch] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [testFlowId, setTestFlowId] = useState<string>("");
   const [testEmail, setTestEmail] = useState("");
+  const performance = usePerformanceSummary(rangeDays);
+
+  const performanceByFlow = useMemo(() => {
+    const map = new Map<string, PerformanceRow>();
+    for (const row of performance.data?.flows ?? []) map.set(row.id, row);
+    return map;
+  }, [performance.data]);
+
+  const currency = performance.data?.currency ?? "NZD";
 
   const flowNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -459,6 +497,23 @@ export default function FlowsPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <div
+                  aria-label={t.rangeAria}
+                  className="flex items-center rounded-md border p-1"
+                  role="group"
+                >
+                  {rangeOptions.map((days) => (
+                    <Button
+                      aria-pressed={rangeDays === days}
+                      key={days}
+                      onClick={() => setRangeDays(days)}
+                      size="sm"
+                      variant={rangeDays === days ? "secondary" : "ghost"}
+                    >
+                      {t.lastDays(days)}
+                    </Button>
+                  ))}
+                </div>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button className="sm:ml-auto" variant="outline">
@@ -525,7 +580,13 @@ export default function FlowsPage() {
                       <TableRow>
                         <TableHead>{t.name}</TableHead>
                         <TableHead>{t.status}</TableHead>
-                        <TableHead>{t.steps}</TableHead>
+                        <TableHead className="text-right">{t.openRate}</TableHead>
+                        <TableHead className="text-right">{t.clickRate}</TableHead>
+                        <TableHead className="text-right">{t.revenue}</TableHead>
+                        <TableHead className="text-right">
+                          {t.revenuePerRecipient}
+                        </TableHead>
+                        <TableHead className="text-right">{t.steps}</TableHead>
                         <TableHead>{t.updated}</TableHead>
                         <TableHead className="w-0" />
                       </TableRow>
@@ -539,6 +600,7 @@ export default function FlowsPage() {
                         const hasAbTest = flowHasAbTest(flow);
                         const statusTone = flowStatusTone(flow.status);
                         const tags = flowTags(flow);
+                        const stats = performanceByFlow.get(flow.id);
 
                         return (
                           <TableRow
@@ -593,7 +655,43 @@ export default function FlowsPage() {
                                 dotClassName={statusTone.dot}
                               />
                             </TableCell>
-                            <TableCell className="text-muted-foreground">
+                            <TableCell className="text-right">
+                              <MetricStack
+                                loading={performance.isPending}
+                                primary={formatRate(stats?.open_rate ?? 0)}
+                                secondary={t.recipients(stats?.opened ?? 0)}
+                              />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <MetricStack
+                                loading={performance.isPending}
+                                primary={formatRate(stats?.click_rate ?? 0)}
+                                secondary={t.recipients(stats?.clicked ?? 0)}
+                              />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <MetricStack
+                                loading={performance.isPending}
+                                primary={formatMoney(
+                                  stats?.attributed_revenue ?? 0,
+                                  currency,
+                                  locale,
+                                )}
+                                secondary={t.recipients(
+                                  stats?.attributed_orders ?? 0,
+                                )}
+                              />
+                            </TableCell>
+                            <TableCell className="text-right font-medium">
+                              {performance.isPending
+                                ? "…"
+                                : formatMoney(
+                                    stats?.revenue_per_recipient ?? 0,
+                                    currency,
+                                    locale,
+                                  )}
+                            </TableCell>
+                            <TableCell className="text-right text-muted-foreground">
                               {stepCount}
                             </TableCell>
                             <TableCell className="text-muted-foreground">
@@ -716,4 +814,45 @@ export default function FlowsPage() {
       </Tabs>
     </div>
   );
+}
+
+function MetricStack({
+  loading,
+  primary,
+  secondary,
+}: {
+  loading?: boolean;
+  primary: string;
+  secondary: string;
+}) {
+  if (loading) {
+    return <span className="text-muted-foreground">…</span>;
+  }
+  return (
+    <div className="grid justify-items-end gap-0.5">
+      <span className="font-medium tabular-nums">{primary}</span>
+      <span className="text-xs text-muted-foreground">{secondary}</span>
+    </div>
+  );
+}
+
+function formatRate(value: number) {
+  return `${value.toLocaleString(undefined, {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: value > 0 && value < 10 ? 1 : 0,
+  })}%`;
+}
+
+function formatMoney(value: number, currency: string, locale: UiLocale) {
+  try {
+    return new Intl.NumberFormat(locale === "zh" ? "zh-NZ" : "en-NZ", {
+      currency,
+      maximumFractionDigits: 2,
+      style: "currency",
+    }).format(value);
+  } catch {
+    return `${currency} ${value.toLocaleString(undefined, {
+      maximumFractionDigits: 2,
+    })}`;
+  }
 }

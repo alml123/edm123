@@ -3554,6 +3554,132 @@ export class MessagingService {
     };
   }
 
+  /**
+   * List-level campaign/flow performance for Klaviyo-style tables:
+   * engagement rates + attributed revenue / revenue per recipient.
+   */
+  async getPerformanceSummary(input: {
+    attributionWindowDays?: number;
+    from: Date;
+    storeId?: string;
+    to: Date;
+  }) {
+    const sales = await this.getSalesAnalytics(input);
+    const revenueByCampaign = new Map(
+      sales.attribution.by_campaign.map((row) => [
+        row.campaign_id,
+        { orders: row.orders, revenue: row.revenue },
+      ]),
+    );
+    const revenueByFlow = new Map(
+      sales.attribution.by_flow.map((row) => [
+        row.flow_id,
+        { orders: row.orders, revenue: row.revenue },
+      ]),
+    );
+
+    const campaignEngagement = await this.db.execute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(sql`
+      select
+        metadata->>'campaign_id' as id,
+        count(*) filter (where event_type = 'sent')::int as sent,
+        count(*) filter (where event_type = 'opened')::int as opened,
+        count(*) filter (where event_type = 'clicked')::int as clicked
+      from email_event
+      where deleted_at is null
+        and metadata ? 'campaign_id'
+        and coalesce(metadata->>'campaign_id', '') <> ''
+        and created_at >= ${input.from.toISOString()}
+        and created_at < ${input.to.toISOString()}
+      group by 1
+    `);
+    const campaignRows = rowsFromExecute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(campaignEngagement);
+
+    const flowEngagement = await this.db.execute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(sql`
+      select
+        r.flow_id as id,
+        count(*) filter (where e.event_type = 'sent')::int as sent,
+        count(*) filter (where e.event_type = 'opened')::int as opened,
+        count(*) filter (where e.event_type = 'clicked')::int as clicked
+      from email_event e
+      inner join email_flow_run r on r.id = e.flow_run_id
+      where e.deleted_at is null
+        and r.deleted_at is null
+        and e.created_at >= ${input.from.toISOString()}
+        and e.created_at < ${input.to.toISOString()}
+      group by 1
+    `);
+    const flowRows = rowsFromExecute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(flowEngagement);
+
+    const toRate = (count: number, sent: number) =>
+      sent > 0 ? Math.round((count / sent) * 1000) / 10 : 0;
+    const toRpr = (revenue: number, sent: number) =>
+      sent > 0 ? Math.round((revenue / sent) * 100) / 100 : 0;
+
+    const merge = (
+      engagement: Array<{
+        clicked: number;
+        id: string;
+        opened: number;
+        sent: number;
+      }>,
+      revenueMap: Map<string, { orders: number; revenue: number }>,
+    ) => {
+      const ids = new Set<string>([
+        ...engagement.map((row) => row.id),
+        ...revenueMap.keys(),
+      ]);
+      return [...ids]
+        .filter(Boolean)
+        .map((id) => {
+          const row = engagement.find((item) => item.id === id);
+          const sent = Number(row?.sent ?? 0);
+          const opened = Number(row?.opened ?? 0);
+          const clicked = Number(row?.clicked ?? 0);
+          const attributed = revenueMap.get(id) ?? { orders: 0, revenue: 0 };
+          return {
+            attributed_orders: attributed.orders,
+            attributed_revenue: attributed.revenue,
+            click_rate: toRate(clicked, sent),
+            clicked,
+            id,
+            open_rate: toRate(opened, sent),
+            opened,
+            revenue_per_recipient: toRpr(attributed.revenue, sent),
+            sent,
+          };
+        })
+        .sort((a, b) => b.attributed_revenue - a.attributed_revenue);
+    };
+
+    return {
+      campaigns: merge(campaignRows, revenueByCampaign),
+      currency: sales.currency,
+      flows: merge(flowRows, revenueByFlow),
+      range: sales.range,
+      window_days: sales.attribution.window_days,
+    };
+  }
+
   async getDeliverabilityAnalytics(input: {
     domainLimit?: number;
     from: Date;

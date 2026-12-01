@@ -261,6 +261,26 @@ export interface SalesAnalytics {
   };
 }
 
+export interface PerformanceRow {
+  attributed_orders: number;
+  attributed_revenue: number;
+  click_rate: number;
+  clicked: number;
+  id: string;
+  open_rate: number;
+  opened: number;
+  revenue_per_recipient: number;
+  sent: number;
+}
+
+export interface PerformanceSummary {
+  campaigns: PerformanceRow[];
+  currency: string;
+  flows: PerformanceRow[];
+  range: { from: string; to: string };
+  window_days: number;
+}
+
 export interface TriggerMetric {
   event_type: string;
   count: number;

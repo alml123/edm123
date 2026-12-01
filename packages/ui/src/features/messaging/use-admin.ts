@@ -10,6 +10,7 @@ import type {
   CampaignAnalytics,
   DashboardStats,
   DeliverabilityAnalytics,
+  PerformanceSummary,
   SalesAnalytics,
   EmailCampaign,
   EmailEvent,
@@ -83,6 +84,18 @@ export function useSalesAnalytics(days: number) {
         withStoreQuery(`sales-analytics?days=${days}`, storeId),
       ).then((data) => data.sales),
     queryKey: ["messaging", "sales-analytics", storeId, days],
+  });
+}
+
+export function usePerformanceSummary(days: number) {
+  const storeId = useActiveStoreId();
+  return useQuery({
+    enabled: Boolean(storeId),
+    queryFn: () =>
+      adminFetch<{ performance: PerformanceSummary }>(
+        withStoreQuery(`performance-summary?days=${days}`, storeId),
+      ).then((data) => data.performance),
+    queryKey: ["messaging", "performance-summary", storeId, days],
   });
 }
 

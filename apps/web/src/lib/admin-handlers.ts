@@ -206,6 +206,23 @@ export async function dispatchAdminGET(
       });
     }
 
+    if (path[0] === "performance-summary") {
+      const range = getAnalyticsRange(request.nextUrl.searchParams);
+      const storeId =
+        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const windowDays = Number(
+        request.nextUrl.searchParams.get("attribution_window_days") || 5,
+      );
+      return NextResponse.json({
+        performance: await service.getPerformanceSummary({
+          attributionWindowDays: windowDays,
+          from: range.from,
+          storeId,
+          to: range.to,
+        }),
+      });
+    }
+
     if (path[0] === "dashboard") {
       return NextResponse.json({ stats: await service.getDashboardStats() });
     }
