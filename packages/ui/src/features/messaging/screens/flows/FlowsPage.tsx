@@ -3,6 +3,7 @@
 import { format } from "date-fns";
 import {
   ChevronRight,
+  Copy,
   ListFilter,
   Mail,
   MoreHorizontal,
@@ -73,6 +74,7 @@ import type {
   PerformanceRow,
 } from "../../admin-types";
 import {
+  useDuplicateResource,
   useEmailFlowRuns,
   useEmailFlows,
   useEmailTemplates,
@@ -145,6 +147,9 @@ const copy = {
     legacyRetained:
       "仍保留处于启用状态的旧版购后流程；发布合并流程后请停用它们。",
     installFailed: "无法安装入门流程",
+    duplicate: "复制",
+    duplicated: "流程已复制为草稿",
+    duplicateFailed: "复制流程失败",
   },
   en: {
     title: "Flows",
@@ -206,6 +211,9 @@ const copy = {
     legacyRetained:
       "Active legacy post-purchase flows were retained; disable them after publishing the consolidated flow.",
     installFailed: "Starter flows could not be installed",
+    duplicate: "Duplicate",
+    duplicated: "Flow duplicated as draft",
+    duplicateFailed: "Could not duplicate flow",
   },
 } as const;
 
@@ -270,6 +278,11 @@ export default function FlowsPage() {
   const runs = useEmailFlowRuns();
   const templates = useEmailTemplates();
   const queryClient = useQueryClient();
+  const duplicateFlow = useDuplicateResource<EmailFlow>(
+    "email-flows",
+    ["email-flows", "dashboard", "performance-summary"],
+    "email_flow",
+  );
 
   const statusOptions = [
     { value: "all" as const, label: t.allStatuses },
@@ -407,6 +420,18 @@ export default function FlowsPage() {
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t.installFailed,
+      );
+    }
+  }
+
+  async function duplicate(flowId: string) {
+    if (!compatibility.canEdit || duplicateFlow.isPending) return;
+    try {
+      await duplicateFlow.mutateAsync(flowId);
+      toast.success(t.duplicated);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : t.duplicateFailed,
       );
     }
   }
@@ -702,8 +727,25 @@ export default function FlowsPage() {
                                   )
                                 : "-"}
                             </TableCell>
-                            <TableCell className="text-right text-muted-foreground">
-                              <ChevronRight className="ml-auto size-4" />
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  disabled={
+                                    !compatibility.canEdit ||
+                                    duplicateFlow.isPending
+                                  }
+                                  size="icon"
+                                  variant="ghost"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void duplicate(flow.id);
+                                  }}
+                                >
+                                  <Copy className="size-4" />
+                                  <span className="sr-only">{t.duplicate}</span>
+                                </Button>
+                                <ChevronRight className="size-4 text-muted-foreground" />
+                              </div>
                             </TableCell>
                           </TableRow>
                         );

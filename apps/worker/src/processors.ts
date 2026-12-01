@@ -35,6 +35,7 @@ import { EmailDeliveryDisabledError } from "@ermes/core/installation";
 import { withDeliveryGate } from "./delivery-gate.js";
 
 import {
+  addUtmParameters,
   buildEmailForStep,
   buildUnsubscribeFooter,
   insertBeforeBodyClose,
@@ -1020,10 +1021,30 @@ async function sendCampaignRecipient(
     const links = await createUnsubscribeLinks(service, email);
     const unsubscribeUrl = links.confirmationUrl;
     const oneClickUnsubscribeUrl = links.oneClickUrl;
-    const html = insertBeforeBodyClose(
+    let html = insertBeforeBodyClose(
       renderHandlebarsTemplate(String(template.html_content), context),
       buildUnsubscribeFooter(unsubscribeUrl),
     );
+    const utm =
+      revision.utm && typeof revision.utm === "object"
+        ? (revision.utm as Record<string, unknown>)
+        : null;
+    if (utm?.enable_utm) {
+      html = addUtmParameters(html, {
+        utm_campaign:
+          typeof utm.utm_campaign === "string" && utm.utm_campaign
+            ? utm.utm_campaign
+            : String(campaign.name || data.campaignId),
+        utm_medium:
+          typeof utm.utm_medium === "string" && utm.utm_medium
+            ? utm.utm_medium
+            : "email",
+        utm_source:
+          typeof utm.utm_source === "string" && utm.utm_source
+            ? utm.utm_source
+            : "campaign",
+      });
+    }
     const text =
       typeof template.text_content === "string"
         ? renderHandlebarsTemplate(template.text_content, context)

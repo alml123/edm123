@@ -76,6 +76,11 @@ interface StepAnalytics {
   click_rate: number;
 }
 
+interface FlowConversionAnalytics {
+  attributed_orders: number;
+  attributed_revenue: number;
+}
+
 export function EmailDetailPanel({
   data,
   templates,
@@ -94,6 +99,7 @@ export function EmailDetailPanel({
     flowId: string;
     templateId: string;
     analytics: StepAnalytics | null;
+    conversion: FlowConversionAnalytics | null;
   } | null>(null);
 
   const selectedTemplate = templates?.find((t) => t.id === data.template_id);
@@ -106,6 +112,10 @@ export function EmailDetailPanel({
     analyticsResult.flowId === flowId &&
     analyticsResult.templateId === data.template_id
       ? analyticsResult.analytics
+      : null;
+  const conversion =
+    analyticsResult && analyticsResult.flowId === flowId
+      ? analyticsResult.conversion
       : null;
   const templatePreview = useQuery({
     enabled: Boolean(data.template_id),
@@ -171,9 +181,7 @@ export function EmailDetailPanel({
     });
   };
 
-  // Fetch analytics when flowId and template_id are available.
-  // The analytics endpoint is not yet implemented in the standalone app — this
-  // degrades gracefully (404 is swallowed) until a getFlowAnalytics endpoint exists.
+  // Fetch step + conversion analytics when flowId and template_id are available.
   useEffect(() => {
     if (!flowId || !data.template_id) return;
 
@@ -183,6 +191,8 @@ export function EmailDetailPanel({
     (async () => {
       try {
         const result = await adminFetch<{
+          attributed_orders?: number;
+          attributed_revenue?: number;
           step_metrics?: Record<string, StepAnalytics>;
         }>(`email-flows/${requestedFlowId}/analytics`);
         const stepData = result.step_metrics?.[requestedTemplateId];
@@ -191,6 +201,10 @@ export function EmailDetailPanel({
             flowId: requestedFlowId,
             templateId: requestedTemplateId,
             analytics: stepData ?? null,
+            conversion: {
+              attributed_orders: Number(result.attributed_orders ?? 0),
+              attributed_revenue: Number(result.attributed_revenue ?? 0),
+            },
           });
         }
       } catch {
@@ -345,7 +359,7 @@ export function EmailDetailPanel({
               : "No data yet"}
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div>
             <p className="text-xs text-muted-foreground">Open rate</p>
             <p className="text-sm font-medium">
@@ -373,6 +387,24 @@ export function EmailDetailPanel({
           <div>
             <p className="text-xs text-muted-foreground">Skipped</p>
             <p className="text-sm font-medium">{analytics?.skipped ?? 0}</p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Attributed revenue</p>
+            <p className="text-sm font-medium">
+              {conversion
+                ? conversion.attributed_revenue.toLocaleString(undefined, {
+                    maximumFractionDigits: 2,
+                    style: "currency",
+                    currency: "NZD",
+                  })
+                : "—"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Attributed orders</p>
+            <p className="text-sm font-medium">
+              {conversion ? conversion.attributed_orders.toLocaleString() : "—"}
+            </p>
           </div>
         </div>
       </div>

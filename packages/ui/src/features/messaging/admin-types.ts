@@ -163,6 +163,19 @@ export interface DeliverabilityMetrics extends DeliverabilityCounts {
 }
 
 export interface DeliverabilityAnalytics {
+  audience?: {
+    daily: Array<{
+      date: string;
+      net: number;
+      subscribed: number;
+      unsubscribed: number;
+    }>;
+    totals: {
+      net: number;
+      subscribed: number;
+      unsubscribed: number;
+    };
+  };
   daily: Array<DeliverabilityCounts & { date: string }>;
   domains: Array<DeliverabilityMetrics & { domain: string }>;
   providers: Array<DeliverabilityMetrics & { provider: string }>;
@@ -231,6 +244,13 @@ export interface FlowAnalytics {
   attributed_orders?: number;
   attributed_revenue?: number;
   step_metrics: Record<string, FlowStepMetrics>;
+}
+
+export interface CampaignUtmSettings {
+  enable_utm?: boolean;
+  utm_campaign?: string;
+  utm_medium?: string;
+  utm_source?: string;
 }
 
 export interface SalesAnalytics {

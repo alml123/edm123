@@ -7,6 +7,7 @@ import {
   requireConnector,
   storefrontForm,
   storefrontEvent,
+  storefrontProductViewed,
   storefrontSubscribe,
   identifyCart,
   StorefrontError,
@@ -60,6 +61,8 @@ export async function POST(
       result = await storefrontSubscribe(credentials.shop, input);
     else if (path === "newsletter/event")
       result = await storefrontEvent(credentials.shop, input);
+    else if (path === "product/viewed")
+      result = await storefrontProductViewed(credentials.shop, input);
     else if (path === "recovery/identify") {
       const parsed = identity.safeParse(input);
       if (!parsed.success)

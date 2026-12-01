@@ -2084,6 +2084,14 @@ export class MessagingService {
         .from(emailCampaignRevisions)
         .where(eq(emailCampaignRevisions.campaignId, campaignId));
       const id = createId("emcr");
+      const campaignContext =
+        campaign.context && typeof campaign.context === "object"
+          ? (campaign.context as Record<string, unknown>)
+          : {};
+      const utm =
+        campaignContext.utm && typeof campaignContext.utm === "object"
+          ? (campaignContext.utm as Record<string, unknown>)
+          : null;
       const [revision] = await db
         .insert(emailCampaignRevisions)
         .values({
@@ -2102,6 +2110,7 @@ export class MessagingService {
           subject: String(campaign.subject),
           templateId: String(template.id),
           templateVersionId,
+          utm,
           version: Number(latest?.version ?? 0) + 1,
         })
         .returning();
@@ -2188,6 +2197,65 @@ export class MessagingService {
 
   deleteEmailCampaigns(ids: string | string[]) {
     return deleteRows(this.db, tableConfigs.emailCampaigns.table, ids);
+  }
+
+  async duplicateEmailCampaign(campaignId: string) {
+    const campaign = await this.retrieveEmailCampaign(campaignId);
+    const [created] = await this.createEmailCampaigns([
+      {
+        context: campaign.context ?? null,
+        name: `${String(campaign.name)} (copy)`,
+        status: "draft",
+        store_id: campaign.store_id,
+        subject: campaign.subject,
+        subscriber_filter: campaign.subscriber_filter ?? null,
+        template_id: campaign.template_id,
+      },
+    ]);
+    return created;
+  }
+
+  async duplicateEmailFlow(flowId: string) {
+    const flow = await this.retrieveEmailFlow(flowId);
+    const [created] = await this.createEmailFlows([
+      {
+        description: flow.description ?? null,
+        graph_document: flow.graph_document ?? null,
+        message_kind: flow.message_kind ?? "marketing",
+        name: `${String(flow.name)} (copy)`,
+        reentry_duration: flow.reentry_duration ?? null,
+        reentry_mode: flow.reentry_mode ?? "never",
+        reentry_unit: flow.reentry_unit ?? null,
+        status: "draft",
+        steps: flow.steps ?? [],
+        store_id: flow.store_id,
+        tags: flow.tags ?? [],
+        trigger_conditions: flow.trigger_conditions ?? null,
+        trigger_delay_hours: flow.trigger_delay_hours ?? 0,
+        trigger_event: flow.trigger_event,
+      },
+    ]);
+    return created;
+  }
+
+  async duplicateEmailTemplate(templateId: string) {
+    const template = await this.retrieveEmailTemplate(templateId);
+    const [created] = await this.createEmailTemplates([
+      {
+        category: template.category ?? null,
+        document: template.document ?? null,
+        editor_kind: template.editor_kind ?? "legacy_html",
+        html_content: template.html_content,
+        is_active: false,
+        name: `${String(template.name)} (copy)`,
+        preview_text: template.preview_text ?? null,
+        store_id: template.store_id,
+        subject: template.subject,
+        text_content: template.text_content ?? null,
+        variables: template.variables ?? null,
+      },
+    ]);
+    return created;
   }
 
   listEmailProductWatches(filter: AnyRecord = {}) {
@@ -3697,6 +3765,12 @@ export class MessagingService {
       gte(emailConsentEvents.occurredAt, input.from),
       lt(emailConsentEvents.occurredAt, input.to),
     );
+    const subscribeConditions = and(
+      eq(emailConsentEvents.action, "subscribed"),
+      eq(emailConsentEvents.topic, "marketing"),
+      gte(emailConsentEvents.occurredAt, input.from),
+      lt(emailConsentEvents.occurredAt, input.to),
+    );
     const uniqueMessageCount = sql<number>`
       count(distinct coalesce(${emailEvents.messageId}, ${emailEvents.id}))::int
     `;
@@ -3739,6 +3813,8 @@ export class MessagingService {
       totalUnsubscribeRows,
       dailyUnsubscribeRows,
       domainUnsubscribeRows,
+      dailySubscribeRows,
+      totalSubscribeRows,
     ] = await Promise.all([
       this.db
         .select({
@@ -3795,6 +3871,18 @@ export class MessagingService {
         .from(emailConsentEvents)
         .where(consentConditions)
         .groupBy(consentDomain),
+      this.db
+        .select({
+          count: sql<number>`count(*)::int`,
+          date: consentDay,
+        })
+        .from(emailConsentEvents)
+        .where(subscribeConditions)
+        .groupBy(consentDay),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailConsentEvents)
+        .where(subscribeConditions),
     ]);
 
     const totals = emptyDeliverabilityCounts();
@@ -3845,7 +3933,43 @@ export class MessagingService {
         counts.unsubscribed,
       );
 
+    const audienceByDate = new Map<
+      string,
+      { subscribed: number; unsubscribed: number }
+    >();
+    for (const row of dailySubscribeRows) {
+      const current = audienceByDate.get(row.date) ?? {
+        subscribed: 0,
+        unsubscribed: 0,
+      };
+      current.subscribed = Number(row.count ?? 0);
+      audienceByDate.set(row.date, current);
+    }
+    for (const row of dailyUnsubscribeRows) {
+      const current = audienceByDate.get(row.date) ?? {
+        subscribed: 0,
+        unsubscribed: 0,
+      };
+      current.unsubscribed = Number(row.count ?? 0);
+      audienceByDate.set(row.date, current);
+    }
+    const subscribedTotal = Number(totalSubscribeRows[0]?.count ?? 0);
+    const unsubscribedTotal = Number(totalUnsubscribeRows[0]?.count ?? 0);
+
     return {
+      audience: {
+        daily: Array.from(audienceByDate, ([date, counts]) => ({
+          date,
+          net: counts.subscribed - counts.unsubscribed,
+          subscribed: counts.subscribed,
+          unsubscribed: counts.unsubscribed,
+        })).sort((left, right) => left.date.localeCompare(right.date)),
+        totals: {
+          net: subscribedTotal - unsubscribedTotal,
+          subscribed: subscribedTotal,
+          unsubscribed: unsubscribedTotal,
+        },
+      },
       daily: Array.from(daily, ([date, counts]) => ({
         date,
         ...counts,

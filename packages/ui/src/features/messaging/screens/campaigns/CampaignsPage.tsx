@@ -4,8 +4,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { format } from "date-fns";
 import {
   CalendarClock,
+  Copy,
+  DollarSign,
+  Eye,
   FlaskConical,
   Megaphone,
+  MousePointerClick,
   Send,
   Tags,
   Users,
@@ -67,6 +71,7 @@ import { useMessagingCompatibility } from "../../contract";
 import { useStoreScope } from "../../store-scope";
 import {
   useAdminCreate,
+  useDuplicateResource,
   useEmailCampaigns,
   useEmailLists,
   useEmailSegments,
@@ -74,6 +79,8 @@ import {
   usePerformanceSummary,
   useSubscriberTags,
 } from "../../use-admin";
+import { Switch } from "../../../../components/ui/switch";
+import { Label } from "../../../../components/ui/label";
 import {
   useDocumentLocale,
   type UiLocale,
@@ -170,6 +177,14 @@ const copy = {
     excludedSegments: (count: number) => `已排除 ${count} 个分群`,
     sentFailed: (sent: number, recipients: number, failed: number) =>
       `${sent}/${recipients} 已发送，${failed} 失败`,
+    performanceBanner: "活动表现",
+    enableUtm: "启用 UTM 追踪",
+    utmSource: "utm_source",
+    utmMedium: "utm_medium",
+    utmCampaign: "utm_campaign",
+    duplicate: "复制",
+    duplicated: "活动已复制为草稿",
+    duplicateFailed: "复制活动失败",
   },
   en: {
     title: "Campaigns",
@@ -262,6 +277,14 @@ const copy = {
     excludedSegments: (count: number) => `${count} excluded segment(s)`,
     sentFailed: (sent: number, recipients: number, failed: number) =>
       `${sent}/${recipients} sent, ${failed} failed`,
+    performanceBanner: "Campaign performance",
+    enableUtm: "Enable UTM tracking",
+    utmSource: "utm_source",
+    utmMedium: "utm_medium",
+    utmCampaign: "utm_campaign",
+    duplicate: "Duplicate",
+    duplicated: "Campaign duplicated as draft",
+    duplicateFailed: "Could not duplicate campaign",
   },
 } as const;
 
@@ -358,6 +381,11 @@ export default function CampaignsPage() {
     "email-campaigns",
     ["email-campaigns", "dashboard"],
   );
+  const duplicateCampaign = useDuplicateResource<EmailCampaign>(
+    "email-campaigns",
+    ["email-campaigns", "dashboard", "performance-summary"],
+    "email_campaign",
+  );
 
   const [rangeDays, setRangeDays] =
     useState<(typeof rangeOptions)[number]>(30);
@@ -368,7 +396,25 @@ export default function CampaignsPage() {
     return map;
   }, [performance.data]);
   const currency = performance.data?.currency ?? "NZD";
+  const bannerTotals = useMemo(() => {
+    const rows = performance.data?.campaigns ?? [];
+    return rows.reduce(
+      (acc, row) => {
+        acc.sent += row.sent;
+        acc.opened += row.opened;
+        acc.clicked += row.clicked;
+        acc.revenue += row.attributed_revenue;
+        acc.orders += row.attributed_orders;
+        return acc;
+      },
+      { clicked: 0, opened: 0, orders: 0, revenue: 0, sent: 0 },
+    );
+  }, [performance.data]);
 
+  const [enableUtm, setEnableUtm] = useState(true);
+  const [utmSource, setUtmSource] = useState("campaign");
+  const [utmMedium, setUtmMedium] = useState("email");
+  const [utmCampaign, setUtmCampaign] = useState("");
   const [audienceMode, setAudienceMode] = useState<AudienceMode>("all");
   const [includeTags, setIncludeTags] = useState<string[]>([]);
   const [excludeTags, setExcludeTags] = useState<string[]>([]);
@@ -470,6 +516,14 @@ export default function CampaignsPage() {
   async function onSubmit(values: CampaignForm) {
     try {
       await createCampaign.mutateAsync({
+        context: {
+          utm: {
+            enable_utm: enableUtm,
+            utm_campaign: utmCampaign || values.name,
+            utm_medium: utmMedium || "email",
+            utm_source: utmSource || "campaign",
+          },
+        },
         name: values.name,
         scheduled_at: values.scheduled_at
           ? new Date(values.scheduled_at).toISOString()
@@ -485,10 +539,28 @@ export default function CampaignsPage() {
       setExcludeTags([]);
       setIncludeSegments([]);
       setExcludeSegments([]);
+      setIncludeLists([]);
+      setExcludeLists([]);
+      setEnableUtm(true);
+      setUtmSource("campaign");
+      setUtmMedium("email");
+      setUtmCampaign("");
       toast.success(t.campaignCreated);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t.campaignCreateFailed,
+      );
+    }
+  }
+
+  async function duplicate(campaignId: string) {
+    if (!compatibility.canEdit || duplicateCampaign.isPending) return;
+    try {
+      await duplicateCampaign.mutateAsync(campaignId);
+      toast.success(t.duplicated);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : t.duplicateFailed,
       );
     }
   }
@@ -893,6 +965,47 @@ export default function CampaignsPage() {
                           audienceEstimate.data?.count ?? 0,
                         )}
                 </div>
+
+                <div className="grid gap-3 rounded-lg border border-border p-3">
+                  <div className="flex items-center gap-3">
+                    <Switch
+                      checked={enableUtm}
+                      id="campaign-utm"
+                      onCheckedChange={setEnableUtm}
+                    />
+                    <Label htmlFor="campaign-utm" className="cursor-pointer">
+                      {t.enableUtm}
+                    </Label>
+                  </div>
+                  {enableUtm ? (
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="grid gap-1">
+                        <Label className="text-xs">{t.utmSource}</Label>
+                        <Input
+                          value={utmSource}
+                          onChange={(event) => setUtmSource(event.target.value)}
+                        />
+                      </div>
+                      <div className="grid gap-1">
+                        <Label className="text-xs">{t.utmMedium}</Label>
+                        <Input
+                          value={utmMedium}
+                          onChange={(event) => setUtmMedium(event.target.value)}
+                        />
+                      </div>
+                      <div className="grid gap-1">
+                        <Label className="text-xs">{t.utmCampaign}</Label>
+                        <Input
+                          placeholder={t.campaignName}
+                          value={utmCampaign}
+                          onChange={(event) =>
+                            setUtmCampaign(event.target.value)
+                          }
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               </div>
 
               <Button
@@ -908,7 +1021,12 @@ export default function CampaignsPage() {
 
         <Card className="rounded-lg">
           <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
-            <CardTitle>{t.campaigns}</CardTitle>
+            <div className="grid gap-1">
+              <CardTitle>{t.campaigns}</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                {t.performanceBanner} · {t.lastDays(rangeDays)}
+              </p>
+            </div>
             <div
               aria-label={t.rangeAria}
               className="flex items-center rounded-md border p-1"
@@ -927,7 +1045,66 @@ export default function CampaignsPage() {
               ))}
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="grid gap-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-md border px-3 py-2">
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Eye className="size-3" />
+                  {t.openRate}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(
+                        bannerTotals.sent > 0
+                          ? (bannerTotals.opened / bannerTotals.sent) * 100
+                          : 0,
+                      )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <MousePointerClick className="size-3" />
+                  {t.clickRate}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(
+                        bannerTotals.sent > 0
+                          ? (bannerTotals.clicked / bannerTotals.sent) * 100
+                          : 0,
+                      )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <DollarSign className="size-3" />
+                  {t.placedOrder}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatMoney(bannerTotals.revenue, currency, locale)}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">
+                  {t.revenuePerRecipient}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatMoney(
+                        bannerTotals.sent > 0
+                          ? bannerTotals.revenue / bannerTotals.sent
+                          : 0,
+                        currency,
+                        locale,
+                      )}
+                </p>
+              </div>
+            </div>
             {campaigns.isPending ? (
               <LoadingState label={t.loadingCampaigns} />
             ) : campaigns.error ? null : (campaigns.data ?? []).length > 0 ? (
@@ -1028,6 +1205,18 @@ export default function CampaignsPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
+                            <Button
+                              disabled={
+                                !compatibility.canEdit ||
+                                duplicateCampaign.isPending
+                              }
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void duplicate(campaign.id)}
+                            >
+                              <Copy className="size-4" />
+                              {t.duplicate}
+                            </Button>
                             {["draft", "failed"].includes(campaign.status) ? (
                               <>
                                 <Button

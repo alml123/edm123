@@ -160,6 +160,10 @@ const copy = {
     topCustomers: "区间消费 Top 客户",
     noCustomers: "该区间暂无带邮箱的订单。",
     audienceTitle: "受众快照",
+    audienceGrowth: "受众增长",
+    subscribedSeries: "新订阅",
+    unsubscribedSeries: "退订",
+    netSeries: "净增",
     profiles: "资料库",
     activeSubscribers: "有效订阅者",
     activeFlows: "自动化",
@@ -255,6 +259,10 @@ const copy = {
     topCustomers: "Top customers in range",
     noCustomers: "No emailed orders in this range yet.",
     audienceTitle: "Audience snapshot",
+    audienceGrowth: "Audience growth",
+    subscribedSeries: "Subscribed",
+    unsubscribedSeries: "Unsubscribed",
+    netSeries: "Net",
     profiles: "Profiles",
     activeSubscribers: "Active subscribers",
     activeFlows: "Flows",
@@ -305,6 +313,11 @@ export default function DashboardPage() {
   const attribution = sales.data?.attribution;
   const currency = sales.data?.currency ?? "NZD";
   const chartData = buildDailyTrend(analytics.data, rangeDays, locale);
+  const audienceChartData = buildAudienceTrend(
+    analytics.data,
+    rangeDays,
+    locale,
+  );
   const recentEvents = (events.data ?? []).slice(0, 10);
   const loadError =
     analytics.error ?? sales.error ?? stats.error ?? events.error;
@@ -701,6 +714,73 @@ export default function DashboardPage() {
                 value={stats.data?.email_events ?? "…"}
               />
             </div>
+            <Card className="rounded-lg">
+              <CardHeader className="gap-1">
+                <CardTitle>{t.audienceGrowth}</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  {analytics.data?.audience
+                    ? `${t.subscribedSeries} ${analytics.data.audience.totals.subscribed.toLocaleString()} · ${t.unsubscribedSeries} ${analytics.data.audience.totals.unsubscribed.toLocaleString()} · ${t.netSeries} ${analytics.data.audience.totals.net.toLocaleString()}`
+                    : t.lastDays(rangeDays)}
+                </p>
+              </CardHeader>
+              <CardContent>
+                {analytics.isPending ? (
+                  <LoadingState label={t.loadingTrend} />
+                ) : (
+                  <div className="h-64">
+                    <ResponsiveContainer height="100%" width="100%">
+                      <AreaChart
+                        data={audienceChartData}
+                        margin={{ bottom: 4, left: 0, right: 12, top: 8 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          axisLine={false}
+                          dataKey="label"
+                          interval="preserveStartEnd"
+                          minTickGap={28}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          axisLine={false}
+                          tickLine={false}
+                          width={36}
+                        />
+                        <Tooltip />
+                        <Legend />
+                        <Area
+                          dataKey="subscribed"
+                          fill="var(--chart-4)"
+                          fillOpacity={0.2}
+                          name={t.subscribedSeries}
+                          stroke="var(--chart-4)"
+                          strokeWidth={2}
+                          type="monotone"
+                        />
+                        <Area
+                          dataKey="unsubscribed"
+                          fill="var(--destructive)"
+                          fillOpacity={0.12}
+                          name={t.unsubscribedSeries}
+                          stroke="var(--destructive)"
+                          strokeWidth={2}
+                          type="monotone"
+                        />
+                        <Line
+                          dataKey="net"
+                          dot={false}
+                          name={t.netSeries}
+                          stroke="var(--chart-1)"
+                          strokeWidth={2}
+                          type="monotone"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </section>
         </TabsContent>
 
@@ -1397,6 +1477,36 @@ function BreakdownCard({
       </CardContent>
     </Card>
   );
+}
+
+function buildAudienceTrend(
+  analytics: DeliverabilityAnalytics | undefined,
+  days: number,
+  locale: UiLocale,
+) {
+  const byDate = new Map(
+    (analytics?.audience?.daily ?? []).map((row) => [row.date, row]),
+  );
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const dateLocale = locale === "zh" ? "zh-CN" : "en-US";
+  return Array.from({ length: days }, (_, index) => {
+    const date = new Date(today);
+    date.setUTCDate(today.getUTCDate() - (days - index - 1));
+    const key = date.toISOString().slice(0, 10);
+    const row = byDate.get(key);
+    return {
+      date: key,
+      label: new Intl.DateTimeFormat(dateLocale, {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      }).format(date),
+      net: row?.net ?? 0,
+      subscribed: row?.subscribed ?? 0,
+      unsubscribed: row?.unsubscribed ?? 0,
+    };
+  });
 }
 
 function buildDailyTrend(

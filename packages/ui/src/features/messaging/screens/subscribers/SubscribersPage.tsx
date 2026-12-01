@@ -70,6 +70,7 @@ interface SubscriberForm {
   last_name: string;
   subscription_source: string;
   subscribed: boolean;
+  tags: string;
 }
 
 const emptyForm: SubscriberForm = {
@@ -78,6 +79,7 @@ const emptyForm: SubscriberForm = {
   last_name: "",
   subscription_source: "",
   subscribed: true,
+  tags: "",
 };
 
 const copy = {
@@ -99,6 +101,8 @@ const copy = {
     source: "来源",
     status: "状态",
     tags: "标签",
+    tagsPlaceholder: "vip, newsletter, winback",
+    tagsHint: "用逗号分隔多个标签。",
     subscribed: "已订阅",
     actions: "操作",
     activity: "活动",
@@ -174,6 +178,8 @@ const copy = {
     source: "Source",
     status: "Status",
     tags: "Tags",
+    tagsPlaceholder: "vip, newsletter, winback",
+    tagsHint: "Separate multiple tags with commas.",
     subscribed: "Subscribed",
     actions: "Actions",
     activity: "Activity",
@@ -374,6 +380,10 @@ export default function SubscribersPage() {
   }
 
   function openEdit(subscriber: EmailSubscriber) {
+    const rawTags = subscriber.properties?.tags;
+    const tags = Array.isArray(rawTags)
+      ? rawTags.filter((tag): tag is string => typeof tag === "string")
+      : [];
     setEditing(subscriber);
     setForm({
       email: subscriber.email,
@@ -381,6 +391,7 @@ export default function SubscribersPage() {
       last_name: subscriber.last_name ?? "",
       subscription_source: subscriber.subscription_source ?? "",
       subscribed: subscriber.subscribed,
+      tags: tags.join(", "),
     });
     setFormError(null);
     setModalOpen(true);
@@ -394,12 +405,24 @@ export default function SubscribersPage() {
       return;
     }
 
+    const nextTags = form.tags
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    const existingProperties =
+      editing?.properties && typeof editing.properties === "object"
+        ? { ...editing.properties }
+        : {};
     const payload = {
       email,
       first_name: form.first_name.trim() || null,
       last_name: form.last_name.trim() || null,
       subscription_source: form.subscription_source.trim() || null,
       subscribed: form.subscribed,
+      properties: {
+        ...existingProperties,
+        tags: nextTags,
+      },
     };
 
     try {
@@ -891,6 +914,17 @@ export default function SubscribersPage() {
                   setForm({ ...form, subscription_source: e.target.value })
                 }
               />
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="sub-tags">{t.tags}</Label>
+              <Input
+                id="sub-tags"
+                placeholder={t.tagsPlaceholder}
+                value={form.tags}
+                onChange={(e) => setForm({ ...form, tags: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">{t.tagsHint}</p>
             </div>
 
             <div className="flex items-center gap-3">

@@ -484,6 +484,24 @@ export async function dispatchAdminPOST(
       return await sendCampaignTestEmail(path[1], body);
     }
 
+    if (path[0] === "email-campaigns" && path[1] && path[2] === "duplicate") {
+      return NextResponse.json({
+        email_campaign: await service.duplicateEmailCampaign(path[1]),
+      });
+    }
+
+    if (path[0] === "email-flows" && path[1] && path[2] === "duplicate") {
+      return NextResponse.json({
+        email_flow: await service.duplicateEmailFlow(path[1]),
+      });
+    }
+
+    if (path[0] === "email-templates" && path[1] && path[2] === "duplicate") {
+      return NextResponse.json({
+        email_template: await service.duplicateEmailTemplate(path[1]),
+      });
+    }
+
     if (path[0] === "email-campaigns" && path[1] && path[2] === "send") {
       const campaignId = path[1];
       const campaign = await service.retrieveEmailCampaign(campaignId);

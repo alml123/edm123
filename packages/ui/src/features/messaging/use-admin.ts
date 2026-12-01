@@ -510,6 +510,26 @@ export function useAdminDelete(resource: string, invalidate: string[]) {
   });
 }
 
+export function useDuplicateResource<TResult = Record<string, unknown>>(
+  resource: "email-campaigns" | "email-flows" | "email-templates",
+  invalidate: string[],
+  resultKey: string,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      adminFetch<Record<string, TResult>>(
+        `${resource}/${id}/duplicate`,
+        jsonBody({}),
+      ).then((payload) => payload[resultKey] as TResult),
+    onSuccess: () => {
+      for (const key of invalidate) {
+        void queryClient.invalidateQueries({ queryKey: ["messaging", key] });
+      }
+    },
+  });
+}
+
 export function useTemplatePreview(templateId?: string) {
   return useMutation({
     mutationFn: (context: Record<string, unknown>) => {

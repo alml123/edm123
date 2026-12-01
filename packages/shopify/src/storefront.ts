@@ -9,10 +9,12 @@ import { isDisposableEmail, isValidEmail } from "@ermes/core/validation";
 import { opaqueKey } from "./security.js";
 import { bindCart } from "./recovery.js";
 import {
+  acceptEvent,
   transaction,
   stableId,
   persistEvent,
   requireConnector,
+  emailOf,
 } from "./store.js";
 import type { Json } from "./client.js";
 
@@ -223,4 +225,45 @@ export async function storefrontEvent(shop: string, input: unknown) {
       );
   });
   return { success: true };
+}
+
+const productViewedSchema = z.object({
+  email: z.string().email().max(320).optional(),
+  event_id: z.string().min(8).max(120).optional(),
+  product_id: z.union([z.string().min(1).max(120), z.number()]),
+  product_title: z.string().max(500).optional(),
+  variant_id: z.union([z.string().max(120), z.number()]).optional(),
+  occurred_at: z.string().datetime({ offset: true }).optional(),
+});
+
+/** Ingest browse/product-view events for browse-abandonment flows. */
+export async function storefrontProductViewed(shop: string, input: unknown) {
+  const parsed = productViewedSchema.safeParse(input);
+  if (!parsed.success) throw new StorefrontError("Invalid product view event");
+  await requireConnector(shop);
+  const email = emailOf(parsed.data.email);
+  if (!email) return { success: true, accepted: false };
+  const productId = String(parsed.data.product_id);
+  const variantId =
+    parsed.data.variant_id == null ? null : String(parsed.data.variant_id);
+  const occurredAt =
+    parsed.data.occurred_at ?? new Date().toISOString();
+  const eventId =
+    parsed.data.event_id ??
+    `product.viewed:shopify:${shop}:${productId}:${variantId ?? "none"}:${email}:${occurredAt.slice(0, 16)}`;
+  await acceptEvent({
+    context: { email },
+    eventId,
+    occurredAt,
+    payload: {
+      email,
+      product_id: productId,
+      product_title: parsed.data.product_title ?? null,
+      shop_domain: shop,
+      variant_id: variantId,
+    },
+    source: "shopify",
+    type: "product.viewed",
+  });
+  return { success: true, accepted: true };
 }
