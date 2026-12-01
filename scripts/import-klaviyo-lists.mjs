@@ -79,13 +79,13 @@ async function* paginate(path, search = {}) {
 async function listLists() {
   const out = [];
   for await (const row of paginate("/lists", {
-    "fields[list]": "name,profile_count",
+    "fields[list]": "name",
     "page[size]": "10",
   })) {
     out.push({
       id: row.id,
       name: row.attributes?.name || row.id,
-      profileCount: row.attributes?.profile_count ?? null,
+      profileCount: null,
     });
   }
   return out;
