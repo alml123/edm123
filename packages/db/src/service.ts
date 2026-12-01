@@ -123,6 +123,15 @@ function runtimeString(value: unknown, allowEmpty = false) {
     : undefined;
 }
 
+function rowsFromExecute<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  if (result && typeof result === "object" && "rows" in result) {
+    const rows = (result as { rows?: unknown }).rows;
+    return Array.isArray(rows) ? (rows as T[]) : [];
+  }
+  return [];
+}
+
 function isValidEmailLogoUrl(value: string) {
   if (!value) return true;
   try {
@@ -2969,7 +2978,29 @@ export class MessagingService {
           : 0;
     }
 
-    return { step_metrics: stepMetrics };
+    const attributed = await this.db.execute<{
+      orders: number;
+      revenue: number;
+    }>(sql`
+      select
+        count(*)::int as orders,
+        coalesce(sum(e.attributed_revenue), 0)::float as revenue
+      from email_event e
+      inner join email_flow_run r on r.id = e.flow_run_id
+      where e.deleted_at is null
+        and r.deleted_at is null
+        and r.flow_id = ${flowId}
+        and e.attributed_order_id is not null
+    `);
+    const attrRows = rowsFromExecute<{ orders: number; revenue: number }>(
+      attributed,
+    );
+
+    return {
+      attributed_orders: Number(attrRows[0]?.orders ?? 0),
+      attributed_revenue: Number(attrRows[0]?.revenue ?? 0),
+      step_metrics: stepMetrics,
+    };
   }
 
   async getCampaignAnalytics(campaignId: string) {
@@ -2988,6 +3019,8 @@ export class MessagingService {
       .groupBy(emailEvents.eventType);
 
     const analytics = {
+      attributed_orders: 0,
+      attributed_revenue: 0,
       bounced: 0,
       clicked: 0,
       click_rate: 0,
@@ -3019,7 +3052,293 @@ export class MessagingService {
         ? Math.round((analytics.clicked / analytics.sent) * 100)
         : 0;
 
+    const attributed = await this.db.execute<{
+      orders: number;
+      revenue: number;
+    }>(sql`
+      select
+        count(*)::int as orders,
+        coalesce(sum(attributed_revenue), 0)::float as revenue
+      from email_event
+      where deleted_at is null
+        and attributed_order_id is not null
+        and metadata->>'campaign_id' = ${campaignId}
+    `);
+    const attrRows = rowsFromExecute<{ orders: number; revenue: number }>(
+      attributed,
+    );
+    analytics.attributed_orders = Number(attrRows[0]?.orders ?? 0);
+    analytics.attributed_revenue = Number(attrRows[0]?.revenue ?? 0);
+
     return analytics;
+  }
+
+  /**
+   * Recompute order_count / total_spent / last_order_at on subscribers from
+   * Shopify order objects. Used after sync and for one-shot backfills.
+   */
+  async recomputeSubscriberSpend(options: {
+    email?: string;
+    storeId?: string;
+  } = {}) {
+    const emailFilter = options.email
+      ? sql`and lower(payload->>'email') = ${normalizeEmail(options.email)}`
+      : sql``;
+    const storeFilter = options.storeId
+      ? sql`and s.store_id = ${options.storeId}`
+      : sql``;
+    await this.db.execute(sql`
+      with order_stats as (
+        select
+          lower(payload->>'email') as email,
+          count(*)::int as order_count,
+          coalesce(sum((payload->'currentTotalPriceSet'->'shopMoney'->>'amount')::numeric), 0) as total_spent,
+          max(payload->>'createdAt') as last_order_at,
+          max(payload->'currentTotalPriceSet'->'shopMoney'->>'currencyCode') as currency
+        from shopify_object
+        where kind = 'order'
+          and payload->>'email' is not null
+          and payload->>'email' <> ''
+          and payload->>'cancelledAt' is null
+          ${emailFilter}
+        group by 1
+      )
+      update email_subscriber s
+      set
+        properties = coalesce(s.properties, '{}'::jsonb) || jsonb_build_object(
+          'order_count', o.order_count,
+          'total_spent', o.total_spent::float,
+          'last_order_at', o.last_order_at,
+          'currency', coalesce(o.currency, 'NZD')
+        ),
+        updated_at = now()
+      from order_stats o
+      where s.deleted_at is null
+        and lower(s.email) = o.email
+        ${storeFilter}
+    `);
+    return { ok: true };
+  }
+
+  /**
+   * Store sales + last-touch email attribution (click preferred, else open)
+   * within the configured window — Klaviyo-style simple revenue view.
+   */
+  async getSalesAnalytics(input: {
+    attributionWindowDays?: number;
+    from: Date;
+    persistAttribution?: boolean;
+    storeId?: string;
+    to: Date;
+  }) {
+    const windowDays = Math.min(
+      Math.max(Number(input.attributionWindowDays) || 5, 1),
+      30,
+    );
+    const storeId = input.storeId;
+    const orders = await this.db.execute<{
+      amount: string;
+      created_at: string;
+      currency: string | null;
+      email: string | null;
+      order_id: string;
+      order_name: string | null;
+    }>(sql`
+      select
+        external_id as order_id,
+        payload->>'name' as order_name,
+        payload->>'email' as email,
+        payload->>'createdAt' as created_at,
+        payload->'currentTotalPriceSet'->'shopMoney'->>'amount' as amount,
+        payload->'currentTotalPriceSet'->'shopMoney'->>'currencyCode' as currency
+      from shopify_object
+      where kind = 'order'
+        and payload->>'cancelledAt' is null
+        and (payload->>'createdAt')::timestamptz >= ${input.from.toISOString()}
+        and (payload->>'createdAt')::timestamptz < ${input.to.toISOString()}
+      order by (payload->>'createdAt')::timestamptz desc
+    `);
+    const orderRows = rowsFromExecute<{
+      amount: string;
+      created_at: string;
+      currency: string | null;
+      email: string | null;
+      order_id: string;
+      order_name: string | null;
+    }>(orders);
+
+    let revenue = 0;
+    let orderCount = 0;
+    const buyers = new Set<string>();
+    const spendByEmail = new Map<string, number>();
+    for (const row of orderRows) {
+      const amount = Number(row.amount || 0);
+      if (!Number.isFinite(amount)) continue;
+      orderCount += 1;
+      revenue += amount;
+      const email = row.email ? normalizeEmail(row.email) : "";
+      if (email) {
+        buyers.add(email);
+        spendByEmail.set(email, (spendByEmail.get(email) || 0) + amount);
+      }
+    }
+
+    const topCustomers = [...spendByEmail.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([email, spent]) => ({ email, spent: Math.round(spent * 100) / 100 }));
+
+    // Last-touch attribution against email engagement events.
+    const touchRows = await this.db
+      .select({
+        createdAt: emailEvents.createdAt,
+        eventType: emailEvents.eventType,
+        flowRunId: emailEvents.flowRunId,
+        id: emailEvents.id,
+        metadata: emailEvents.metadata,
+        subscriberEmail: emailEvents.subscriberEmail,
+      })
+      .from(emailEvents)
+      .where(
+        and(
+          inArray(emailEvents.eventType, ["clicked", "opened"]),
+          gte(
+            emailEvents.createdAt,
+            new Date(input.from.getTime() - windowDays * 86400000),
+          ),
+          lt(emailEvents.createdAt, input.to),
+          isNull(emailEvents.deletedAt),
+        ),
+      )
+      .orderBy(desc(emailEvents.createdAt));
+
+    const touchesByEmail = new Map<string, typeof touchRows>();
+    for (const touch of touchRows) {
+      const email = normalizeEmail(String(touch.subscriberEmail || ""));
+      if (!email) continue;
+      const list = touchesByEmail.get(email) ?? [];
+      list.push(touch);
+      touchesByEmail.set(email, list);
+    }
+
+    let attributedRevenue = 0;
+    let attributedOrders = 0;
+    const byCampaign = new Map<
+      string,
+      { orders: number; revenue: number }
+    >();
+    const byFlow = new Map<string, { orders: number; revenue: number }>();
+
+    for (const row of orderRows) {
+      const email = row.email ? normalizeEmail(row.email) : "";
+      if (!email) continue;
+      const amount = Number(row.amount || 0);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const orderAt = new Date(row.created_at).getTime();
+      if (!Number.isFinite(orderAt)) continue;
+      const windowStart = orderAt - windowDays * 86400000;
+      const touches = (touchesByEmail.get(email) ?? []).filter((touch) => {
+        const at = new Date(touch.createdAt).getTime();
+        return at >= windowStart && at <= orderAt;
+      });
+      if (!touches.length) continue;
+      const clicked = touches.find((touch) => touch.eventType === "clicked");
+      const touch = clicked ?? touches[0];
+      attributedOrders += 1;
+      attributedRevenue += amount;
+      const metadata =
+        touch.metadata && typeof touch.metadata === "object"
+          ? (touch.metadata as Record<string, unknown>)
+          : {};
+      const campaignId =
+        typeof metadata.campaign_id === "string" ? metadata.campaign_id : null;
+      if (campaignId) {
+        const current = byCampaign.get(campaignId) ?? { orders: 0, revenue: 0 };
+        current.orders += 1;
+        current.revenue += amount;
+        byCampaign.set(campaignId, current);
+      }
+      if (touch.flowRunId) {
+        const flowRun = (
+          await this.listEmailFlowRuns({ id: String(touch.flowRunId) })
+        )[0];
+        const flowId =
+          flowRun && typeof flowRun.flow_id === "string"
+            ? flowRun.flow_id
+            : null;
+        if (flowId) {
+          const current = byFlow.get(flowId) ?? { orders: 0, revenue: 0 };
+          current.orders += 1;
+          current.revenue += amount;
+          byFlow.set(flowId, current);
+        }
+      }
+      if (input.persistAttribution) {
+        await this.db
+          .update(emailEvents)
+          .set({
+            attributedOrderId: row.order_id,
+            attributedRevenue: amount,
+            updatedAt: new Date(),
+          })
+          .where(eq(emailEvents.id, String(touch.id)));
+      }
+    }
+
+    const lifetime = await this.db.execute<{
+      avg_spent: number;
+      buyers: number;
+      max_spent: number;
+    }>(sql`
+      select
+        count(*)::int as buyers,
+        coalesce(avg((properties->>'total_spent')::numeric), 0)::float as avg_spent,
+        coalesce(max((properties->>'total_spent')::numeric), 0)::float as max_spent
+      from email_subscriber
+      where deleted_at is null
+        and properties ? 'total_spent'
+        ${storeId ? sql`and store_id = ${storeId}` : sql``}
+    `);
+    const lifetimeRows = rowsFromExecute<{
+      avg_spent: number;
+      buyers: number;
+      max_spent: number;
+    }>(lifetime);
+
+    return {
+      attribution: {
+        attributed_orders: attributedOrders,
+        attributed_revenue: Math.round(attributedRevenue * 100) / 100,
+        by_campaign: [...byCampaign.entries()].map(([id, value]) => ({
+          campaign_id: id,
+          orders: value.orders,
+          revenue: Math.round(value.revenue * 100) / 100,
+        })),
+        by_flow: [...byFlow.entries()].map(([id, value]) => ({
+          flow_id: id,
+          orders: value.orders,
+          revenue: Math.round(value.revenue * 100) / 100,
+        })),
+        window_days: windowDays,
+      },
+      currency: "NZD",
+      lifetime: {
+        avg_spent: Math.round(Number(lifetimeRows[0]?.avg_spent ?? 0) * 100) / 100,
+        buyers_with_spend: Number(lifetimeRows[0]?.buyers ?? 0),
+        max_spent: Math.round(Number(lifetimeRows[0]?.max_spent ?? 0) * 100) / 100,
+      },
+      range: {
+        from: input.from.toISOString(),
+        to: input.to.toISOString(),
+      },
+      top_customers: topCustomers,
+      totals: {
+        aov: orderCount ? Math.round((revenue / orderCount) * 100) / 100 : 0,
+        buyers: buyers.size,
+        orders: orderCount,
+        revenue: Math.round(revenue * 100) / 100,
+      },
+    };
   }
 
   async getDeliverabilityAnalytics(input: {
@@ -3229,10 +3548,7 @@ export class MessagingService {
         ${storeId ? sql`and store_id = ${storeId}` : sql``}
       order by 1
     `);
-    const rows = Array.isArray(result)
-      ? result
-      : ((result as { rows?: Array<{ tag: string }> }).rows ?? []);
-    return rows
+    return rowsFromExecute<{ tag: string }>(result)
       .map((row) => row.tag)
       .filter((tag) => typeof tag === "string" && tag.length > 0);
   }

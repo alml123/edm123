@@ -4,10 +4,12 @@ import {
   Activity,
   Ban,
   CheckCircle2,
+  DollarSign,
   Download,
   Eye,
   Mail,
   MousePointerClick,
+  ShoppingBag,
   ShieldAlert,
   UserMinus,
   Users,
@@ -59,6 +61,7 @@ import {
   useDashboardStats,
   useDeliverabilityAnalytics,
   useEmailEvents,
+  useSalesAnalytics,
 } from "../../use-admin";
 import {
   useDocumentLocale,
@@ -79,7 +82,20 @@ const emptyCounts: DeliverabilityCounts = {
 const copy = {
   zh: {
     title: "消息分析",
-    description: "基础送达、互动、投诉与退订健康度。不含收入归因。",
+    description:
+      "送达健康度、店铺销售与邮件归因（点击优先，否则打开，默认 5 天窗口）。",
+    salesTitle: "销售与归因",
+    salesHint: "来自 Shopify 订单；归因需先有打开/点击事件。",
+    revenue: "销售额",
+    orders: "订单数",
+    aov: "客单价",
+    buyers: "下单客户",
+    attributedRevenue: "归因收入",
+    attributedOrders: "归因订单",
+    lifetimeBuyers: "有消费客户",
+    avgSpent: "平均累计消费",
+    topCustomers: "区间消费 Top 客户",
+    noCustomers: "该区间暂无带邮箱的订单。",
     preparingDownload: "准备下载…",
     downloadDesigns: "下载全部设计",
     rangeAria: "分析日期范围",
@@ -132,7 +148,19 @@ const copy = {
   en: {
     title: "Messaging analytics",
     description:
-      "Basic delivery, engagement, complaint, and unsubscribe health. No revenue attribution.",
+      "Delivery health, store sales, and email attribution (click preferred, else open; 5-day window).",
+    salesTitle: "Sales & attribution",
+    salesHint: "From Shopify orders; attribution needs open/click events first.",
+    revenue: "Revenue",
+    orders: "Orders",
+    aov: "AOV",
+    buyers: "Buyers",
+    attributedRevenue: "Attributed revenue",
+    attributedOrders: "Attributed orders",
+    lifetimeBuyers: "Buyers with spend",
+    avgSpent: "Avg lifetime spend",
+    topCustomers: "Top customers in range",
+    noCustomers: "No emailed orders in this range yet.",
     preparingDownload: "Preparing download…",
     downloadDesigns: "Download all designs",
     rangeAria: "Analytics date range",
@@ -193,15 +221,19 @@ export default function DashboardPage() {
   const [rangeDays, setRangeDays] = useState<(typeof rangeOptions)[number]>(30);
   const [isDownloadingDesigns, setIsDownloadingDesigns] = useState(false);
   const analytics = useDeliverabilityAnalytics(rangeDays);
+  const sales = useSalesAnalytics(rangeDays);
   const stats = useDashboardStats();
   const events = useEmailEvents();
 
   const totals = analytics.data?.totals;
+  const salesTotals = sales.data?.totals;
+  const attribution = sales.data?.attribution;
   const chartData = buildDailyTrend(analytics.data, rangeDays, locale);
   const recentEvents = (events.data ?? []).slice(0, 8);
   const subscriberCount = stats.data?.subscribers ?? 0;
   const activeSubscribers = stats.data?.active_subscribers ?? 0;
-  const loadError = analytics.error ?? stats.error ?? events.error;
+  const loadError =
+    analytics.error ?? sales.error ?? stats.error ?? events.error;
 
   async function handleDownloadDesigns() {
     setIsDownloadingDesigns(true);
@@ -259,6 +291,7 @@ export default function DashboardPage() {
           onRetry={() => {
             void Promise.all([
               analytics.refetch(),
+              sales.refetch(),
               stats.refetch(),
               events.refetch(),
             ]);
@@ -321,6 +354,121 @@ export default function DashboardPage() {
           label={t.unsubscribed}
           value={metricValue(analytics.isPending, totals?.unsubscribed)}
         />
+      </section>
+
+      <section className="grid gap-4">
+        <div>
+          <h2 className="text-base font-semibold">{t.salesTitle}</h2>
+          <p className="text-xs text-muted-foreground">{t.salesHint}</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+          <MetricCard
+            icon={<DollarSign className="size-4 text-emerald-600" />}
+            label={t.revenue}
+            value={
+              sales.isPending
+                ? "…"
+                : `${sales.data?.currency ?? "NZD"} ${Number(
+                    salesTotals?.revenue ?? 0,
+                  ).toLocaleString()}`
+            }
+          />
+          <MetricCard
+            icon={<ShoppingBag className="size-4 text-muted-foreground" />}
+            label={t.orders}
+            value={metricValue(sales.isPending, salesTotals?.orders)}
+          />
+          <MetricCard
+            icon={<ShoppingBag className="size-4 text-muted-foreground" />}
+            label={t.aov}
+            value={
+              sales.isPending
+                ? "…"
+                : Number(salesTotals?.aov ?? 0).toLocaleString()
+            }
+          />
+          <MetricCard
+            icon={<Users className="size-4 text-muted-foreground" />}
+            label={t.buyers}
+            value={metricValue(sales.isPending, salesTotals?.buyers)}
+          />
+          <MetricCard
+            icon={<DollarSign className="size-4 text-indigo-600" />}
+            label={t.attributedRevenue}
+            value={
+              sales.isPending
+                ? "…"
+                : Number(attribution?.attributed_revenue ?? 0).toLocaleString()
+            }
+          />
+          <MetricCard
+            icon={<Mail className="size-4 text-indigo-600" />}
+            label={t.attributedOrders}
+            value={metricValue(
+              sales.isPending,
+              attribution?.attributed_orders,
+            )}
+          />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+          <Card className="rounded-lg">
+            <CardHeader>
+              <CardTitle className="text-sm font-medium text-muted-foreground">
+                {t.lifetimeBuyers}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-2">
+              <p className="text-2xl font-semibold">
+                {sales.isPending
+                  ? "…"
+                  : Number(
+                      sales.data?.lifetime.buyers_with_spend ?? 0,
+                    ).toLocaleString()}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {t.avgSpent}:{" "}
+                {sales.isPending
+                  ? "…"
+                  : Number(sales.data?.lifetime.avg_spent ?? 0).toLocaleString()}
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="rounded-lg">
+            <CardHeader>
+              <CardTitle>{t.topCustomers}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {sales.isPending ? (
+                <LoadingState label="…" />
+              ) : (sales.data?.top_customers.length ?? 0) === 0 ? (
+                <EmptyState message={t.noCustomers} />
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Email</TableHead>
+                      <TableHead className="text-right">
+                        {t.revenue}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(sales.data?.top_customers ?? []).map((row) => (
+                      <TableRow key={row.email}>
+                        <TableCell className="font-medium">
+                          {row.email}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {row.spent.toLocaleString()}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </section>
 
       <Card className="rounded-lg">

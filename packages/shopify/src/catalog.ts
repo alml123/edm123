@@ -18,7 +18,7 @@ import {
 
 export const PRODUCT_FIELDS = `id title handle status updatedAt onlineStoreUrl featuredMedia { preview { image { url altText } } }`;
 export const VARIANT_FIELDS = `id title sku price availableForSale inventoryQuantity inventoryItem { id } media(first:1) { nodes { preview { image { url altText } } } }`;
-export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
+export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt numberOfOrders amountSpent { amount currencyCode } defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
 export const ORDER_FIELDS = `id name email createdAt updatedAt cancelledAt currencyCode customer { id } currentTotalPriceSet { shopMoney { amount currencyCode } }`;
 
 export function money(value: unknown): bigint {
@@ -176,7 +176,18 @@ export async function syncCustomer(shop: string, customer: Json) {
       )
     ).rows[0];
     if (existing?.deleted_at) return;
-    const properties = { shopify_customer_id: customer.id, shopify_shop: shop };
+    const amount = Number(customer.amountSpent?.amount);
+    const orderCount = Number(customer.numberOfOrders);
+    const properties: Record<string, unknown> = {
+      shopify_customer_id: customer.id,
+      shopify_shop: shop,
+    };
+    if (Number.isFinite(orderCount)) properties.order_count = orderCount;
+    if (Number.isFinite(amount)) {
+      properties.total_spent = amount;
+      if (customer.amountSpent?.currencyCode)
+        properties.currency = customer.amountSpent.currencyCode;
+    }
     if (!existing) {
       const inserted = await db.query(
         `INSERT INTO email_subscriber(id,store_id,email,first_name,last_name,properties,subscribed,subscribed_at,subscription_source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'shopify-import') ON CONFLICT DO NOTHING RETURNING id`,
@@ -317,7 +328,15 @@ export async function syncResourcePage(
     else if (kind === "products") {
       const product = await fetchProduct(client, node.id);
       if (product) await syncProduct(client, product);
-    } else await saveObject(shop, "order", node);
+    } else {
+      await saveObject(shop, "order", node);
+      const orderEmail = emailOf(node.email);
+      if (orderEmail) {
+        await getMessagingService().recomputeSubscriberSpend({
+          email: orderEmail,
+        });
+      }
+    }
   }
   await setCursor(
     getPool(),

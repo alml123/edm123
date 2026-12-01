@@ -205,6 +205,8 @@ export interface CampaignAudienceFilter extends JsonRecord {
 }
 
 export interface CampaignAnalytics {
+  attributed_orders?: number;
+  attributed_revenue?: number;
   sent: number;
   delivered: number;
   opened: number;
@@ -224,7 +226,37 @@ export interface FlowStepMetrics {
 }
 
 export interface FlowAnalytics {
+  attributed_orders?: number;
+  attributed_revenue?: number;
   step_metrics: Record<string, FlowStepMetrics>;
+}
+
+export interface SalesAnalytics {
+  attribution: {
+    attributed_orders: number;
+    attributed_revenue: number;
+    by_campaign: Array<{
+      campaign_id: string;
+      orders: number;
+      revenue: number;
+    }>;
+    by_flow: Array<{ flow_id: string; orders: number; revenue: number }>;
+    window_days: number;
+  };
+  currency: string;
+  lifetime: {
+    avg_spent: number;
+    buyers_with_spend: number;
+    max_spent: number;
+  };
+  range: { from: string; to: string };
+  top_customers: Array<{ email: string; spent: number }>;
+  totals: {
+    aov: number;
+    buyers: number;
+    orders: number;
+    revenue: number;
+  };
 }
 
 export interface TriggerMetric {

@@ -185,7 +185,15 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
         `query ErmesSyncOrder($id:ID!){order(id:$id){${ORDER_FIELDS}}}`,
         { id: orderId },
       );
-      if (data.order) await saveObject(shop, "order", data.order);
+      if (data.order) {
+        await saveObject(shop, "order", data.order);
+        const orderEmail = emailOf(data.order.email);
+        if (orderEmail) {
+          await getMessagingService().recomputeSubscriberSpend({
+            email: orderEmail,
+          });
+        }
+      }
     }
   }
   if (topic.startsWith("fulfillments/") && p.order_id) {

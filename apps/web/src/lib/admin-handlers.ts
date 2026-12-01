@@ -182,6 +182,23 @@ export async function dispatchAdminGET(
       });
     }
 
+    if (path[0] === "sales-analytics") {
+      const range = getAnalyticsRange(request.nextUrl.searchParams);
+      const storeId =
+        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const windowDays = Number(
+        request.nextUrl.searchParams.get("attribution_window_days") || 5,
+      );
+      return NextResponse.json({
+        sales: await service.getSalesAnalytics({
+          attributionWindowDays: windowDays,
+          from: range.from,
+          storeId,
+          to: range.to,
+        }),
+      });
+    }
+
     if (path[0] === "dashboard") {
       return NextResponse.json({ stats: await service.getDashboardStats() });
     }
@@ -307,6 +324,24 @@ export async function dispatchAdminPOST(
     const path = await getPath(context);
     const body = await parseBody(request);
     const service = getMessagingService();
+
+    if (path[0] === "sales-analytics" && path[1] === "recompute") {
+      const storeId =
+        typeof body.store_id === "string" ? body.store_id : undefined;
+      await service.recomputeSubscriberSpend({ storeId });
+      const range = {
+        from: new Date(Date.now() - 90 * 86400000),
+        to: new Date(),
+      };
+      const sales = await service.getSalesAnalytics({
+        attributionWindowDays: 5,
+        from: range.from,
+        persistAttribution: true,
+        storeId,
+        to: range.to,
+      });
+      return NextResponse.json({ ok: true, sales });
+    }
 
     if (path[0] === "email-templates" && path[1] && path[2] === "preview") {
       const template = await service.retrieveEmailTemplate(path[1]);

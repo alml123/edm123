@@ -10,6 +10,7 @@ import type {
   CampaignAnalytics,
   DashboardStats,
   DeliverabilityAnalytics,
+  SalesAnalytics,
   EmailCampaign,
   EmailEvent,
   EmailFlow,
@@ -68,6 +69,18 @@ export function useDeliverabilityAnalytics(days: number) {
         `analytics?days=${days}`,
       ).then((data) => data.analytics),
     queryKey: ["messaging", "analytics", days],
+  });
+}
+
+export function useSalesAnalytics(days: number) {
+  const storeId = useActiveStoreId();
+  return useQuery({
+    enabled: Boolean(storeId),
+    queryFn: () =>
+      adminFetch<{ sales: SalesAnalytics }>(
+        withStoreQuery(`sales-analytics?days=${days}`, storeId),
+      ).then((data) => data.sales),
+    queryKey: ["messaging", "sales-analytics", storeId, days],
   });
 }
 

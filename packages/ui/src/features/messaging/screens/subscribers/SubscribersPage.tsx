@@ -641,6 +641,7 @@ export default function SubscribersPage() {
                     <TableHead>{t.source}</TableHead>
                     <TableHead>{t.status}</TableHead>
                     <TableHead>{t.tags}</TableHead>
+                    <TableHead>Spend</TableHead>
                     <TableHead>{t.subscribed}</TableHead>
                     <TableHead className="text-right">{t.actions}</TableHead>
                   </TableRow>
@@ -652,8 +653,18 @@ export default function SubscribersPage() {
                       .join(" ");
                     const rawTags = subscriber.properties?.tags;
                     const tags = Array.isArray(rawTags)
-                      ? (rawTags as string[])
+                      ? (rawTags as string[]).filter(
+                          (tag) => !String(tag).startsWith("klaviyo:"),
+                        )
                       : [];
+                    const spent = Number(
+                      (subscriber.properties as { total_spent?: number } | null)
+                        ?.total_spent,
+                    );
+                    const orders = Number(
+                      (subscriber.properties as { order_count?: number } | null)
+                        ?.order_count,
+                    );
                     return (
                       <TableRow key={subscriber.id}>
                         <TableCell className="font-medium">
@@ -671,7 +682,12 @@ export default function SubscribersPage() {
                           />
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {tags.length ? tags.join(", ") : "—"}
+                          {tags.length ? tags.slice(0, 3).join(", ") : "—"}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {Number.isFinite(spent)
+                            ? `${spent.toLocaleString()} (${Number.isFinite(orders) ? orders : 0})`
+                            : "—"}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {formatDate(subscriber.subscribed_at)}
