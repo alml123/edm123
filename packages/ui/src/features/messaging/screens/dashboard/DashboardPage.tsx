@@ -59,7 +59,6 @@ import {
   useDashboardStats,
   useDeliverabilityAnalytics,
   useEmailEvents,
-  useEmailSubscribers,
 } from "../../use-admin";
 import {
   useDocumentLocale,
@@ -196,18 +195,13 @@ export default function DashboardPage() {
   const analytics = useDeliverabilityAnalytics(rangeDays);
   const stats = useDashboardStats();
   const events = useEmailEvents();
-  const subscribers = useEmailSubscribers();
 
   const totals = analytics.data?.totals;
   const chartData = buildDailyTrend(analytics.data, rangeDays, locale);
   const recentEvents = (events.data ?? []).slice(0, 8);
-  const subscriberCount =
-    subscribers.data?.length ?? stats.data?.subscribers ?? 0;
-  const activeSubscribers = (subscribers.data ?? []).filter(
-    (subscriber) => subscriber.subscribed,
-  ).length;
-  const loadError =
-    analytics.error ?? stats.error ?? events.error ?? subscribers.error;
+  const subscriberCount = stats.data?.subscribers ?? 0;
+  const activeSubscribers = stats.data?.active_subscribers ?? 0;
+  const loadError = analytics.error ?? stats.error ?? events.error;
 
   async function handleDownloadDesigns() {
     setIsDownloadingDesigns(true);
@@ -267,7 +261,6 @@ export default function DashboardPage() {
               analytics.refetch(),
               stats.refetch(),
               events.refetch(),
-              subscribers.refetch(),
             ]);
           }}
         />
@@ -464,7 +457,7 @@ export default function DashboardPage() {
         <MetricCard
           icon={<Users className="size-4 text-muted-foreground" />}
           label={t.activeSubscribers}
-          value={subscribers.isPending ? "…" : activeSubscribers}
+          value={stats.isPending ? "…" : activeSubscribers}
         />
         <MetricCard
           icon={<Workflow className="size-4 text-muted-foreground" />}

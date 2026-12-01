@@ -1318,6 +1318,58 @@ export class MessagingService {
     return listRows(this.db, tableConfigs.emailSubscribers.table, filter);
   }
 
+  async listEmailSubscribersPage(options: {
+    limit?: number;
+    offset?: number;
+    q?: string;
+    store_id?: string;
+    subscribed?: boolean;
+  } = {}) {
+    const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 200);
+    const offset = Math.max(Number(options.offset) || 0, 0);
+    const q = String(options.q || "")
+      .trim()
+      .toLowerCase();
+    const conditions = [isNull(emailSubscribers.deletedAt)];
+    if (options.store_id) {
+      conditions.push(eq(emailSubscribers.storeId, options.store_id));
+    }
+    if (typeof options.subscribed === "boolean") {
+      conditions.push(eq(emailSubscribers.subscribed, options.subscribed));
+    }
+    if (q) {
+      const pattern = `%${q}%`;
+      conditions.push(
+        or(
+          sql`lower(${emailSubscribers.email}) like ${pattern}`,
+          sql`lower(coalesce(${emailSubscribers.firstName}, '')) like ${pattern}`,
+          sql`lower(coalesce(${emailSubscribers.lastName}, '')) like ${pattern}`,
+          sql`lower(coalesce(${emailSubscribers.subscriptionSource}, '')) like ${pattern}`,
+        )!,
+      );
+    }
+    const where = and(...conditions);
+    const [totalRow] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(emailSubscribers)
+      .where(where);
+    const rows = await this.db
+      .select()
+      .from(emailSubscribers)
+      .where(where)
+      .orderBy(desc(emailSubscribers.createdAt))
+      .limit(limit)
+      .offset(offset);
+    return {
+      email_subscribers: (rows as AnyRecord[]).map((row) =>
+        toPublicRecord(row),
+      ),
+      limit,
+      offset,
+      total: totalRow?.count ?? 0,
+    };
+  }
+
   retrieveEmailSubscriber(id: string) {
     return retrieveRow(this.db, tableConfigs.emailSubscribers.table, id);
   }
@@ -3168,20 +3220,21 @@ export class MessagingService {
   }
 
   async getAllTags(storeId?: string) {
-    const subscribers = await this.listEmailSubscribers({
-      subscribed: true,
-      ...(storeId ? { store_id: storeId } : {}),
-    });
-    const tags = new Set<string>();
-    for (const subscriber of subscribers) {
-      const properties =
-        (subscriber.properties as SubscriberProperties | null) ?? {};
-      for (const tag of properties.tags ?? []) {
-        tags.add(tag);
-      }
-    }
-
-    return Array.from(tags).sort();
+    const result = await this.db.execute<{ tag: string }>(sql`
+      select distinct tag
+      from email_subscriber,
+      lateral jsonb_array_elements_text(coalesce(properties->'tags', '[]'::jsonb)) as tag
+      where deleted_at is null
+        and subscribed = true
+        ${storeId ? sql`and store_id = ${storeId}` : sql``}
+      order by 1
+    `);
+    const rows = Array.isArray(result)
+      ? result
+      : ((result as { rows?: Array<{ tag: string }> }).rows ?? []);
+    return rows
+      .map((row) => row.tag)
+      .filter((tag) => typeof tag === "string" && tag.length > 0);
   }
 
   async recordSuppression(
@@ -3840,13 +3893,22 @@ export class MessagingService {
   }
 
   async getDashboardStats() {
-    const [events, subscribers, campaigns, flows, suppressions] =
+    const [events, subscribers, activeSubscribers, campaigns, flows, suppressions] =
       await Promise.all([
         this.db.select({ count: sql<number>`count(*)::int` }).from(emailEvents),
         this.db
           .select({ count: sql<number>`count(*)::int` })
           .from(emailSubscribers)
           .where(isNull(emailSubscribers.deletedAt)),
+        this.db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(emailSubscribers)
+          .where(
+            and(
+              isNull(emailSubscribers.deletedAt),
+              eq(emailSubscribers.subscribed, true),
+            ),
+          ),
         this.db
           .select({ count: sql<number>`count(*)::int` })
           .from(emailCampaigns)
@@ -3862,6 +3924,7 @@ export class MessagingService {
       ]);
 
     return {
+      active_subscribers: activeSubscribers[0]?.count ?? 0,
       active_suppressions: suppressions[0]?.count ?? 0,
       campaigns: campaigns[0]?.count ?? 0,
       email_events: events[0]?.count ?? 0,

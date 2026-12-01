@@ -135,6 +135,7 @@ export interface SignupFormAnalytics {
 }
 
 export interface DashboardStats {
+  active_subscribers: number;
   active_suppressions: number;
   campaigns: number;
   email_events: number;

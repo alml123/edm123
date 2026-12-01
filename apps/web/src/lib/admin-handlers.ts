@@ -211,6 +211,43 @@ export async function dispatchAdminGET(
       return NextResponse.json({ tags: await service.getAllTags(storeId) });
     }
 
+    if (path[0] === "email-subscribers" && path.length === 1) {
+      const params = request.nextUrl.searchParams;
+      const storeId = params.get("store_id") ?? undefined;
+      const q = params.get("q") ?? undefined;
+      const limit = params.get("limit");
+      const offset = params.get("offset");
+      const subscribedParam = params.get("subscribed");
+      // Paginated list avoids shipping the full ~5MB subscriber dump to the browser.
+      if (limit != null || offset != null || q != null) {
+        return NextResponse.json(
+          await service.listEmailSubscribersPage({
+            limit: limit ? Number(limit) : undefined,
+            offset: offset ? Number(offset) : undefined,
+            q,
+            store_id: storeId,
+            subscribed:
+              subscribedParam === "true"
+                ? true
+                : subscribedParam === "false"
+                  ? false
+                  : undefined,
+          }),
+        );
+      }
+      // Legacy unpaginated list — keep a hard cap so Safari/Chrome do not OOM.
+      const page = await service.listEmailSubscribersPage({
+        limit: 200,
+        offset: 0,
+        store_id: storeId,
+      });
+      return NextResponse.json({
+        email_subscribers: page.email_subscribers,
+        truncated: page.total > page.email_subscribers.length,
+        total: page.total,
+      });
+    }
+
     if (path[0] === "email-subscribers" && path[1] && path[2] === "timeline") {
       return NextResponse.json(await service.getSubscriberTimeline(path[1]));
     }

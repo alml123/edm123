@@ -10,7 +10,7 @@ import {
   Upload,
   Users,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 
@@ -54,6 +54,7 @@ import {
   useAdminCreate,
   useAdminDelete,
   useAdminPatch,
+  useDashboardStats,
   useEmailSubscribers,
 } from "../../use-admin";
 import {
@@ -285,7 +286,23 @@ export default function SubscribersPage() {
   const locale = useDocumentLocale();
   const t = copy[locale];
   const compatibility = useMessagingCompatibility();
-  const subscribers = useEmailSubscribers();
+  const dashboardStats = useDashboardStats();
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const subscribers = useEmailSubscribers({
+    limit: PAGE_SIZE,
+    offset: page * PAGE_SIZE,
+    q: debouncedSearch,
+  });
   const createSubscriber = useAdminCreate<Record<string, unknown>>(
     "email-subscribers",
     ["email-subscribers", "dashboard"],
@@ -297,11 +314,6 @@ export default function SubscribersPage() {
     "email-subscribers",
     "dashboard",
   ]);
-
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [importing, setImporting] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<EmailSubscriber | null>(null);
@@ -322,41 +334,20 @@ export default function SubscribersPage() {
     queryKey: ["messaging", "profiles", profile?.id, "timeline"],
   });
 
-  const all = useMemo(() => subscribers.data ?? [], [subscribers.data]);
-
+  const pageRows = subscribers.data?.items ?? [];
+  const matchedTotal = subscribers.data?.total ?? 0;
   const stats = useMemo(() => {
-    let subscribed = 0;
-    for (const subscriber of all) {
-      if (subscriber.subscribed) subscribed += 1;
-    }
+    const total = dashboardStats.data?.subscribers ?? matchedTotal;
+    const subscribed = dashboardStats.data?.active_subscribers ?? 0;
     return {
-      total: all.length,
+      total,
       subscribed,
-      unsubscribed: all.length - subscribed,
+      unsubscribed: Math.max(total - subscribed, 0),
     };
-  }, [all]);
+  }, [dashboardStats.data, matchedTotal]);
 
-  const filtered = useMemo(() => {
-    const term = search.toLowerCase().trim();
-    if (!term) return all;
-    return all.filter((subscriber) =>
-      [
-        subscriber.email,
-        subscriber.first_name,
-        subscriber.last_name,
-        subscriber.subscription_source,
-      ]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(term)),
-    );
-  }, [all, search]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(matchedTotal / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages - 1);
-  const pageRows = filtered.slice(
-    currentPage * PAGE_SIZE,
-    currentPage * PAGE_SIZE + PAGE_SIZE,
-  );
 
   function openAdd() {
     setEditing(null);
@@ -488,36 +479,55 @@ export default function SubscribersPage() {
     }
   }
 
-  function exportCsv() {
-    const headers = [
-      "email",
-      "first_name",
-      "last_name",
-      "subscribed",
-      "subscription_source",
-      "subscribed_at",
-    ];
-    const csv = [
-      headers.join(","),
-      ...all.map((s) =>
-        [
-          `"${s.email}"`,
-          `"${s.first_name || ""}"`,
-          `"${s.last_name || ""}"`,
-          s.subscribed ? "true" : "false",
-          `"${s.subscription_source || ""}"`,
-          s.subscribed_at || "",
-        ].join(","),
-      ),
-    ].join("\n");
+  async function exportCsv() {
+    try {
+      const params = new URLSearchParams({
+        limit: "200",
+        offset: "0",
+      });
+      if (debouncedSearch) params.set("q", debouncedSearch);
+      const payload = await adminFetch<{
+        email_subscribers?: EmailSubscriber[];
+        total?: number;
+      }>(`email-subscribers?${params.toString()}`);
+      const rows = payload.email_subscribers ?? [];
+      const headers = [
+        "email",
+        "first_name",
+        "last_name",
+        "subscribed",
+        "subscription_source",
+        "subscribed_at",
+      ];
+      const csv = [
+        headers.join(","),
+        ...rows.map((s) =>
+          [
+            `"${s.email}"`,
+            `"${s.first_name || ""}"`,
+            `"${s.last_name || ""}"`,
+            s.subscribed ? "true" : "false",
+            `"${s.subscription_source || ""}"`,
+            s.subscribed_at || "",
+          ].join(","),
+        ),
+      ].join("\n");
 
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `subscribers-${new Date().toISOString().split("T")[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+      const blob = new Blob([csv], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `subscribers-${new Date().toISOString().split("T")[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      if ((payload.total ?? rows.length) > rows.length) {
+        toast.message(
+          `Exported first ${rows.length} of ${payload.total} subscribers`,
+        );
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t.importFailed);
+    }
   }
 
   return (
@@ -544,8 +554,8 @@ export default function SubscribersPage() {
             </Button>
             <Button
               variant="outline"
-              onClick={exportCsv}
-              disabled={all.length === 0}
+              onClick={() => void exportCsv()}
+              disabled={matchedTotal === 0}
             >
               <Download className="size-4" />
               {t.exportCsv}
@@ -706,8 +716,8 @@ export default function SubscribersPage() {
 
               <div className="flex items-center justify-between text-sm text-muted-foreground">
                 <span>
-                  {t.subscriberCount(filtered.length)}
-                  {search ? t.filtered : ""}
+                  {t.subscriberCount(matchedTotal)}
+                  {debouncedSearch ? t.filtered : ""}
                 </span>
                 <div className="flex items-center gap-2">
                   <span>{t.pageOf(currentPage + 1, totalPages)}</span>

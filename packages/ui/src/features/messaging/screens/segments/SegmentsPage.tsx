@@ -322,7 +322,9 @@ export default function SegmentsPage() {
                 >
                   <span className="font-medium">{segment.name}</span>
                   <span className="text-xs text-muted-foreground">
-                    {t.profiles(segment.estimated_count.toLocaleString())}
+                    {t.profiles(
+                      Number(segment.estimated_count || 0).toLocaleString(),
+                    )}
                   </span>
                   <StatusBadge value={segment.status} />
                 </button>

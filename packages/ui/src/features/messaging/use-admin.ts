@@ -140,15 +140,36 @@ export function useEmailFlowRuns() {
   });
 }
 
-export function useEmailSubscribers() {
+export function useEmailSubscribers(options?: {
+  limit?: number;
+  offset?: number;
+  q?: string;
+}) {
   const storeId = useActiveStoreId();
+  const limit = options?.limit ?? 50;
+  const offset = options?.offset ?? 0;
+  const q = options?.q?.trim() || "";
   return useQuery({
     enabled: Boolean(storeId),
-    queryFn: () =>
-      adminFetch<Record<string, unknown>>(
-        withStoreQuery("email-subscribers", storeId),
-      ).then(collection<EmailSubscriber>("email_subscribers")),
-    queryKey: ["messaging", "email-subscribers", storeId],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      params.set("limit", String(limit));
+      params.set("offset", String(offset));
+      if (q) params.set("q", q);
+      const path = withStoreQuery(
+        `email-subscribers?${params.toString()}`,
+        storeId,
+      );
+      const payload = await adminFetch<{
+        email_subscribers?: EmailSubscriber[];
+        total?: number;
+      }>(path);
+      return {
+        items: (payload.email_subscribers ?? []) as EmailSubscriber[],
+        total: Number(payload.total ?? payload.email_subscribers?.length ?? 0),
+      };
+    },
+    queryKey: ["messaging", "email-subscribers", storeId, limit, offset, q],
   });
 }
 
