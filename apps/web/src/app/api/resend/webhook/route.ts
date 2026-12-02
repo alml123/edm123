@@ -1,10 +1,13 @@
-import { getCredential } from "@ermes/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { NextResponse, type NextRequest } from "next/server";
 
 import { normalizeEmail } from "@ermes/core/validation";
-import { getMessagingService } from "@ermes/db";
+import {
+  getCredential,
+  getMessagingService,
+  listResendWebhookSecrets,
+} from "@ermes/db";
 
 export const dynamic = "force-dynamic";
 
@@ -47,23 +50,30 @@ const resendEventMap: Record<
 
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
-  const webhookSecret =
-    (await getCredential("resendWebhookSecret")) ||
-    process.env.RESEND_WEBHOOK_SECRET;
+  const headers = {
+    svixId: request.headers.get("svix-id") ?? undefined,
+    svixSignature: request.headers.get("svix-signature") ?? undefined,
+    svixTimestamp: request.headers.get("svix-timestamp") ?? undefined,
+  };
   const isProduction = process.env.NODE_ENV === "production";
+  const secrets = [
+    ...new Set(
+      [
+        await getCredential("resendWebhookSecret"),
+        process.env.RESEND_WEBHOOK_SECRET,
+        ...(await listResendWebhookSecrets()),
+      ].filter((value): value is string => Boolean(value)),
+    ),
+  ];
 
-  if (
-    !verifyWebhookSignature(
-      rawBody,
-      {
-        svixId: request.headers.get("svix-id") ?? undefined,
-        svixSignature: request.headers.get("svix-signature") ?? undefined,
-        svixTimestamp: request.headers.get("svix-timestamp") ?? undefined,
-      },
-      webhookSecret,
-      isProduction,
-    )
-  ) {
+  const accepted =
+    secrets.length === 0
+      ? verifyWebhookSignature(rawBody, headers, undefined, isProduction)
+      : secrets.some((secret) =>
+          verifyWebhookSignature(rawBody, headers, secret, isProduction),
+        );
+
+  if (!accepted) {
     return NextResponse.json(
       { message: "Invalid webhook signature" },
       { status: 401 },

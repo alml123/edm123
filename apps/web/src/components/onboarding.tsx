@@ -79,7 +79,10 @@ export function Onboarding({
         if (!rows.length) return;
         setStores(rows);
         const preferred =
-          rows.find((row) => !row.shopifyVerifiedAt)?.id ?? rows[0].id;
+          rows.find((row) => !row.shopifyVerifiedAt)?.id ??
+          rows.find((row) => !row.credentials.resendApiKey)?.id ??
+          rows.find((row) => !row.deliveryEnabled)?.id ??
+          rows[0].id;
         setSelectedStoreId((current) => current || preferred);
       })
       .catch(() => undefined);
@@ -249,6 +252,32 @@ export function Onboarding({
           <span>SETUP / {String(step + 1).padStart(2, "0")}</span>
           <Link href="/messaging">{t("setupExplore")}</Link>
         </div>
+        {stores.length > 0 && (
+          <label className="setup-store-picker">
+            {t("configureStore")}
+            <select
+              value={selectedStoreId}
+              onChange={(event) => {
+                setSelectedStoreId(event.target.value);
+              }}
+            >
+              {stores.map((store) => (
+                <option key={store.id} value={store.id}>
+                  {store.name}
+                  {store.shopDomain ? ` · ${store.shopDomain}` : ""}
+                  {" · "}
+                  {!store.shopifyVerifiedAt
+                    ? t("storeNeedsShopify")
+                    : !store.credentials.resendApiKey
+                      ? t("storeNeedsResend")
+                      : store.deliveryEnabled
+                        ? t("storeDeliveryOn")
+                        : t("storeShopifyReady")}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {step === 1 && (
           <section>
             <p className="eyebrow">{t("makeItYours")}</p>
@@ -435,29 +464,6 @@ export function Onboarding({
                 : t("connectShopifyStore")}
             </h2>
             <p className="muted">{t("oneSetupHint")}</p>
-            {stores.length > 0 && (
-              <label>
-                {t("configureStore")}
-                <select
-                  value={selectedStoreId}
-                  onChange={(event) => {
-                    setSelectedStoreId(event.target.value);
-                    setStep(0);
-                  }}
-                >
-                  {stores.map((store) => (
-                    <option key={store.id} value={store.id}>
-                      {store.name}
-                      {store.shopDomain ? ` · ${store.shopDomain}` : ""}
-                      {" · "}
-                      {store.shopifyVerifiedAt
-                        ? t("storeShopifyReady")
-                        : t("storeNeedsShopify")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             {status.shopifyVerifiedAt && (
               <div className="info-box">
                 <strong>{status.shopDomain}</strong>
