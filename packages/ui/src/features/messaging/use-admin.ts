@@ -56,22 +56,26 @@ function useActiveStoreId() {
 }
 
 export function useDashboardStats() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<{ stats: DashboardStats }>("dashboard").then(
-        (data) => data.stats,
-      ),
-    queryKey: ["messaging", "dashboard"],
+      adminFetch<{ stats: DashboardStats }>(
+        withStoreQuery("dashboard", storeId),
+      ).then((data) => data.stats),
+    queryKey: ["messaging", "dashboard", storeId],
   });
 }
 
 export function useDeliverabilityAnalytics(days: number) {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
       adminFetch<{ analytics: DeliverabilityAnalytics }>(
-        `analytics?days=${days}`,
+        withStoreQuery(`analytics?days=${days}`, storeId),
       ).then((data) => data.analytics),
-    queryKey: ["messaging", "analytics", days],
+    queryKey: ["messaging", "analytics", storeId, days],
   });
 }
 
@@ -431,12 +435,14 @@ export function useUpdateSignupFormExperimentVariant(
 }
 
 export function useEmailEvents() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("email-events").then(
-        collection<EmailEvent>("email_events"),
-      ),
-    queryKey: ["messaging", "email-events"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-events", storeId),
+      ).then(collection<EmailEvent>("email_events")),
+    queryKey: ["messaging", "email-events", storeId],
   });
 }
 
