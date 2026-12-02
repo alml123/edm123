@@ -173,14 +173,37 @@ export async function POST(request: NextRequest) {
   if (payload.type === "email.bounced" || payload.type === "email.complained") {
     const issueType =
       payload.type === "email.bounced" ? "bounced" : "complained";
+    const storeId = await resolveStoreIdForResendEvent(service, {
+      campaignId:
+        typeof existingEvent?.campaign_id === "string"
+          ? existingEvent.campaign_id
+          : null,
+      flowRunId:
+        typeof existingEvent?.flow_run_id === "string"
+          ? existingEvent.flow_run_id
+          : null,
+      from: payload.data.from,
+      subscriberEmail,
+    });
+    if (!storeId) {
+      return NextResponse.json({
+        event_logged: eventType,
+        received: true,
+        suppression_skipped: "store_id unresolved",
+      });
+    }
     await service.recordSuppression(
       subscriberEmail,
       issueType === "bounced" ? "bounce" : "complaint",
       "resend",
+      storeId,
     );
 
     const subscriber = (
-      await service.listEmailSubscribers({ email: subscriberEmail })
+      await service.listEmailSubscribers({
+        email: subscriberEmail,
+        store_id: storeId,
+      })
     )[0];
     if (subscriber) {
       const properties =
@@ -205,6 +228,51 @@ export function GET() {
     message: "Resend webhook endpoint active",
     status: "ok",
   });
+}
+
+async function resolveStoreIdForResendEvent(
+  service: ReturnType<typeof getMessagingService>,
+  input: {
+    campaignId: string | null;
+    flowRunId: string | null;
+    from: string;
+    subscriberEmail: string;
+  },
+) {
+  if (input.campaignId) {
+    const campaign = await service
+      .retrieveEmailCampaign(input.campaignId)
+      .catch(() => null);
+    if (typeof campaign?.store_id === "string") return campaign.store_id;
+  }
+  if (input.flowRunId) {
+    const run = await service
+      .retrieveEmailFlowRun(input.flowRunId)
+      .catch(() => null);
+    if (typeof run?.flow_id === "string") {
+      const flow = await service
+        .retrieveEmailFlow(String(run.flow_id))
+        .catch(() => null);
+      if (typeof flow?.store_id === "string") return flow.store_id;
+    }
+  }
+  const fromEmail = input.from.match(/<([^>]+)>/)?.[1] ?? input.from;
+  const stores = await import("@ermes/db").then(({ listStores }) =>
+    listStores(),
+  );
+  const matched = stores.filter(
+    (store) =>
+      store.merchant?.senderEmail &&
+      store.merchant.senderEmail.toLowerCase() === fromEmail.toLowerCase(),
+  );
+  if (matched.length === 1) return matched[0].id;
+  const subscribers = await service.listEmailSubscribers({
+    email: input.subscriberEmail,
+  });
+  if (subscribers.length === 1 && typeof subscribers[0].store_id === "string") {
+    return subscribers[0].store_id;
+  }
+  return undefined;
 }
 
 function verifyWebhookSignature(

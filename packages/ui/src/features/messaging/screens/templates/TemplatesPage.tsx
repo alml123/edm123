@@ -57,6 +57,7 @@ import {
 import { adminFetch, jsonBody } from "../../admin-api";
 import type { EmailTemplate, TemplatePreview } from "../../admin-types";
 import { useMessagingCompatibility } from "../../contract";
+import { useStoreScope } from "../../store-scope";
 import { useAdminPatch, useEmailTemplates } from "../../use-admin";
 import { displayTemplateName } from "./template-labels";
 
@@ -115,6 +116,7 @@ function valuesForTemplate(template: EmailTemplate): TemplateForm {
 export default function TemplatesPage() {
   const router = useRouter();
   const selectedId = useParams<{ id: string }>().id;
+  const { storeId } = useStoreScope();
   const compatibility = useMessagingCompatibility();
   const templates = useEmailTemplates();
   const [testEmail, setTestEmail] = useState("");
@@ -286,7 +288,11 @@ export default function TemplatesPage() {
         message?: string;
       }>(
         `email-templates/${encodeURIComponent(templateId)}/send-test`,
-        jsonBody({ email: testEmail, request_id: crypto.randomUUID() }),
+        jsonBody({
+          email: testEmail,
+          request_id: crypto.randomUUID(),
+          ...(storeId ? { store_id: storeId } : {}),
+        }),
       );
       toast.success(
         result.message ??

@@ -8,6 +8,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -366,11 +367,15 @@ export const emailConsentEvents = pgTable(
       .notNull()
       .defaultNow(),
     source: text("source").notNull(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     topic: text("topic").notNull().default("marketing"),
   },
   (table) => [
     index("IDX_email_consent_event_email").on(table.email),
     index("IDX_email_consent_event_occurred_at").on(table.occurredAt),
+    index("IDX_email_consent_event_store_id").on(table.storeId),
     index("IDX_email_consent_event_topic_action").on(table.topic, table.action),
   ],
 );
@@ -384,11 +389,15 @@ export const emailPreferenceLinks = pgTable(
     email: text("email").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     purpose: text("purpose").notNull(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     tokenHash: text("token_hash").primaryKey(),
   },
   (table) => [
     index("IDX_email_preference_link_email").on(table.email),
     index("IDX_email_preference_link_expires_at").on(table.expiresAt),
+    index("IDX_email_preference_link_store_id").on(table.storeId),
   ],
 );
 
@@ -750,14 +759,19 @@ export const messageSuppressions = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     reason: suppressionReason("reason").notNull(),
     source: text("source").notNull(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
   },
   (table) => [
-    uniqueIndex("message_suppression_email_channel_reason_idx").on(
+    uniqueIndex("message_suppression_store_email_channel_reason_idx").on(
+      table.storeId,
       table.email,
       table.channel,
       table.reason,
     ),
     index("message_suppression_active_idx").on(table.active),
+    index("message_suppression_store_id_idx").on(table.storeId),
   ],
 );
 
@@ -805,7 +819,10 @@ export const emailDeliveryLedger = pgTable(
 export const emailMarketingSendStates = pgTable(
   "email_marketing_send_state",
   {
-    email: text("email").primaryKey(),
+    email: text("email").notNull(),
+    storeId: text("store_id")
+      .notNull()
+      .references(() => ermesStores.id, { onDelete: "restrict" }),
     lastAttemptAt: timestamp("last_attempt_at", {
       withTimezone: true,
     }).notNull(),
@@ -822,9 +839,14 @@ export const emailMarketingSendStates = pgTable(
       .defaultNow(),
   },
   (table) => [
+    primaryKey({
+      columns: [table.storeId, table.email],
+      name: "email_marketing_send_state_pkey",
+    }),
     index("IDX_email_marketing_send_state_last_attempt").on(
       table.lastAttemptAt,
     ),
+    index("IDX_email_marketing_send_state_store_id").on(table.storeId),
   ],
 );
 

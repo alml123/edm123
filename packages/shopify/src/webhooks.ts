@@ -253,6 +253,7 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
     context: {
       email,
       first_name: p.customer?.first_name ?? p.destination?.first_name ?? "",
+      shop_domain: shop,
     },
     payload: {
       email,
@@ -272,6 +273,7 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
       tracking_number: p.tracking_number ?? p.tracking_numbers?.[0],
       tracking_url: p.tracking_url ?? p.tracking_urls?.[0],
       tracking_company: p.tracking_company,
+      shop_domain: shop,
     },
   });
 }

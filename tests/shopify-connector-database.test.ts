@@ -5,6 +5,7 @@ import {
   getPool,
   runMigrations,
   getMessagingService,
+  primaryStoreId,
   saveIntegrations,
 } from "../packages/db/dist/index.js";
 import { createDefaultSignupForm } from "../packages/core/dist/signup-form-schema.js";
@@ -100,7 +101,7 @@ test(
       (await service.listEmailSubscribers({ email }))[0].subscribed,
       true,
     );
-    await service.unsubscribe(email);
+    await service.unsubscribe(email, await primaryStoreId());
     await syncCustomer(shop, customer(email, { updatedAt: iso() }));
     assert.equal(
       (await service.listEmailSubscribers({ email }))[0].subscribed,
@@ -382,7 +383,7 @@ test(
     c.lastOrder = { createdAt: iso(60000) };
     assert.equal((await recoveryEligibility(fake, row, email)).allowed, false);
     c.lastOrder = null;
-    await getMessagingService().recordSuppression(email, "unsubscribe", "test");
+    await getMessagingService().recordSuppression(email, "unsubscribe", "test", await primaryStoreId());
     assert.equal((await recoveryEligibility(fake, row, email)).allowed, false);
   },
 );
@@ -469,7 +470,7 @@ test(
     await query("UPDATE signup_form SET status='draft'");
     const document = createDefaultSignupForm();
     await service.createSignupForms([
-      { id, name: "Fixture form", type: "popup", status: "draft", document },
+      { id, name: "Fixture form", type: "popup", status: "draft", document, store_id: await primaryStoreId() },
     ]);
     assert.equal((await storefrontForm(shop)).form, null);
     await service.publishSignupFormVersion(id);
@@ -512,7 +513,7 @@ test(
     ).rows;
     assert.equal(events.length, 1);
     assert.equal(events[0].payload.payload.subscription_recorded, true);
-    await service.unsubscribe(email);
+    await service.unsubscribe(email, await primaryStoreId());
     await storefrontSubscribe(shop, input);
     assert.equal(
       (await service.listEmailSubscribers({ email }))[0].subscribed,
@@ -546,7 +547,7 @@ test(
   async () => {
     const email = "consent-fixture@example.com",
       service = getMessagingService();
-    await service.subscribeWithStatus(email, { source: "test" });
+    await service.subscribeWithStatus(email, { source: "test", store_id: await primaryStoreId() });
     let mutations = 0;
     const c = customer(email, {
       defaultEmailAddress: {
@@ -573,7 +574,7 @@ test(
       occurredAt: iso(-5000),
     });
     assert.equal(mutations, 0);
-    await service.unsubscribe(email);
+    await service.unsubscribe(email, await primaryStoreId());
     await syncConsent(fake, {
       email,
       action: "subscribed",
@@ -680,7 +681,7 @@ test(
       await query("SELECT * FROM shopify_webhook WHERE topic=$1", [topic])
     ).rows[0];
     assert.equal(row.payload.customer_id, customerId);
-    await getMessagingService().subscribeWithStatus(email, { source: "test" });
+    await getMessagingService().subscribeWithStatus(email, { source: "test", store_id: await primaryStoreId() });
     const fake = client((q, v) => {
       assert.equal(v.id, `gid://shopify/Customer/${customerId}`);
       return {

@@ -204,12 +204,13 @@ export async function syncCustomer(shop: string, customer: Json) {
       );
       if (inserted.rowCount)
         await db.query(
-          "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata) VALUES($1,$2,'shopify-import',$3,$4)",
+          "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata,store_id) VALUES($1,$2,'shopify-import',$3,$4,$5)",
           [
             email,
             optedIn ? "subscribed" : "unsubscribed",
             new Date(customer.updatedAt),
             { customer_id: customer.id },
+            storeId,
           ],
         );
     } else {
@@ -225,8 +226,8 @@ export async function syncCustomer(shop: string, customer: Json) {
       );
       if (existing.subscribed && !optedIn)
         await db.query(
-          "INSERT INTO email_consent_event(email,action,source,metadata) VALUES($1,'unsubscribed','shopify-sync',$2)",
-          [email, { customer_id: customer.id }],
+          "INSERT INTO email_consent_event(email,action,source,metadata,store_id) VALUES($1,'unsubscribed','shopify-sync',$2,$3)",
+          [email, { customer_id: customer.id }, storeId],
         );
     }
   });
@@ -235,6 +236,7 @@ export async function syncCustomer(shop: string, customer: Json) {
       email,
       "unsubscribe",
       "shopify-sync",
+      storeId,
     );
 }
 export async function syncProduct(

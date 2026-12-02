@@ -44,7 +44,7 @@ async function resolveStoreIdForSend(
     const flow = await service.retrieveEmailFlow(input.flowId);
     if (typeof flow.store_id === "string") return flow.store_id;
   }
-  return null;
+  throw new Error("store_id is required before sending email (hard isolation)");
 }
 
 export async function sendRenderedEmail(
@@ -105,6 +105,7 @@ export async function sendRenderedEmail(
         email: input.subscriberEmail,
         hours: input.smartSendingHours,
         source,
+        storeId,
       });
       if (!contact.allowed) {
         await service.logEmailEvent({
@@ -140,6 +141,7 @@ export async function sendRenderedEmail(
       await service.recordMarketingSendAttempt({
         email: input.subscriberEmail,
         source,
+        storeId,
       });
     }
   }

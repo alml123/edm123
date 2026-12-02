@@ -317,9 +317,11 @@ export async function dispatchAdminGET(
 
     if (path[0] === "email-templates" && path[2] === "preview") {
       const template = await service.retrieveEmailTemplate(path[1]);
+      const templateStoreId =
+        typeof template.store_id === "string" ? template.store_id : undefined;
       const defaultContext = {
         ...defaultTemplateContext,
-        ...(await service.getEmailTemplateBrandContext()),
+        ...(await service.getEmailTemplateBrandContext(templateStoreId)),
       };
       return NextResponse.json({
         available_variables: Object.keys(defaultContext),
@@ -595,15 +597,30 @@ export async function dispatchAdminPOST(
         );
       }
 
-      const contextData = {
-        ...defaultTemplateContext,
-        ...((body.context as Record<string, unknown> | undefined) ?? {}),
-        email,
-        ...(await service.getEmailTemplateBrandContext()),
-      };
+      const storeId =
+        typeof body.store_id === "string"
+          ? body.store_id
+          : typeof body.storeId === "string"
+            ? body.storeId
+            : undefined;
 
       if (typeof body.flow_id === "string" && body.flow_id) {
         const flow = await service.retrieveEmailFlow(body.flow_id);
+        const flowStoreId =
+          typeof flow.store_id === "string" ? flow.store_id : storeId;
+        if (!flowStoreId) {
+          return NextResponse.json(
+            { message: "store_id is required" },
+            { status: 400 },
+          );
+        }
+        const contextData = {
+          ...defaultTemplateContext,
+          ...((body.context as Record<string, unknown> | undefined) ?? {}),
+          email,
+          store_id: flowStoreId,
+          ...(await service.getEmailTemplateBrandContext(flowStoreId)),
+        };
         const result = await service.triggerFlow(
           body.flow_id,
           email,
@@ -613,6 +630,19 @@ export async function dispatchAdminPOST(
         return NextResponse.json({ results: [result] });
       }
 
+      if (!storeId) {
+        return NextResponse.json(
+          { message: "store_id is required to test-trigger by event" },
+          { status: 400 },
+        );
+      }
+      const contextData = {
+        ...defaultTemplateContext,
+        ...((body.context as Record<string, unknown> | undefined) ?? {}),
+        email,
+        store_id: storeId,
+        ...(await service.getEmailTemplateBrandContext(storeId)),
+      };
       const triggerEvent =
         typeof body.trigger_event === "string"
           ? body.trigger_event
@@ -647,10 +677,23 @@ export async function dispatchAdminPOST(
         );
       }
 
+      const storeId =
+        typeof body.store_id === "string"
+          ? body.store_id
+          : typeof body.storeId === "string"
+            ? body.storeId
+            : undefined;
+      if (!storeId) {
+        return NextResponse.json(
+          { message: "store_id is required" },
+          { status: 400 },
+        );
+      }
       const suppression = await service.recordSuppression(
         email,
         reason as "bounce" | "complaint" | "manual" | "unsubscribe",
         source,
+        storeId,
       );
       return NextResponse.json(
         { message_suppression: suppression },
@@ -822,11 +865,25 @@ async function sendTestEmail(
   const service = getMessagingService();
   const template = await service.retrieveEmailTemplate(templateId);
   const runtime = await service.getRuntimeSettings();
+  const storeId =
+    typeof body.store_id === "string"
+      ? body.store_id
+      : typeof body.storeId === "string"
+        ? body.storeId
+        : typeof template.store_id === "string"
+          ? template.store_id
+          : undefined;
+  if (!storeId) {
+    return NextResponse.json(
+      { message: "store_id is required to send test email" },
+      { status: 400 },
+    );
+  }
   const contextData = {
     ...defaultTemplateContext,
     ...((body.context as Record<string, unknown> | undefined) ?? {}),
     email,
-    ...(await service.getEmailTemplateBrandContext(runtime)),
+    ...(await service.getEmailTemplateBrandContext(runtime, storeId)),
   };
 
   const subject = `[TEST] ${renderHandlebarsTemplate(String(template.subject), contextData)}`;
@@ -835,12 +892,6 @@ async function sendTestEmail(
     contextData,
   );
 
-  const storeId =
-    typeof body.store_id === "string"
-      ? body.store_id
-      : typeof body.storeId === "string"
-        ? body.storeId
-        : undefined;
   const delivery = await service.resolveDeliveryAccount(storeId);
   const senderName = delivery.senderName || runtime.emailSenderName;
   const senderEmail = delivery.senderEmail || runtime.emailFrom;
@@ -898,12 +949,20 @@ async function sendCampaignTestEmail(
     String(campaign.template_id),
   );
   const runtime = await service.getRuntimeSettings();
+  const storeId =
+    typeof campaign.store_id === "string" ? campaign.store_id : undefined;
+  if (!storeId) {
+    return NextResponse.json(
+      { message: "Campaign is missing store_id" },
+      { status: 400 },
+    );
+  }
   const contextData = {
     ...defaultTemplateContext,
     ...((campaign.context as Record<string, unknown> | null) ?? {}),
     ...((body.context as Record<string, unknown> | undefined) ?? {}),
     email,
-    ...(await service.getEmailTemplateBrandContext(runtime)),
+    ...(await service.getEmailTemplateBrandContext(runtime, storeId)),
   };
 
   const subject = `[TEST] ${renderHandlebarsTemplate(String(campaign.subject || template.subject), contextData)}`;
@@ -912,8 +971,6 @@ async function sendCampaignTestEmail(
     contextData,
   );
 
-  const storeId =
-    typeof campaign.store_id === "string" ? campaign.store_id : undefined;
   const delivery = await service.resolveDeliveryAccount(storeId);
   const senderName = delivery.senderName || runtime.emailSenderName;
   const senderEmail = delivery.senderEmail || runtime.emailFrom;

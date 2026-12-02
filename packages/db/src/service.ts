@@ -88,6 +88,20 @@ type UpdateRowsResult<T extends RowInput> = T extends AnyRecord[]
 type DynamicTable = any;
 type DynamicColumn = any;
 
+/** Hard-isolation: messaging writes must name a store; never fall back to primary. */
+function requireMessagingStoreId(row: AnyRecord, label = "record"): string {
+  const storeId =
+    typeof row.store_id === "string" && row.store_id
+      ? row.store_id
+      : typeof row.storeId === "string" && row.storeId
+        ? row.storeId
+        : null;
+  if (!storeId) {
+    throw new Error(`store_id is required for ${label}`);
+  }
+  return storeId;
+}
+
 export interface MessagingRuntimeSettings {
   emailFrom: string;
   emailLogoUrl: string;
@@ -779,15 +793,9 @@ export class MessagingService {
   }
 
   async createEmailTemplates(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const sanitized = rows.map(
       ({ document, editor_kind: editorKind, _publish: _publish, ...row }) => {
-        const storeId =
-          typeof row.store_id === "string"
-            ? row.store_id
-            : typeof row.storeId === "string"
-              ? row.storeId
-              : fallbackStoreId;
+        const storeId = requireMessagingStoreId(row, "email template");
         const withStore = { ...row, store_id: storeId };
         if (editorKind === "visual_v1") {
           const compiled = compileEmailDocument(document);
@@ -1023,14 +1031,8 @@ export class MessagingService {
   }
 
   async createEmailFlows(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const sanitized = rows.map(({ graph_document: _graphDocument, ...row }) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email flow");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -1108,7 +1110,13 @@ export class MessagingService {
     }));
   }
 
-  async installStandardFlowDrafts(recipeKeys?: readonly string[]) {
+  async installStandardFlowDrafts(
+    recipeKeys?: readonly string[],
+    storeId?: string,
+  ) {
+    // Bootstrap installs for one store only (default: primary) — never cross-write.
+    // Recipe IDs are globally unique today, so existence checks stay unscoped.
+    const scopedStoreId = storeId ?? (await primaryStoreId());
     const recipes = selectStandardFlowRecipes(recipeKeys);
     const [flows, templates] = await Promise.all([
       this.listEmailFlows(),
@@ -1163,6 +1171,7 @@ export class MessagingService {
             is_active: false,
             name: template.name,
             preview_text: template.previewText,
+            store_id: scopedStoreId,
             subject: template.subject,
             text_content: template.textContent,
             variables: template.variables,
@@ -1227,6 +1236,7 @@ export class MessagingService {
               ? recipe.reentry.unit
               : null,
           status: "draft",
+          store_id: scopedStoreId,
           steps: recipe.steps,
           tags: recipe.tags,
           trigger_conditions: [],
@@ -1388,14 +1398,8 @@ export class MessagingService {
   }
 
   async createEmailSubscribers(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const sanitized = rows.map(({ _consent_source: _source, ...row }) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email subscriber");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -1415,6 +1419,7 @@ export class MessagingService {
             : typeof subscriber.subscription_source === "string"
               ? subscriber.subscription_source
               : "admin",
+        store_id: String(subscriber.store_id),
       });
     }
     return created;
@@ -1446,6 +1451,7 @@ export class MessagingService {
             typeof rows[index]._consent_source === "string"
               ? String(rows[index]._consent_source)
               : "admin",
+          store_id: String(after[index].store_id),
         });
       }
     }
@@ -1505,14 +1511,8 @@ export class MessagingService {
   }
 
   async createEmailSegments(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const scoped = rows.map((row) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email segment");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -1621,8 +1621,17 @@ export class MessagingService {
     metadata?: AnyRecord | null;
     occurredAt?: Date;
     source: string;
+    store_id?: string;
+    storeId?: string;
     topic?: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      {
+        store_id: input.store_id,
+        storeId: input.storeId,
+      },
+      "consent event",
+    );
     const [event] = await this.db
       .insert(emailConsentEvents)
       .values({
@@ -1631,17 +1640,22 @@ export class MessagingService {
         metadata: input.metadata ?? null,
         occurredAt: input.occurredAt ?? new Date(),
         source: input.source,
+        storeId,
         topic: input.topic ?? "marketing",
       })
       .returning();
     return toPublicRecord(event as AnyRecord);
   }
 
-  async listConsentEvents(email: string) {
+  async listConsentEvents(email: string, storeId?: string) {
+    const conditions = [
+      eq(emailConsentEvents.email, normalizeEmail(email)),
+      ...(storeId ? [eq(emailConsentEvents.storeId, storeId)] : []),
+    ];
     const rows = await this.db
       .select()
       .from(emailConsentEvents)
-      .where(eq(emailConsentEvents.email, normalizeEmail(email)))
+      .where(and(...conditions))
       .orderBy(desc(emailConsentEvents.occurredAt));
     return rows.map((row) => toPublicRecord(row as AnyRecord));
   }
@@ -1649,12 +1663,23 @@ export class MessagingService {
   async getSubscriberTimeline(subscriberId: string) {
     const subscriber = await this.retrieveEmailSubscriber(subscriberId);
     const email = normalizeEmail(String(subscriber.email));
+    const storeId =
+      typeof subscriber.store_id === "string" ? subscriber.store_id : undefined;
+    const shopDomain = storeId
+      ? ((await storeRow(storeId)).shop_domain ?? null)
+      : null;
     const [events, flowRuns, suppressions, consent, orders] = await Promise.all(
       [
-        this.listEmailEvents({ subscriber_email: email }),
+        this.listEmailEvents({
+          subscriber_email: email,
+          ...(storeId ? { store_id: storeId } : {}),
+        }),
         this.listEmailFlowRuns({ subscriber_email: email }),
-        this.listMessageSuppressions({ email }),
-        this.listConsentEvents(email),
+        this.listMessageSuppressions({
+          email,
+          ...(storeId ? { store_id: storeId } : {}),
+        }),
+        this.listConsentEvents(email, storeId),
         this.db.execute<{
           amount: string | null;
           created_at: string | null;
@@ -1671,6 +1696,7 @@ export class MessagingService {
           from shopify_object
           where kind = 'order'
             and lower(payload->>'email') = ${email}
+            ${shopDomain ? sql`and shop_domain = ${shopDomain}` : sql`and false`}
           order by (payload->>'createdAt')::timestamptz desc nulls last
           limit 50
         `),
@@ -1727,14 +1753,8 @@ export class MessagingService {
   }
 
   async createEmailLists(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const scoped = rows.map((row) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email list");
       return {
         ...row,
         member_count: Number(row.member_count ?? row.memberCount ?? 0),
@@ -1791,7 +1811,10 @@ export class MessagingService {
     const list = await this.retrieveEmailList(listId);
     const scopedStoreId =
       storeId ||
-      (typeof list.store_id === "string" ? list.store_id : await primaryStoreId());
+      (typeof list.store_id === "string" ? list.store_id : null);
+    if (!scopedStoreId) {
+      throw new Error("store_id is required for list members");
+    }
     let added = 0;
     for (const raw of emails) {
       const email = normalizeEmail(raw);
@@ -1959,7 +1982,12 @@ export class MessagingService {
     hours: number;
     now?: Date;
     source: string;
+    storeId: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      { storeId: input.storeId },
+      "marketing send window",
+    );
     const normalizedEmail = normalizeEmail(input.email);
     const now = input.now ?? new Date();
     const hours = Math.max(1, Math.floor(input.hours));
@@ -1970,6 +1998,7 @@ export class MessagingService {
         email: normalizedEmail,
         lastAttemptAt: now,
         lastSource: input.source,
+        storeId,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -1979,7 +2008,10 @@ export class MessagingService {
           updatedAt: now,
         },
         setWhere: lte(emailMarketingSendStates.lastAttemptAt, threshold),
-        target: emailMarketingSendStates.email,
+        target: [
+          emailMarketingSendStates.storeId,
+          emailMarketingSendStates.email,
+        ],
       })
       .returning();
 
@@ -1993,7 +2025,12 @@ export class MessagingService {
     const [existing] = await this.db
       .select()
       .from(emailMarketingSendStates)
-      .where(eq(emailMarketingSendStates.email, normalizedEmail))
+      .where(
+        and(
+          eq(emailMarketingSendStates.storeId, storeId),
+          eq(emailMarketingSendStates.email, normalizedEmail),
+        ),
+      )
       .limit(1);
     return {
       allowed: false as const,
@@ -2006,7 +2043,12 @@ export class MessagingService {
     email: string;
     now?: Date;
     source: string;
+    storeId: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      { storeId: input.storeId },
+      "marketing send attempt",
+    );
     const normalizedEmail = normalizeEmail(input.email);
     const now = input.now ?? new Date();
     const [state] = await this.db
@@ -2015,6 +2057,7 @@ export class MessagingService {
         email: normalizedEmail,
         lastAttemptAt: now,
         lastSource: input.source,
+        storeId,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -2023,7 +2066,10 @@ export class MessagingService {
           lastSource: input.source,
           updatedAt: now,
         },
-        target: emailMarketingSendStates.email,
+        target: [
+          emailMarketingSendStates.storeId,
+          emailMarketingSendStates.email,
+        ],
       })
       .returning();
     return toPublicRecord(state as AnyRecord);
@@ -2195,14 +2241,8 @@ export class MessagingService {
   }
 
   async createEmailCampaigns(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const scoped = rows.map((row) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email campaign");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -2549,14 +2589,8 @@ export class MessagingService {
   }
 
   async createSignupForms(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const scoped = rows.map((row) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "signup form");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -2694,9 +2728,10 @@ export class MessagingService {
         typeof options.properties?.shopify_shop === "string"
           ? options.properties.shopify_shop
           : undefined,
+      fallbackToPrimary: false,
     });
 
-    await this.clearSuppression(normalizedEmail, "unsubscribe");
+    await this.clearSuppression(normalizedEmail, "unsubscribe", storeId);
     let subscriber = (
       await this.listEmailSubscribers({
         email: normalizedEmail,
@@ -2725,6 +2760,7 @@ export class MessagingService {
           action: "subscribed",
           email: normalizedEmail,
           source: options.source ?? "unknown",
+          store_id: storeId,
         });
         return {
           subscriber: toPublicRecord(inserted as AnyRecord),
@@ -2780,6 +2816,7 @@ export class MessagingService {
         action: "subscribed",
         email: normalizedEmail,
         source: options.source ?? "resubscribe",
+        store_id: storeId,
       });
       return {
         subscriber: toPublicRecord(transitioned as AnyRecord),
@@ -2829,18 +2866,32 @@ export class MessagingService {
       last_name?: string;
       lastName?: string;
       source?: string;
+      store_id?: string;
+      storeId?: string;
       properties?: SubscriberProperties;
     } = {},
   ) {
     return (await this.subscribeWithStatus(email, options)).subscriber;
   }
 
-  async unsubscribe(email: string) {
+  async unsubscribe(email: string, storeId?: string) {
     const normalizedEmail = normalizeEmail(email);
+    const scopedStoreId = storeId
+      ? requireMessagingStoreId({ storeId }, "unsubscribe")
+      : null;
+    if (!scopedStoreId) {
+      throw new Error("store_id is required to unsubscribe");
+    }
     const existing = await this.listEmailSubscribers({
       email: normalizedEmail,
+      store_id: scopedStoreId,
     });
-    await this.recordSuppression(normalizedEmail, "unsubscribe", "preferences");
+    await this.recordSuppression(
+      normalizedEmail,
+      "unsubscribe",
+      "preferences",
+      scopedStoreId,
+    );
 
     if (existing.length === 0) {
       return null;
@@ -2858,8 +2909,12 @@ export class MessagingService {
   async createEmailPreferenceLink(
     email: string,
     purpose: "unsubscribe" | "preferences" = "unsubscribe",
-    options: { expiresInSeconds?: number } = {},
+    options: { expiresInSeconds?: number; storeId?: string } = {},
   ) {
+    const storeId = requireMessagingStoreId(
+      { storeId: options.storeId },
+      "preference link",
+    );
     const expiresInSeconds =
       options.expiresInSeconds ?? PREFERENCE_LINK_TTL_SECONDS;
     if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 60) {
@@ -2872,9 +2927,10 @@ export class MessagingService {
       email: normalizeEmail(email),
       expiresAt,
       purpose,
+      storeId,
       tokenHash: preferenceLinkTokenHash(token),
     });
-    return { expiresAt, token };
+    return { expiresAt, storeId, token };
   }
 
   async resolveEmailPreferenceLink(
@@ -2888,6 +2944,7 @@ export class MessagingService {
       .select({
         email: emailPreferenceLinks.email,
         expiresAt: emailPreferenceLinks.expiresAt,
+        storeId: emailPreferenceLinks.storeId,
       })
       .from(emailPreferenceLinks)
       .where(
@@ -2902,45 +2959,27 @@ export class MessagingService {
   }
 
   getActiveFlowsForEvent(triggerEvent: string, storeId?: string) {
+    // Hard isolation: never fan out across stores when scope is missing.
+    if (!storeId) {
+      return Promise.resolve([] as AnyRecord[]);
+    }
     return this.listEmailFlows({
       status: "active",
       trigger_event: triggerEvent,
-      ...(storeId ? { store_id: storeId } : {}),
+      store_id: storeId,
     });
   }
 
   async resolveDeliveryAccount(storeId?: string | null) {
-    if (storeId) {
-      const delivery = await storeDeliveryCredentials(storeId);
-      return {
-        apiKey: delivery.apiKey,
-        senderEmail: delivery.senderEmail,
-        senderName: delivery.senderName,
-        storeId,
-      };
+    if (!storeId) {
+      throw new Error("store_id is required to resolve delivery credentials");
     }
-    const installation = await installationRow();
-    if (!installation.delivery_enabled) {
-      const { EmailDeliveryDisabledError } = await import(
-        "@ermes/core/installation"
-      );
-      throw new EmailDeliveryDisabledError();
-    }
-    const { unseal } = await import("@ermes/core/secret-box");
-    const apiKey = installation.credentials.resendApiKey
-      ? unseal(installation.credentials.resendApiKey, "resendApiKey")
-      : process.env.RESEND_API_KEY;
-    const runtime = await this.getRuntimeSettings();
-    if (!apiKey || !runtime.emailFrom) {
-      throw new Error(
-        "Configure the email provider and sender before enabling delivery",
-      );
-    }
+    const delivery = await storeDeliveryCredentials(storeId);
     return {
-      apiKey,
-      senderEmail: runtime.emailFrom,
-      senderName: runtime.emailSenderName,
-      storeId: null as string | null,
+      apiKey: delivery.apiKey,
+      senderEmail: delivery.senderEmail,
+      senderName: delivery.senderName,
+      storeId,
     };
   }
 
@@ -3047,11 +3086,23 @@ export class MessagingService {
                 fallbackToPrimary: false,
               }).catch(() => undefined)
             : undefined;
+    // Hard isolation: refuse cross-store fan-out when store cannot be resolved.
+    if (!storeId) {
+      return [
+        {
+          flowId: "",
+          flowName: "",
+          jobId: undefined,
+          reason: "store_id required to trigger flows (hard isolation)",
+          skipped: true,
+        },
+      ];
+    }
     const flows = await this.getActiveFlowsForEvent(triggerEvent, storeId);
     const normalizedEmail = normalizeEmail(email);
     const subscribers = await this.listEmailSubscribers({
       email: normalizedEmail,
-      ...(storeId ? { store_id: storeId } : {}),
+      store_id: storeId,
     });
     const subscriber = subscribers[0] ?? null;
     const results: FlowTriggerResult[] = [];
@@ -3126,9 +3177,13 @@ export class MessagingService {
     filter: CampaignFilter | null,
     storeId?: string,
   ) {
+    if (!storeId) {
+      // Hard isolation: never resolve a cross-store audience.
+      return [];
+    }
     const allSubscribers = await this.listEmailSubscribers({
       subscribed: true,
-      ...(storeId ? { store_id: storeId } : {}),
+      store_id: storeId,
     });
     if (!filter || Object.keys(filter).length === 0) {
       return allSubscribers;
@@ -4204,7 +4259,12 @@ export class MessagingService {
     email: string,
     reason: "bounce" | "complaint" | "manual" | "unsubscribe",
     source: string,
+    storeId?: string,
   ) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "message suppression",
+    );
     const normalizedEmail = normalizeEmail(email);
     const [suppression] = await this.db
       .insert(messageSuppressions)
@@ -4213,6 +4273,7 @@ export class MessagingService {
         email: normalizedEmail,
         reason,
         source,
+        storeId: scopedStoreId,
       })
       .onConflictDoUpdate({
         set: {
@@ -4220,6 +4281,7 @@ export class MessagingService {
           source,
         },
         target: [
+          messageSuppressions.storeId,
           messageSuppressions.email,
           messageSuppressions.channel,
           messageSuppressions.reason,
@@ -4233,12 +4295,18 @@ export class MessagingService {
   async clearSuppression(
     email: string,
     reason: "bounce" | "complaint" | "manual" | "unsubscribe",
+    storeId?: string,
   ) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "clear suppression",
+    );
     await this.db
       .update(messageSuppressions)
       .set({ active: false })
       .where(
         and(
+          eq(messageSuppressions.storeId, scopedStoreId),
           eq(messageSuppressions.email, normalizeEmail(email)),
           eq(messageSuppressions.reason, reason),
           eq(messageSuppressions.active, true),
@@ -4248,7 +4316,19 @@ export class MessagingService {
 
   async listMessageSuppressions(filter: AnyRecord = {}) {
     const normalized = normalizeRecord(filter);
-    const conditions: DynamicColumn[] = [];
+    const storeId =
+      typeof normalized.store_id === "string"
+        ? normalized.store_id
+        : typeof normalized.storeId === "string"
+          ? normalized.storeId
+          : undefined;
+    // Hard isolation: never list suppressions across stores.
+    if (!storeId) {
+      return [];
+    }
+    const conditions: DynamicColumn[] = [
+      eq(messageSuppressions.storeId, storeId),
+    ];
 
     if (normalized.active !== undefined) {
       const active = normalized.active === true || normalized.active === "true";
@@ -4291,19 +4371,31 @@ export class MessagingService {
     return suppression ? toPublicRecord(suppression as AnyRecord) : null;
   }
 
-  async getSuppressionState(email: string, messageKind: MessageKind) {
+  async getSuppressionState(
+    email: string,
+    messageKind: MessageKind,
+    storeId?: string,
+  ) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "suppression state",
+    );
     const normalizedEmail = normalizeEmail(email);
     const activeSuppressions = await this.db
       .select()
       .from(messageSuppressions)
       .where(
         and(
+          eq(messageSuppressions.storeId, scopedStoreId),
           eq(messageSuppressions.email, normalizedEmail),
           eq(messageSuppressions.active, true),
         ),
       );
     const subscriber = (
-      await this.listEmailSubscribers({ email: normalizedEmail })
+      await this.listEmailSubscribers({
+        email: normalizedEmail,
+        store_id: scopedStoreId,
+      })
     )[0];
     const properties =
       (subscriber?.properties as SubscriberProperties | null) ?? {};
@@ -5078,17 +5170,46 @@ export class MessagingService {
   }
 
   async getEmailTemplateBrandContext(
-    runtime?: MessagingRuntimeSettings,
+    runtimeOrStoreId?: MessagingRuntimeSettings | string,
+    maybeStoreId?: string,
   ): Promise<Record<string, string>> {
+    const runtime =
+      runtimeOrStoreId && typeof runtimeOrStoreId === "object"
+        ? runtimeOrStoreId
+        : undefined;
+    const storeId =
+      typeof runtimeOrStoreId === "string"
+        ? runtimeOrStoreId
+        : typeof maybeStoreId === "string"
+          ? maybeStoreId
+          : undefined;
     const settings = runtime ?? (await this.getRuntimeSettings());
-    const installation = await installationRow();
+    if (storeId) {
+      const store = await storeRow(storeId);
+      const merchant = store.merchant as
+        | { storeName?: string; storefrontUrl?: string; senderName?: string }
+        | null
+        | undefined;
+      return {
+        email_logo_url: settings.emailLogoUrl,
+        store_name:
+          merchant?.storeName ??
+          merchant?.senderName ??
+          store.name ??
+          settings.emailSenderName,
+        store_url:
+          merchant?.storefrontUrl ??
+          (store.shop_domain ? `https://${store.shop_domain}` : null) ??
+          process.env.STOREFRONT_URL?.replace(/\/$/, "") ??
+          "https://example.com",
+      };
+    }
+    // Fail closed for multi-store: callers must pass storeId for branded sends.
     return {
       email_logo_url: settings.emailLogoUrl,
-      store_name: installation.merchant?.storeName ?? settings.emailSenderName,
+      store_name: settings.emailSenderName,
       store_url:
-        installation.merchant?.storefrontUrl ??
-        process.env.STOREFRONT_URL?.replace(/\/$/, "") ??
-        "https://example.com",
+        process.env.STOREFRONT_URL?.replace(/\/$/, "") ?? "https://example.com",
     };
   }
 

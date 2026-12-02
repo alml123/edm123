@@ -447,12 +447,14 @@ export function useEmailEvents() {
 }
 
 export function useMessageSuppressions() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
       adminFetch<Record<string, unknown>>(
-        "message-suppressions?active=true",
+        withStoreQuery("message-suppressions?active=true", storeId),
       ).then(collection<MessageSuppression>("message_suppressions")),
-    queryKey: ["messaging", "message-suppressions"],
+    queryKey: ["messaging", "message-suppressions", storeId],
   });
 }
 
@@ -471,9 +473,11 @@ export function useAdminCreate<TInput extends Record<string, unknown>>(
         [
           "email-campaigns",
           "email-flows",
+          "email-lists",
           "email-subscribers",
           "email-segments",
           "email-templates",
+          "message-suppressions",
           "signup-forms",
         ].includes(resource)
           ? { ...input, store_id: storeId }

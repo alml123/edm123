@@ -4,7 +4,7 @@ import { getMessagingService } from "@ermes/db";
 
 import { handleRouteError, parseBody, redirectOrJson } from "@/lib/http";
 import { enforcePublicRateLimit } from "@/lib/public-security";
-import { resolveUnsubscribeEmail } from "@/lib/unsubscribe-token";
+import { resolveUnsubscribeTarget } from "@/lib/unsubscribe-token";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
   try {
     const token = request.nextUrl.searchParams.get("token") ?? "";
     return NextResponse.json({
-      valid: Boolean(await resolveUnsubscribeEmail(token)),
+      valid: Boolean(await resolveUnsubscribeTarget(token)),
     });
   } catch (error) {
     return handleRouteError(error);
@@ -25,9 +25,9 @@ export async function POST(request: NextRequest) {
     const queryToken = request.nextUrl.searchParams.get("token");
     const token =
       queryToken ?? (typeof body.token === "string" ? body.token : "");
-    const email = await resolveUnsubscribeEmail(token);
+    const target = await resolveUnsubscribeTarget(token);
 
-    if (!email) {
+    if (!target?.email || !target.storeId) {
       const payload = { status: "link-invalid", success: true };
       return queryToken
         ? NextResponse.json(payload)
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
 
     const rateLimited = await enforcePublicRateLimit(request, "token-mutation");
     if (rateLimited) return rateLimited;
-    await getMessagingService().unsubscribe(email);
+    await getMessagingService().unsubscribe(target.email, target.storeId);
 
     const payload = {
       status: "unsubscribed",

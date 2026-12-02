@@ -111,7 +111,10 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
   await requireConnector(shop);
   await validateForm(shop, p);
   const settings = await installationRow();
-  const storeId = await resolveStoreId({ shopDomain: shop });
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    fallbackToPrimary: false,
+  });
   return transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
       `shopify-subscriber:${storeId}:${p.email}`,
@@ -148,15 +151,16 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
         [id, now, p.first_name ?? null],
       );
     await db.query(
-      "UPDATE message_suppression SET active=false WHERE email=$1 AND reason='unsubscribe' AND channel='email'",
-      [p.email],
+      "UPDATE message_suppression SET active=false WHERE email=$1 AND reason='unsubscribe' AND channel='email' AND store_id=$2",
+      [p.email, storeId],
     );
     await db.query(
-      "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata) VALUES($1,'subscribed','storefront-form',$2,$3)",
+      "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata,store_id) VALUES($1,'subscribed','storefront-form',$2,$3,$4)",
       [
         p.email,
         now,
         { form_id: p.form_id, form_version_id: p.form_version_id },
+        storeId,
       ],
     );
     if (welcome) {
@@ -165,7 +169,7 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
         type: "newsletter.subscribed",
         eventId: `newsletter.subscribed:${id}:${now.toISOString()}`,
         occurredAt: now.toISOString(),
-        context: { email: p.email },
+        context: { email: p.email, shop_domain: shop, store_id: storeId },
         payload: {
           subscription_recorded: true,
           email: p.email,
@@ -173,6 +177,8 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
           subscribed_at: now.toISOString(),
           store_name: settings.merchant?.storeName ?? "",
           store_url: settings.merchant?.storefrontUrl ?? `https://${shop}`,
+          shop_domain: shop,
+          store_id: storeId,
         },
       });
     }
@@ -252,7 +258,7 @@ export async function storefrontProductViewed(shop: string, input: unknown) {
     parsed.data.event_id ??
     `product.viewed:shopify:${shop}:${productId}:${variantId ?? "none"}:${email}:${occurredAt.slice(0, 16)}`;
   await acceptEvent({
-    context: { email },
+    context: { email, shop_domain: shop },
     eventId,
     occurredAt,
     payload: {

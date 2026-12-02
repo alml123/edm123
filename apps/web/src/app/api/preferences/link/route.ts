@@ -3,11 +3,7 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { Resend } from "resend";
 
-import {
-  createPreferenceToken,
-  isValidEmail,
-  normalizeEmail,
-} from "@ermes/core";
+import { isValidEmail, normalizeEmail } from "@ermes/core";
 import { getMessagingService } from "@ermes/db";
 
 import { parseBody, redirectOrJson } from "@/lib/http";
@@ -25,6 +21,12 @@ export async function POST(request: NextRequest) {
   const body = await parseBody(request);
   const email =
     typeof body.email === "string" ? normalizeEmail(body.email) : "";
+  const requestedStoreId =
+    typeof body.store_id === "string"
+      ? body.store_id
+      : typeof body.storeId === "string"
+        ? body.storeId
+        : undefined;
   if (!email || !isValidEmail(email)) {
     return redirectOrJson(
       request,
@@ -40,24 +42,34 @@ export async function POST(request: NextRequest) {
   );
   if (rateLimited) return rateLimited;
   const service = getMessagingService();
-  const subscriber = (await service.listEmailSubscribers({ email }))[0];
+  const matches = await service.listEmailSubscribers({
+    email,
+    ...(requestedStoreId ? { store_id: requestedStoreId } : {}),
+  });
+  // Hard isolation: only auto-send when exactly one store match (or an explicit store).
+  const subscriber =
+    matches.length === 1
+      ? matches[0]
+      : requestedStoreId
+        ? matches.find((row) => row.store_id === requestedStoreId)
+        : undefined;
   const storeId =
     typeof subscriber?.store_id === "string" ? subscriber.store_id : undefined;
-  const delivery = await service
-    .resolveDeliveryAccount(storeId)
-    .catch(() => null);
-  if (subscriber && process.env.PREFERENCE_TOKEN_SECRET && delivery) {
+  const delivery = storeId
+    ? await service.resolveDeliveryAccount(storeId).catch(() => null)
+    : null;
+  if (subscriber && storeId && delivery) {
     const runtime = await service.getRuntimeSettings();
-    const token = createPreferenceToken({
+    const { token } = await service.createEmailPreferenceLink(
       email,
-      purpose: "preferences",
-      secret: process.env.PREFERENCE_TOKEN_SECRET,
-    });
+      "preferences",
+      { storeId },
+    );
     const baseUrl = process.env.APP_URL ?? "http://localhost:3025";
     const url = `${baseUrl}/preferences?token=${encodeURIComponent(token)}`;
     const hour = Math.floor(Date.now() / (60 * 60 * 1000));
     const targetHash = createHash("sha256")
-      .update(email)
+      .update(`${storeId}:${email}`)
       .digest("hex")
       .slice(0, 24);
     const senderName = delivery.senderName || runtime.emailSenderName;
