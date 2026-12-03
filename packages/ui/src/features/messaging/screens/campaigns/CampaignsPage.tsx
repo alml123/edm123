@@ -10,6 +10,7 @@ import {
   FlaskConical,
   Megaphone,
   MousePointerClick,
+  Plus,
   Send,
   Tags,
   Users,
@@ -54,6 +55,13 @@ import {
   SelectValue,
 } from "../../../../components/ui/select";
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "../../../../components/ui/sheet";
+import {
   Table,
   TableBody,
   TableCell,
@@ -93,6 +101,9 @@ const copy = {
     title: "活动",
     description: "撰写、排期、发送并查看一次性营销活动。",
     compose: "撰写",
+    createCampaign: "新建活动",
+    composeHint: "选择模板与受众，保存为草稿后再审核发送。",
+    close: "关闭",
     campaignName: "活动名称",
     subject: "主题",
     template: "模板",
@@ -191,6 +202,10 @@ const copy = {
     description:
       "Compose, schedule, send, and inspect one-off marketing campaigns.",
     compose: "Compose",
+    createCampaign: "Create campaign",
+    composeHint:
+      "Pick a template and audience, save as draft, then review to send.",
+    close: "Close",
     campaignName: "Campaign name",
     subject: "Subject",
     template: "Template",
@@ -429,6 +444,7 @@ export default function CampaignsPage() {
   const [reviewAcknowledged, setReviewAcknowledged] = useState(false);
   const [testCampaign, setTestCampaign] = useState<EmailCampaign | null>(null);
   const [testEmail, setTestEmail] = useState("");
+  const [composeOpen, setComposeOpen] = useState(false);
 
   const sendCampaign = useMutation({
     mutationFn: (id: string) =>
@@ -545,6 +561,7 @@ export default function CampaignsPage() {
       setUtmSource("campaign");
       setUtmMedium("email");
       setUtmCampaign("");
+      setComposeOpen(false);
       toast.success(t.campaignCreated);
     } catch (error) {
       toast.error(
@@ -674,7 +691,20 @@ export default function CampaignsPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader title={t.title} description={t.description} />
+      <PageHeader
+        actions={
+          <Button
+            disabled={!compatibility.canEdit}
+            onClick={() => setComposeOpen(true)}
+            type="button"
+          >
+            <Plus className="size-4" />
+            {t.createCampaign}
+          </Button>
+        }
+        description={t.description}
+        title={t.title}
+      />
 
       {campaigns.error ? (
         <ErrorState
@@ -683,13 +713,275 @@ export default function CampaignsPage() {
         />
       ) : null}
 
-      <section className="grid gap-4 xl:grid-cols-[minmax(360px,0.45fr)_minmax(0,0.55fr)]">
+      <section className="grid gap-4">
         <Card className="rounded-lg">
-          <CardHeader>
-            <CardTitle>{t.compose}</CardTitle>
+          <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
+            <div className="grid gap-1">
+              <CardTitle>{t.campaigns}</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                {t.performanceBanner} · {t.lastDays(rangeDays)}
+              </p>
+            </div>
+            <div
+              aria-label={t.rangeAria}
+              className="flex items-center rounded-md border p-1"
+              role="group"
+            >
+              {rangeOptions.map((days) => (
+                <Button
+                  aria-pressed={rangeDays === days}
+                  key={days}
+                  onClick={() => setRangeDays(days)}
+                  size="sm"
+                  variant={rangeDays === days ? "secondary" : "ghost"}
+                >
+                  {t.lastDays(days)}
+                </Button>
+              ))}
+            </div>
           </CardHeader>
-          <CardContent>
-            <form className="grid gap-4" onSubmit={form.handleSubmit(onSubmit)}>
+          <CardContent className="grid gap-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-md border px-3 py-2">
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Eye className="size-3" />
+                  {t.openRate}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(
+                        bannerTotals.sent > 0
+                          ? (bannerTotals.opened / bannerTotals.sent) * 100
+                          : 0,
+                      )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <MousePointerClick className="size-3" />
+                  {t.clickRate}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(
+                        bannerTotals.sent > 0
+                          ? (bannerTotals.clicked / bannerTotals.sent) * 100
+                          : 0,
+                      )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <DollarSign className="size-3" />
+                  {t.placedOrder}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatMoney(bannerTotals.revenue, currency, locale)}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">
+                  {t.revenuePerRecipient}
+                </p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatMoney(
+                        bannerTotals.sent > 0
+                          ? bannerTotals.revenue / bannerTotals.sent
+                          : 0,
+                        currency,
+                        locale,
+                      )}
+                </p>
+              </div>
+            </div>
+            {campaigns.isPending ? (
+              <LoadingState label={t.loadingCampaigns} />
+            ) : campaigns.error ? null : (campaigns.data ?? []).length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t.name}</TableHead>
+                    <TableHead>{t.status}</TableHead>
+                    <TableHead>{t.sendDate}</TableHead>
+                    <TableHead className="text-right">{t.openRate}</TableHead>
+                    <TableHead className="text-right">{t.clickRate}</TableHead>
+                    <TableHead className="text-right">{t.placedOrder}</TableHead>
+                    <TableHead className="text-right">
+                      {t.revenuePerRecipient}
+                    </TableHead>
+                    <TableHead className="text-right">{t.actions}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(campaigns.data ?? []).map((campaign) => {
+                    const stats = performanceByCampaign.get(campaign.id);
+                    return (
+                      <TableRow key={campaign.id}>
+                        <TableCell>
+                          <div className="grid gap-1">
+                            <span className="font-medium">{campaign.name}</span>
+                            <span className="max-w-72 truncate text-xs text-muted-foreground">
+                              {campaign.subject}
+                            </span>
+                            <span className="max-w-72 truncate text-xs text-muted-foreground">
+                              {tagList(campaign.subscriber_filter, t)}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="grid gap-1">
+                            <StatusBadge value={campaign.status} />
+                            <span className="text-xs text-muted-foreground">
+                              {t.sentFailed(
+                                campaign.sent_count,
+                                campaign.recipient_count,
+                                campaign.failed_count,
+                              )}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarClock className="size-3" />
+                            {campaign.sent_at
+                              ? format(
+                                  new Date(campaign.sent_at),
+                                  "MMM d, yyyy HH:mm",
+                                )
+                              : campaign.scheduled_at
+                                ? format(
+                                    new Date(campaign.scheduled_at),
+                                    "MMM d, HH:mm",
+                                  )
+                                : t.unscheduled}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <MetricStack
+                            loading={performance.isPending}
+                            primary={formatRate(stats?.open_rate ?? 0)}
+                            secondary={t.metricCount(stats?.opened ?? 0)}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <MetricStack
+                            loading={performance.isPending}
+                            primary={formatRate(stats?.click_rate ?? 0)}
+                            secondary={t.metricCount(stats?.clicked ?? 0)}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <MetricStack
+                            loading={performance.isPending}
+                            primary={formatMoney(
+                              stats?.attributed_revenue ?? 0,
+                              currency,
+                              locale,
+                            )}
+                            secondary={t.metricCount(
+                              stats?.attributed_orders ?? 0,
+                            )}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right font-medium">
+                          {performance.isPending
+                            ? "…"
+                            : formatMoney(
+                                stats?.revenue_per_recipient ?? 0,
+                                currency,
+                                locale,
+                              )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              disabled={
+                                !compatibility.canEdit ||
+                                duplicateCampaign.isPending
+                              }
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void duplicate(campaign.id)}
+                            >
+                              <Copy className="size-4" />
+                              {t.duplicate}
+                            </Button>
+                            {["draft", "failed"].includes(campaign.status) ? (
+                              <>
+                                <Button
+                                  disabled={!compatibility.canEdit}
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setTestCampaign(campaign)}
+                                >
+                                  <FlaskConical className="size-4" />
+                                  {t.test}
+                                </Button>
+                                <Button
+                                  disabled={!compatibility.canEdit}
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => openReview(campaign)}
+                                >
+                                  <Send className="size-4" />
+                                  {campaign.scheduled_at
+                                    ? t.reviewSchedule
+                                    : campaign.status === "failed"
+                                      ? t.reviewRetry
+                                      : t.reviewSend}
+                                </Button>
+                              </>
+                            ) : null}
+                            {campaign.status === "scheduled" &&
+                            campaign.scheduled_at &&
+                            new Date(campaign.scheduled_at).getTime() >
+                              Date.now() ? (
+                              <Button
+                                disabled={
+                                  !compatibility.canEdit ||
+                                  cancelCampaign.isPending
+                                }
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => cancel(campaign.id)}
+                              >
+                                <XCircle className="size-4" />
+                                {t.cancelSchedule}
+                              </Button>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            ) : (
+              <EmptyState message={t.noCampaigns} />
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      <Sheet onOpenChange={setComposeOpen} open={composeOpen}>
+        <SheetContent
+          className="w-full gap-0 overflow-y-auto sm:max-w-xl"
+          side="right"
+        >
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle>{t.createCampaign}</SheetTitle>
+            <SheetDescription>{t.composeHint}</SheetDescription>
+          </SheetHeader>
+          <form
+            className="grid gap-4 p-4"
+            onSubmit={form.handleSubmit(onSubmit)}
+          >
               <label className="grid gap-2 text-sm font-medium">
                 {t.campaignName}
                 <Input {...form.register("name")} />
@@ -1013,271 +1305,25 @@ export default function CampaignsPage() {
                 </div>
               </div>
 
-              <Button
-                disabled={!compatibility.canEdit || createCampaign.isPending}
-                type="submit"
-              >
-                <Megaphone className="size-4" />
-                {t.saveDraft}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-lg">
-          <CardHeader className="flex-row items-start justify-between gap-3 space-y-0">
-            <div className="grid gap-1">
-              <CardTitle>{t.campaigns}</CardTitle>
-              <p className="text-xs text-muted-foreground">
-                {t.performanceBanner} · {t.lastDays(rangeDays)}
-              </p>
-            </div>
-            <div
-              aria-label={t.rangeAria}
-              className="flex items-center rounded-md border p-1"
-              role="group"
-            >
-              {rangeOptions.map((days) => (
+              <div className="flex flex-wrap gap-2 border-t pt-4">
                 <Button
-                  aria-pressed={rangeDays === days}
-                  key={days}
-                  onClick={() => setRangeDays(days)}
-                  size="sm"
-                  variant={rangeDays === days ? "secondary" : "ghost"}
+                  onClick={() => setComposeOpen(false)}
+                  type="button"
+                  variant="ghost"
                 >
-                  {t.lastDays(days)}
+                  {t.close}
                 </Button>
-              ))}
-            </div>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-md border px-3 py-2">
-                <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <Eye className="size-3" />
-                  {t.openRate}
-                </p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {performance.isPending
-                    ? "…"
-                    : formatRate(
-                        bannerTotals.sent > 0
-                          ? (bannerTotals.opened / bannerTotals.sent) * 100
-                          : 0,
-                      )}
-                </p>
+                <Button
+                  disabled={!compatibility.canEdit || createCampaign.isPending}
+                  type="submit"
+                >
+                  <Megaphone className="size-4" />
+                  {t.saveDraft}
+                </Button>
               </div>
-              <div className="rounded-md border px-3 py-2">
-                <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <MousePointerClick className="size-3" />
-                  {t.clickRate}
-                </p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {performance.isPending
-                    ? "…"
-                    : formatRate(
-                        bannerTotals.sent > 0
-                          ? (bannerTotals.clicked / bannerTotals.sent) * 100
-                          : 0,
-                      )}
-                </p>
-              </div>
-              <div className="rounded-md border px-3 py-2">
-                <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <DollarSign className="size-3" />
-                  {t.placedOrder}
-                </p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {performance.isPending
-                    ? "…"
-                    : formatMoney(bannerTotals.revenue, currency, locale)}
-                </p>
-              </div>
-              <div className="rounded-md border px-3 py-2">
-                <p className="text-xs text-muted-foreground">
-                  {t.revenuePerRecipient}
-                </p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {performance.isPending
-                    ? "…"
-                    : formatMoney(
-                        bannerTotals.sent > 0
-                          ? bannerTotals.revenue / bannerTotals.sent
-                          : 0,
-                        currency,
-                        locale,
-                      )}
-                </p>
-              </div>
-            </div>
-            {campaigns.isPending ? (
-              <LoadingState label={t.loadingCampaigns} />
-            ) : campaigns.error ? null : (campaigns.data ?? []).length > 0 ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t.name}</TableHead>
-                    <TableHead>{t.status}</TableHead>
-                    <TableHead>{t.sendDate}</TableHead>
-                    <TableHead className="text-right">{t.openRate}</TableHead>
-                    <TableHead className="text-right">{t.clickRate}</TableHead>
-                    <TableHead className="text-right">{t.placedOrder}</TableHead>
-                    <TableHead className="text-right">
-                      {t.revenuePerRecipient}
-                    </TableHead>
-                    <TableHead className="text-right">{t.actions}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(campaigns.data ?? []).map((campaign) => {
-                    const stats = performanceByCampaign.get(campaign.id);
-                    return (
-                      <TableRow key={campaign.id}>
-                        <TableCell>
-                          <div className="grid gap-1">
-                            <span className="font-medium">{campaign.name}</span>
-                            <span className="max-w-72 truncate text-xs text-muted-foreground">
-                              {campaign.subject}
-                            </span>
-                            <span className="max-w-72 truncate text-xs text-muted-foreground">
-                              {tagList(campaign.subscriber_filter, t)}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="grid gap-1">
-                            <StatusBadge value={campaign.status} />
-                            <span className="text-xs text-muted-foreground">
-                              {t.sentFailed(
-                                campaign.sent_count,
-                                campaign.recipient_count,
-                                campaign.failed_count,
-                              )}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            <CalendarClock className="size-3" />
-                            {campaign.sent_at
-                              ? format(
-                                  new Date(campaign.sent_at),
-                                  "MMM d, yyyy HH:mm",
-                                )
-                              : campaign.scheduled_at
-                                ? format(
-                                    new Date(campaign.scheduled_at),
-                                    "MMM d, HH:mm",
-                                  )
-                                : t.unscheduled}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <MetricStack
-                            loading={performance.isPending}
-                            primary={formatRate(stats?.open_rate ?? 0)}
-                            secondary={t.metricCount(stats?.opened ?? 0)}
-                          />
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <MetricStack
-                            loading={performance.isPending}
-                            primary={formatRate(stats?.click_rate ?? 0)}
-                            secondary={t.metricCount(stats?.clicked ?? 0)}
-                          />
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <MetricStack
-                            loading={performance.isPending}
-                            primary={formatMoney(
-                              stats?.attributed_revenue ?? 0,
-                              currency,
-                              locale,
-                            )}
-                            secondary={t.metricCount(
-                              stats?.attributed_orders ?? 0,
-                            )}
-                          />
-                        </TableCell>
-                        <TableCell className="text-right font-medium">
-                          {performance.isPending
-                            ? "…"
-                            : formatMoney(
-                                stats?.revenue_per_recipient ?? 0,
-                                currency,
-                                locale,
-                              )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              disabled={
-                                !compatibility.canEdit ||
-                                duplicateCampaign.isPending
-                              }
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => void duplicate(campaign.id)}
-                            >
-                              <Copy className="size-4" />
-                              {t.duplicate}
-                            </Button>
-                            {["draft", "failed"].includes(campaign.status) ? (
-                              <>
-                                <Button
-                                  disabled={!compatibility.canEdit}
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setTestCampaign(campaign)}
-                                >
-                                  <FlaskConical className="size-4" />
-                                  {t.test}
-                                </Button>
-                                <Button
-                                  disabled={!compatibility.canEdit}
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => openReview(campaign)}
-                                >
-                                  <Send className="size-4" />
-                                  {campaign.scheduled_at
-                                    ? t.reviewSchedule
-                                    : campaign.status === "failed"
-                                      ? t.reviewRetry
-                                      : t.reviewSend}
-                                </Button>
-                              </>
-                            ) : null}
-                            {campaign.status === "scheduled" &&
-                            campaign.scheduled_at &&
-                            new Date(campaign.scheduled_at).getTime() >
-                              Date.now() ? (
-                              <Button
-                                disabled={
-                                  !compatibility.canEdit ||
-                                  cancelCampaign.isPending
-                                }
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => cancel(campaign.id)}
-                              >
-                                <XCircle className="size-4" />
-                                {t.cancelSchedule}
-                              </Button>
-                            ) : null}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            ) : (
-              <EmptyState message={t.noCampaigns} />
-            )}
-          </CardContent>
-        </Card>
-      </section>
+            </form>
+        </SheetContent>
+      </Sheet>
 
       <Dialog
         open={Boolean(reviewCampaign)}
