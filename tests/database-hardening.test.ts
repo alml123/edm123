@@ -9,8 +9,8 @@ import {
   getDb,
   getPool,
   MessagingService,
-  runMigrations,
 } from "../packages/db/dist/index.js";
+import { runMigrations } from "../packages/db/dist/migrate.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (databaseUrl) {

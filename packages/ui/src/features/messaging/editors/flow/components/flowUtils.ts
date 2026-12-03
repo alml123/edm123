@@ -44,6 +44,8 @@ export interface FlowStep {
   value?: string;
   match?: "all" | "any";
   conditions?: FlowConditionClause[];
+  check_event_types_since_start?: string[];
+  exclude_trigger_order?: boolean;
   true_branch?: FlowStep[];
   false_branch?: FlowStep[];
   // Discount step fields

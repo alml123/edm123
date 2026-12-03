@@ -3,11 +3,11 @@ import { createHmac } from "node:crypto";
 import { after, before, test } from "node:test";
 import {
   getPool,
-  runMigrations,
   getMessagingService,
   primaryStoreId,
   saveIntegrations,
 } from "../packages/db/dist/index.js";
+import { runMigrations } from "../packages/db/dist/migrate.js";
 import { createDefaultSignupForm } from "../packages/core/dist/signup-form-schema.js";
 import {
   ShopifyClient,
