@@ -939,7 +939,12 @@ async function sendTestEmail(
     ...(await service.getEmailTemplateBrandContext(runtime, storeId)),
   };
 
-  const subject = `[TEST] ${renderHandlebarsTemplate(String(template.subject), contextData)}`;
+  const subjectSource =
+    typeof bodyContext.subject_override === "string" &&
+    bodyContext.subject_override.trim()
+      ? bodyContext.subject_override
+      : String(template.subject);
+  const subject = `[TEST] ${renderHandlebarsTemplate(subjectSource, contextData)}`;
   const html = renderHandlebarsTemplate(
     String(template.html_content),
     contextData,

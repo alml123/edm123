@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Monitor, Smartphone } from "lucide-react";
+import { FlaskConical, Monitor, Smartphone } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "../../../../../../components/ui/button";
 import { Input } from "../../../../../../components/ui/input";
@@ -18,6 +19,7 @@ import { Switch } from "../../../../../../components/ui/switch";
 import { adminFetch, jsonBody } from "../../../../admin-api";
 import type { TemplatePreview } from "../../../../admin-types";
 import { HtmlPreview } from "../../../../components/admin/html-preview";
+import { useStoreScope } from "../../../../store-scope";
 
 type EmailVariant = {
   template_id: string;
@@ -87,6 +89,7 @@ export function EmailDetailPanel({
   onChange,
   flowId,
 }: EmailDetailPanelProps) {
+  const { storeId } = useStoreScope();
   const [templateDetailsResult, setTemplateDetailsResult] = useState<{
     templateId: string;
     details: TemplateDetails | null;
@@ -95,6 +98,9 @@ export function EmailDetailPanel({
     "desktop",
   );
   const [showSubjectEdit, setShowSubjectEdit] = useState(false);
+  const [testEmail, setTestEmail] = useState("");
+  const [testPending, setTestPending] = useState(false);
+  const testRequestInFlight = useRef(false);
   const [analyticsResult, setAnalyticsResult] = useState<{
     flowId: string;
     templateId: string;
@@ -160,6 +166,43 @@ export function EmailDetailPanel({
         : excludedEventTypes.filter((value) => value !== eventType),
     });
   };
+
+  async function sendTest() {
+    if (testRequestInFlight.current || !data.template_id) return;
+    const email = testEmail.trim();
+    if (!email) {
+      toast.error("Enter a recipient email");
+      return;
+    }
+    testRequestInFlight.current = true;
+    setTestPending(true);
+    try {
+      const result = await adminFetch<{
+        dry_run?: boolean;
+        message?: string;
+      }>(
+        `email-templates/${encodeURIComponent(data.template_id)}/send-test`,
+        jsonBody({
+          email,
+          request_id: crypto.randomUUID(),
+          context: {
+            subject_override: data.subject_override || undefined,
+            preview_text_override: data.preview_text_override || undefined,
+          },
+          ...(storeId ? { store_id: storeId } : {}),
+        }),
+      );
+      toast.success(
+        result.message ??
+          (result.dry_run ? "Dry-run test rendered" : "Test sent"),
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Test send failed");
+    } finally {
+      testRequestInFlight.current = false;
+      setTestPending(false);
+    }
+  }
 
   const setAbTestEnabled = (checked: boolean) => {
     onChange({
@@ -305,6 +348,32 @@ export function EmailDetailPanel({
             </div>
           </div>
         )}
+
+        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+          <div>
+            <Label className="text-sm font-medium">Send a test email</Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Uses this step&apos;s template (and subject overrides) via Resend.
+            </p>
+          </div>
+          <Input
+            aria-label="Test recipient email"
+            disabled={!data.template_id || testPending}
+            onChange={(event) => setTestEmail(event.target.value)}
+            placeholder="test@example.com"
+            type="email"
+            value={testEmail}
+          />
+          <Button
+            disabled={!data.template_id || testPending || !testEmail.trim()}
+            onClick={() => void sendTest()}
+            type="button"
+            variant="outline"
+          >
+            <FlaskConical className="size-4" />
+            {testPending ? "Sending…" : "Send test"}
+          </Button>
+        </div>
       </div>
 
       {/* Email Name & Status */}
