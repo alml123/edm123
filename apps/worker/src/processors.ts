@@ -737,7 +737,7 @@ async function executeEmailStep(
       ...runContext,
     },
   });
-  const context = {
+  const context: Record<string, unknown> = {
     ...runContext,
     ...mergeTags,
     current_year: String(new Date().getFullYear()),
