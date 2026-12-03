@@ -125,6 +125,26 @@ export async function registerWorkers(logger: Logger) {
               "inactive buyer win-back scan",
             );
           }
+          const sunset = await service.scanSunsetCandidates({
+            storeId,
+            unengagedDays: 180,
+            minEmailsReceived: 5,
+            limit: 100,
+          });
+          if (sunset.scanned > 0) {
+            logger.info({ storeId, ...sunset }, "sunset candidate scan");
+          }
+          const suppressed = await service.completeSunsetSuppressions({
+            storeId,
+            graceDays: 14,
+            limit: 200,
+          });
+          if (suppressed.suppressed > 0) {
+            logger.info(
+              { storeId, ...suppressed },
+              "sunset non-responders suppressed",
+            );
+          }
         } catch (error) {
           logger.error(
             { err: error, storeId },

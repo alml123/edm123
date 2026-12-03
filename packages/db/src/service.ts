@@ -3697,6 +3697,140 @@ export class MessagingService {
   }
 
   /**
+   * Queue long-unengaged subscribers into the sunset flow (store-scoped).
+   * Marks `ermes:sunset_queue` so a later pass can suppress non-responders.
+   */
+  async scanSunsetCandidates(options: {
+    storeId: string;
+    unengagedDays?: number;
+    minEmailsReceived?: number;
+    limit?: number;
+  }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "sunset scan",
+    );
+    const days = Math.max(90, Math.floor(options.unengagedDays ?? 180));
+    const minEmails = Math.max(3, Math.floor(options.minEmailsReceived ?? 5));
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
+    const store = await storeRow(storeId);
+    const result = await this.db.execute(sql`
+      select s.id, s.email, s.properties
+      from email_subscriber s
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and s.subscribed = true
+        and coalesce((s.properties->>'emails_received_count')::int, 0) >= ${minEmails}
+        and coalesce((s.properties->>'days_since_last_engaged')::int, 9999) > ${days}
+        and coalesce(s.subscribed_at, s.created_at) <= now() - make_interval(days => ${days})
+        and not coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:sunset_queue'
+        and not coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:suppressed_sunset'
+      order by coalesce((s.properties->>'days_since_last_engaged')::int, 9999) desc
+      limit ${limit}
+    `);
+    const rows = rowsFromExecute<{
+      id: string;
+      email: string;
+      properties: AnyRecord | null;
+    }>(result);
+    const results: FlowTriggerResult[] = [];
+    for (const row of rows) {
+      const props = row.properties ?? {};
+      const tags = Array.isArray(props.tags) ? [...props.tags] : [];
+      if (!tags.includes("ermes:sunset_queue")) tags.push("ermes:sunset_queue");
+      await this.updateEmailSubscribers({
+        id: row.id,
+        properties: {
+          ...props,
+          tags,
+          sunset_queued_at: new Date().toISOString(),
+        },
+      });
+      const triggered = await this.triggerFlowsForEvent(
+        "customer.sunset",
+        String(row.email),
+        {
+          store_id: storeId,
+          shop_domain: store.shop_domain,
+          shopify_shop: store.shop_domain,
+          occurred_at: new Date().toISOString(),
+          customer: {
+            days_since_last_engaged: Number(
+              props.days_since_last_engaged ?? days,
+            ),
+          },
+        },
+        "marketing",
+        `sunset:${storeId}:${normalizeEmail(String(row.email))}`,
+      );
+      results.push(...triggered);
+    }
+    return {
+      scanned: rows.length,
+      triggered: results.filter((r) => !r.skipped).length,
+      skipped: results.filter((r) => r.skipped).length,
+    };
+  }
+
+  /**
+   * Suppress sunset non-responders after the grace window (store-scoped).
+   */
+  async completeSunsetSuppressions(options: {
+    storeId: string;
+    graceDays?: number;
+    limit?: number;
+  }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "sunset suppression",
+    );
+    const grace = Math.max(7, Math.floor(options.graceDays ?? 14));
+    const limit = Math.min(Math.max(options.limit ?? 200, 1), 1000);
+    const result = await this.db.execute(sql`
+      select s.id, s.email, s.properties
+      from email_subscriber s
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and s.subscribed = true
+        and coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:sunset_queue'
+        and not coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:suppressed_sunset'
+        and (s.properties->>'sunset_queued_at')::timestamptz
+          <= now() - make_interval(days => ${grace})
+        and (
+          s.properties->>'last_engaged_at' is null
+          or (s.properties->>'last_engaged_at')::timestamptz
+            < (s.properties->>'sunset_queued_at')::timestamptz
+        )
+      limit ${limit}
+    `);
+    const rows = rowsFromExecute<{
+      id: string;
+      email: string;
+      properties: AnyRecord | null;
+    }>(result);
+    let suppressed = 0;
+    for (const row of rows) {
+      const props = row.properties ?? {};
+      const tags = Array.isArray(props.tags)
+        ? props.tags.filter((tag) => tag !== "ermes:sunset_queue")
+        : [];
+      tags.push("ermes:suppressed_sunset");
+      await this.recordSuppression(
+        String(row.email),
+        "manual",
+        "sunset-nonresponse",
+        storeId,
+      );
+      await this.updateEmailSubscribers({
+        id: row.id,
+        properties: { ...props, tags },
+      });
+      suppressed += 1;
+    }
+    return { scanned: rows.length, suppressed };
+  }
+
+  /**
    * Store sales + last-touch email attribution (click preferred, else open)
    * within the configured window — Klaviyo-style simple revenue view.
    */

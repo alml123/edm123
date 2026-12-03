@@ -2,11 +2,12 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   getMessagingService,
+  getPool,
   installationRow,
   resolveStoreId,
 } from "@ermes/db";
 import { isDisposableEmail, isValidEmail } from "@ermes/core/validation";
-import { opaqueKey } from "./security.js";
+import { identityId, opaqueKey } from "./security.js";
 import { bindCart } from "./recovery.js";
 import {
   acceptEvent,
@@ -235,6 +236,7 @@ export async function storefrontEvent(shop: string, input: unknown) {
 
 const productViewedSchema = z.object({
   email: z.string().email().max(320).optional(),
+  identity_token: z.string().max(150).optional(),
   event_id: z.string().min(8).max(120).optional(),
   product_id: z.union([z.string().min(1).max(120), z.number()]),
   product_title: z.string().max(500).optional(),
@@ -247,7 +249,19 @@ export async function storefrontProductViewed(shop: string, input: unknown) {
   const parsed = productViewedSchema.safeParse(input);
   if (!parsed.success) throw new StorefrontError("Invalid product view event");
   await requireConnector(shop);
-  const email = emailOf(parsed.data.email);
+  let email = emailOf(parsed.data.email);
+  if (!email && parsed.data.identity_token) {
+    const id = identityId(parsed.data.identity_token);
+    if (id) {
+      const row = (
+        await getPool().query(
+          "SELECT email FROM shopify_recovery WHERE id=$1 AND shop_domain=$2 AND email IS NOT NULL LIMIT 1",
+          [id, shop],
+        )
+      ).rows[0];
+      email = emailOf(row?.email);
+    }
+  }
   if (!email) return { success: true, accepted: false };
   const productId = String(parsed.data.product_id);
   const variantId =
