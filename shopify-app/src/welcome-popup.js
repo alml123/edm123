@@ -651,8 +651,10 @@ import { createCartRecovery } from "./cart-recovery.mjs";
     }
     if (typeof signupDocument.css === "string" && signupDocument.css.trim()) {
       const style = document.createElement("style");
+      style.setAttribute("data-ermes-welcome-form-css", signupForm.id);
       style.textContent = signupDocument.css;
-      root.prepend(style);
+      // Form CSS must reach the teaser (sibling of the popup root).
+      document.head.append(style);
     }
 
     renderStep(form, signupDocument, "opt_in");
@@ -664,6 +666,14 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       renderStep(teaserContent, signupDocument, "teaser");
       teaserContent.inert = true;
     }
+    const showTeaser = () => {
+      if (!(teaser instanceof HTMLElement) || !hasTeaser) return;
+      if (isPersistentlySuppressed()) {
+        teaser.hidden = true;
+        return;
+      }
+      teaser.hidden = false;
+    };
     const honeypot = document.createElement("input");
     honeypot.autocomplete = "off";
     honeypot.className = "ermes-welcome__honeypot";
@@ -712,21 +722,32 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       }
     };
 
-    const close = (remember = true, dismissalEvent = null) => {
+    const close = (
+      remember = true,
+      dismissalEvent = null,
+      { keepTeaser = false } = {},
+    ) => {
       if (root.hidden) return;
       if (dismissalEvent && !submissionComplete)
         recordDiagnostic(dismissalEvent);
-      popupSession.dismiss();
       root.hidden = true;
-      if (teaser instanceof HTMLElement) teaser.hidden = true;
       document.documentElement.classList.remove("ermes-welcome-open");
-      if (remember && !isolatedPreview) hideUntil(closedUntilKey, cooldownDays);
+      const softTeaser =
+        keepTeaser && hasTeaser && !submissionComplete && !isolatedPreview;
+      if (softTeaser) {
+        popupSession.allowReopen();
+        showTeaser();
+      } else {
+        popupSession.dismiss();
+        if (teaser instanceof HTMLElement) teaser.hidden = true;
+        if (remember && !isolatedPreview) hideUntil(closedUntilKey, cooldownDays);
+      }
       if (previousFocus instanceof HTMLElement) previousFocus.focus();
     };
 
     if (closeButton instanceof HTMLButtonElement) {
       closeButton.addEventListener("click", () =>
-        close(true, "dismissed_close"),
+        close(true, "dismissed_close", { keepTeaser: true }),
       );
     }
     if (
@@ -735,14 +756,62 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       outsideDismissDevices.includes(currentDevice)
     ) {
       backdrop.addEventListener("click", () =>
-        close(true, "dismissed_backdrop"),
+        close(true, "dismissed_backdrop", { keepTeaser: true }),
       );
     }
     if (teaserOpen instanceof HTMLButtonElement) {
       teaserOpen.addEventListener("click", open);
     }
+    if (teaser instanceof HTMLElement) {
+      teaser.addEventListener("click", (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const dismiss = target.closest("[data-ermes-welcome-teaser-dismiss]");
+        if (dismiss) {
+          event.preventDefault();
+          event.stopPropagation();
+          teaser.hidden = true;
+          if (!isolatedPreview) hideUntil(closedUntilKey, cooldownDays);
+          return;
+        }
+        const copyBtn = target.closest("[data-ermes-copy]");
+        if (copyBtn instanceof HTMLElement) {
+          event.preventDefault();
+          event.stopPropagation();
+          const value =
+            copyBtn.getAttribute("data-ermes-copy") ||
+            copyBtn.textContent ||
+            "";
+          if (value && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(value.trim());
+          }
+        }
+      });
+    }
+    root.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const copyBtn = target.closest("[data-ermes-copy]");
+      if (!(copyBtn instanceof HTMLElement)) return;
+      event.preventDefault();
+      const value =
+        copyBtn.getAttribute("data-ermes-copy") || copyBtn.textContent || "";
+      if (value && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(value.trim());
+        const label = copyBtn.getAttribute("data-ermes-copy-done");
+        if (label) {
+          const previous = copyBtn.getAttribute("aria-label");
+          copyBtn.setAttribute("aria-label", label);
+          window.setTimeout(() => {
+            if (previous) copyBtn.setAttribute("aria-label", previous);
+            else copyBtn.removeAttribute("aria-label");
+          }, 1500);
+        }
+      }
+    });
     root.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") close(true, "dismissed_escape");
+      if (event.key === "Escape")
+        close(true, "dismissed_escape", { keepTeaser: true });
       if (event.key !== "Tab" || formType !== "popup") return;
       const focusable = Array.from(
         dialog.querySelectorAll(
@@ -766,7 +835,7 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       if (!(target instanceof Element)) return;
       if (target.closest("[data-ermes-welcome-dismiss]")) {
         event.preventDefault();
-        close(true, "dismissed_close");
+        close(true, "dismissed_close", { keepTeaser: true });
         return;
       }
       if (
@@ -872,7 +941,14 @@ import { createCartRecovery } from "./cart-recovery.mjs";
         if (image instanceof HTMLImageElement) image.hidden = true;
         message.textContent = "";
         rememberFlag(submittedKey);
-        window.setTimeout(() => close(false), 3000);
+        // Keep success (discount code / CTA) open until the visitor closes it.
+        // Auto-close only when the success step has no keep-open marker.
+        const keepOpen = Boolean(
+          form.querySelector("[data-ermes-welcome-keep-open]"),
+        );
+        if (!keepOpen) {
+          window.setTimeout(() => close(false), 3000);
+        }
       } catch (error) {
         if (controller.signal.aborted)
           failure = { ...failure, reasons: ["timeout"] };
@@ -893,9 +969,7 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       return;
     }
 
-    if (hasTeaser && teaser instanceof HTMLElement) {
-      teaser.hidden = false;
-    }
+    showTeaser();
 
     const triggers =
       Array.isArray(targeting.triggers) && targeting.triggers.length
