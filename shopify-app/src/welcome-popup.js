@@ -665,6 +665,12 @@ import { createCartRecovery } from "./cart-recovery.mjs";
     if (hasTeaser && teaserContent instanceof HTMLElement) {
       renderStep(teaserContent, signupDocument, "teaser");
       teaserContent.inert = true;
+      if (
+        teaser instanceof HTMLElement &&
+        teaserContent.querySelector(".tm-teaser")
+      ) {
+        teaser.dataset.ermesTeaserLayout = "left-rail";
+      }
     }
     const showTeaser = () => {
       if (!(teaser instanceof HTMLElement) || !hasTeaser) return;
