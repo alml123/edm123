@@ -29,7 +29,6 @@ import {
 } from "@ermes/core";
 import {
   getMessagingService,
-  installationRow,
   type MessagingService,
 } from "@ermes/db";
 import { EmailDeliveryDisabledError } from "@ermes/core/installation";
@@ -67,7 +66,8 @@ export async function registerWorkers(logger: Logger) {
     queueNames.dispatchScheduledCampaigns,
     { teamSize: 1 },
     async () => {
-      if (!(await installationRow()).delivery_enabled) return;
+      // Multi-store: do not gate on installation.delivery_enabled. Per-store
+      // delivery is enforced when each campaign/flow send resolves credentials.
       const campaigns = await service.listDueScheduledEmailCampaigns();
       for (const campaign of campaigns) {
         const campaignId = String(campaign.id);
@@ -165,8 +165,11 @@ async function work<T>(
         continue;
       }
       await withDeliveryGate({
-        enabled: async () =>
-          Boolean((await installationRow()).delivery_enabled),
+        // Always enter the handler; store-scoped sends throw
+        // EmailDeliveryDisabledError when that store's delivery is off, and
+        // withDeliveryGate defers those. Installation-level delivery_enabled
+        // must not block other stores that have delivery on.
+        enabled: async () => true,
         run: () => handler(job),
         defer: async () => {
           const next = await boss.send(queueName, job.data as object, {
@@ -246,10 +249,18 @@ async function processCommerceEvent(
             })
           )[0]
         : undefined;
+      // Compare Date values directly. `String(date)` drops milliseconds and
+      // falsely skips welcome when subscribed_at is not on a whole second.
+      const subscribedAtMs = new Date(
+        current?.subscribed_at as string | Date,
+      ).getTime();
+      const eventSubscribedAtMs = new Date(
+        String(envelope.payload.subscribed_at ?? ""),
+      ).getTime();
       newsletterWelcomeEligible = Boolean(
         current?.subscribed &&
-        new Date(String(current.subscribed_at)).getTime() ===
-          new Date(String(envelope.payload.subscribed_at)).getTime(),
+          Number.isFinite(subscribedAtMs) &&
+          subscribedAtMs === eventSubscribedAtMs,
       );
     } else if (email) {
       if (!storeId && !shopDomain) {
