@@ -89,6 +89,72 @@ test("segment negative operators and missing values do not leak into matches", (
   );
 });
 
+test("segment within_days and older_than_days evaluate ISO timestamps", () => {
+  const now = new Date("2026-12-03T00:00:00.000Z");
+  const profile = {
+    subscribed_at: "2026-11-20T00:00:00.000Z",
+    properties: {
+      last_engaged_at: "2026-09-01T00:00:00.000Z",
+      last_order_at: "2026-11-01T00:00:00.000Z",
+    },
+  };
+
+  assert.equal(
+    evaluateSegmentRules(
+      {
+        match: "all",
+        conditions: [
+          { field: "subscribed_at", operator: "within_days", value: 45 },
+          {
+            field: "properties.last_order_at",
+            operator: "within_days",
+            value: 90,
+          },
+        ],
+      },
+      profile,
+      now,
+    ),
+    true,
+  );
+
+  assert.equal(
+    evaluateSegmentRules(
+      {
+        match: "all",
+        conditions: [
+          {
+            field: "properties.last_engaged_at",
+            operator: "older_than_days",
+            value: 90,
+          },
+        ],
+      },
+      profile,
+      now,
+    ),
+    true,
+  );
+
+  assert.equal(
+    evaluateSegmentRules(
+      {
+        match: "all",
+        conditions: [
+          {
+            field: "properties.last_engaged_at",
+            operator: "within_days",
+            value: 30,
+          },
+        ],
+      },
+      profile,
+      now,
+    ),
+    false,
+  );
+});
+
 test("flow validation identifies stable-ID collisions and nested step errors", () => {
   const report = validateFlowSteps([
     {

@@ -1942,7 +1942,10 @@ export class MessagingService {
   async findCommerceEventSince(input: {
     email: string;
     eventTypes: string[];
+    /** Restrict matches to this order id. */
     orderId?: string;
+    /** Ignore the order that started this flow (repurchase / win-back stop). */
+    excludeOrderId?: string;
     since: Date;
   }) {
     if (input.eventTypes.length === 0) {
@@ -1967,6 +1970,11 @@ export class MessagingService {
                   sql`coalesce(${commerceEvents.payload}->'context'->>'order_id', '') = ${input.orderId}`,
                   sql`coalesce(${commerceEvents.payload}->'payload'->>'order_id', '') = ${input.orderId}`,
                 ),
+              ]
+            : []),
+          ...(input.excludeOrderId
+            ? [
+                sql`coalesce(${commerceEvents.payload}->'context'->>'order_id', ${commerceEvents.payload}->'payload'->>'order_id', '') <> ${input.excludeOrderId}`,
               ]
             : []),
         ),
@@ -3500,22 +3508,192 @@ export class MessagingService {
           ${emailFilter}
           ${shopFilter}
         group by 1
+      ),
+      customer_last as (
+        select
+          lower(payload->'defaultEmailAddress'->>'emailAddress') as email,
+          payload->'lastOrder'->>'createdAt' as last_order_at,
+          nullif(payload->>'numberOfOrders', '')::int as order_count,
+          nullif(payload->'amountSpent'->>'amount', '')::float as total_spent,
+          payload->'amountSpent'->>'currencyCode' as currency
+        from shopify_object
+        where kind = 'customer'
+          and payload->'defaultEmailAddress'->>'emailAddress' is not null
+          ${shopFilter}
+      ),
+      merged as (
+        select
+          coalesce(o.email, c.email) as email,
+          -- Prefer the richer signal: synced orders may be a recent window only.
+          greatest(
+            coalesce(o.order_count, 0),
+            coalesce(c.order_count, 0)
+          ) as order_count,
+          greatest(
+            coalesce(o.total_spent::float, 0),
+            coalesce(c.total_spent, 0)
+          ) as total_spent,
+          case
+            when o.last_order_at is null then c.last_order_at
+            when c.last_order_at is null then o.last_order_at
+            when o.last_order_at::timestamptz >= c.last_order_at::timestamptz
+              then o.last_order_at
+            else c.last_order_at
+          end as last_order_at,
+          coalesce(o.currency, c.currency, 'NZD') as currency
+        from order_stats o
+        full outer join customer_last c on o.email = c.email
+        where coalesce(o.email, c.email) is not null
       )
       update email_subscriber s
       set
-        properties = coalesce(s.properties, '{}'::jsonb) || jsonb_build_object(
-          'order_count', o.order_count,
-          'total_spent', o.total_spent::float,
-          'last_order_at', o.last_order_at,
-          'currency', coalesce(o.currency, 'NZD')
-        ),
+        properties = coalesce(s.properties, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+          'order_count', greatest(
+            coalesce(m.order_count, 0),
+            coalesce((s.properties->>'order_count')::int, 0)
+          ),
+          'total_spent', greatest(
+            coalesce(m.total_spent, 0),
+            coalesce((s.properties->>'total_spent')::float, 0)
+          ),
+          'last_order_at', coalesce(
+            m.last_order_at,
+            s.properties->>'last_order_at'
+          ),
+          'currency', coalesce(m.currency, s.properties->>'currency', 'NZD')
+        )),
         updated_at = now()
-      from order_stats o
+      from merged m
       where s.deleted_at is null
-        and lower(s.email) = o.email
+        and lower(s.email) = m.email
         ${storeFilter}
     `);
     return { ok: true };
+  }
+
+  /**
+   * Materialize email engagement timestamps onto subscribers (store-scoped).
+   * Powers Klaviyo-style Engaged / Unengaged segments.
+   */
+  async recomputeSubscriberEngagement(options: { storeId: string }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "subscriber engagement",
+    );
+    await this.db.execute(sql`
+      with engagement as (
+        select
+          lower(e.subscriber_email) as email,
+          max(e.created_at) filter (where e.event_type::text = 'opened') as last_open_at,
+          max(e.created_at) filter (where e.event_type::text = 'clicked') as last_click_at,
+          max(e.created_at) filter (
+            where e.event_type::text in ('opened', 'clicked')
+          ) as last_engaged_at,
+          count(*) filter (
+            where e.event_type::text in ('sent', 'delivered')
+          )::int as emails_received_count
+        from email_event e
+        where e.deleted_at is null
+          and (
+            e.metadata->>'store_id' = ${storeId}
+            or e.subscriber_email in (
+              select email from email_subscriber
+              where store_id = ${storeId} and deleted_at is null
+            )
+          )
+        group by 1
+      )
+      update email_subscriber s
+      set
+        properties = coalesce(s.properties, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+          'last_open_at', e.last_open_at,
+          'last_click_at', e.last_click_at,
+          'last_engaged_at', e.last_engaged_at,
+          'emails_received_count', e.emails_received_count,
+          -- Never engaged but received mail → treat as very stale for Unengaged rules.
+          'days_since_last_engaged', case
+            when e.last_engaged_at is not null then
+              greatest(0, floor(extract(epoch from (now() - e.last_engaged_at)) / 86400))
+            when e.emails_received_count > 0 then 9999
+            else null
+          end
+        )),
+        updated_at = now()
+      from engagement e
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and lower(s.email) = e.email
+    `);
+    return { ok: true };
+  }
+
+  /**
+   * Emit customer.inactive for buyers whose last order is older than
+   * `inactiveAfterDays` (Matchá / consumable win-back entry). Hard-scoped.
+   */
+  async scanInactiveBuyersForWinback(options: {
+    inactiveAfterDays: number;
+    storeId: string;
+    limit?: number;
+  }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "inactive buyer scan",
+    );
+    const days = Math.max(1, Math.floor(options.inactiveAfterDays));
+    const limit = Math.min(Math.max(options.limit ?? 200, 1), 2000);
+    const store = await storeRow(storeId);
+    const result = await this.db.execute(sql`
+      select s.email, s.properties
+      from email_subscriber s
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and s.subscribed = true
+        and coalesce((s.properties->>'order_count')::numeric, 0) > 0
+        and s.properties->>'last_order_at' is not null
+        and (s.properties->>'last_order_at')::timestamptz
+          <= now() - make_interval(days => ${days})
+      order by (s.properties->>'last_order_at')::timestamptz asc
+      limit ${limit}
+    `);
+    const buyers = rowsFromExecute<{
+      email: string;
+      properties: AnyRecord | null;
+    }>(result);
+    const results: FlowTriggerResult[] = [];
+    for (const row of buyers) {
+      const props = row.properties ?? {};
+      const lastOrderAt = new Date(String(props.last_order_at));
+      const daysSince = Number.isNaN(lastOrderAt.getTime())
+        ? days
+        : (Date.now() - lastOrderAt.getTime()) / (24 * 60 * 60 * 1000);
+      const triggered = await this.triggerFlowsForEvent(
+        "customer.inactive",
+        String(row.email),
+        {
+          store_id: storeId,
+          shop_domain: store.shop_domain,
+          shopify_shop: store.shop_domain,
+          occurred_at: new Date().toISOString(),
+          customer: {
+            days_since_last_order: Math.floor(daysSince),
+            orders_count: Number(props.order_count ?? 0),
+            total_spent: Number(props.total_spent ?? 0),
+          },
+          "customer.days_since_last_order": Math.floor(daysSince),
+          "customer.orders_count": Number(props.order_count ?? 0),
+        },
+        "marketing",
+        `inactive:${storeId}:${normalizeEmail(String(row.email))}:${days}`,
+      );
+      results.push(...triggered);
+    }
+    return {
+      scanned: buyers.length,
+      triggered: results.filter((r) => !r.skipped).length,
+      skipped: results.filter((r) => r.skipped).length,
+      results,
+    };
   }
 
   /**

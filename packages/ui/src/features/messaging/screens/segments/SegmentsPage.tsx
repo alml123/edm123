@@ -170,6 +170,10 @@ export default function SegmentsPage() {
         ["last_name", t.fieldLastName],
         ["properties.order_count", t.fieldOrderCount],
         ["properties.total_spent", t.fieldTotalSpent],
+        ["properties.last_order_at", "Last order date"],
+        ["properties.last_engaged_at", "Last email engagement"],
+        ["properties.emails_received_count", "Emails received"],
+        ["subscribed_at", "Subscribed at"],
       ] as const,
     [t],
   );
@@ -184,6 +188,8 @@ export default function SegmentsPage() {
         ["greater_than", t.opGreater],
         ["less_than", t.opLess],
         ["exists", t.opExists],
+        ["within_days", "within last N days"],
+        ["older_than_days", "older than N days"],
       ] as Array<[SegmentOperator, string]>,
     [t],
   );

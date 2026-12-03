@@ -32,6 +32,10 @@ export interface ConditionDetailData {
   value?: string;
   match?: "all" | "any";
   conditions?: ConditionClause[];
+  /** Live commerce events since flow start (e.g. order.placed). */
+  check_event_types_since_start?: string[];
+  exclude_trigger_order?: boolean;
+  name?: string;
 }
 
 interface ConditionDetailPanelProps {
@@ -154,6 +158,7 @@ export function ConditionDetailPanel({
   onChange,
 }: ConditionDetailPanelProps) {
   const group = normalizeConditions(data);
+  const eventCheck = (data.check_event_types_since_start ?? []).join(", ");
 
   const groupedFields = fieldOptions.reduce(
     (acc, field) => {
@@ -215,9 +220,39 @@ export function ConditionDetailPanel({
       </div>
 
       <div className="space-y-3 p-4">
+        <div>
+          <Label className="text-sm font-medium">
+            Live event since flow start
+          </Label>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Klaviyo-style check (preferred for &quot;Has Placed Order?&quot;).
+            Yes = event found. Example: <code>order.placed</code>
+          </p>
+        </div>
+        <Input
+          value={eventCheck}
+          placeholder="order.placed"
+          onChange={(event) => {
+            const types = event.target.value
+              .split(",")
+              .map((item) => item.trim())
+              .filter(Boolean);
+            onChange({
+              ...data,
+              check_event_types_since_start: types.length ? types : undefined,
+              name:
+                types.includes("order.placed") && !data.name
+                  ? "Has Placed Order?"
+                  : data.name,
+            });
+          }}
+        />
+      </div>
+
+      <div className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <Label className="text-sm font-medium">Conditions</Label>
+            <Label className="text-sm font-medium">Profile conditions</Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Choose whether every clause or any clause can match.
             </p>

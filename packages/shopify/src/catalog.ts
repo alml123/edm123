@@ -18,7 +18,7 @@ import {
 
 export const PRODUCT_FIELDS = `id title handle status updatedAt onlineStoreUrl featuredMedia { preview { image { url altText } } }`;
 export const VARIANT_FIELDS = `id title sku price availableForSale inventoryQuantity inventoryItem { id } media(first:1) { nodes { preview { image { url altText } } } }`;
-export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt numberOfOrders amountSpent { amount currencyCode } defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
+export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt numberOfOrders amountSpent { amount currencyCode } lastOrder { createdAt } defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
 export const ORDER_FIELDS = `id name email createdAt updatedAt cancelledAt currencyCode customer { id } currentTotalPriceSet { shopMoney { amount currencyCode } }`;
 
 export function money(value: unknown): bigint {
@@ -178,6 +178,7 @@ export async function syncCustomer(shop: string, customer: Json) {
     if (existing?.deleted_at) return;
     const amount = Number(customer.amountSpent?.amount);
     const orderCount = Number(customer.numberOfOrders);
+    const lastOrderAt = date(customer.lastOrder?.createdAt);
     const properties: Record<string, unknown> = {
       shopify_customer_id: customer.id,
       shopify_shop: shop,
@@ -187,6 +188,9 @@ export async function syncCustomer(shop: string, customer: Json) {
       properties.total_spent = amount;
       if (customer.amountSpent?.currencyCode)
         properties.currency = customer.amountSpent.currencyCode;
+    }
+    if (lastOrderAt) {
+      properties.last_order_at = lastOrderAt.toISOString();
     }
     if (!existing) {
       const inserted = await db.query(

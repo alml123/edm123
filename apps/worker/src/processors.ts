@@ -29,6 +29,7 @@ import {
 } from "@ermes/core";
 import {
   getMessagingService,
+  listStores,
   type MessagingService,
 } from "@ermes/db";
 import { EmailDeliveryDisabledError } from "@ermes/core/installation";
@@ -92,6 +93,50 @@ export async function registerWorkers(logger: Logger) {
   await boss.schedule(
     queueNames.dispatchScheduledCampaigns,
     "* * * * *",
+    null,
+    { tz: "UTC" },
+  );
+
+  await work(
+    boss,
+    queueNames.scanInactiveBuyers,
+    { teamSize: 1 },
+    async () => {
+      const stores = await listStores();
+      for (const store of stores) {
+        const storeId = String(store.id);
+        try {
+          await service.recomputeSubscriberSpend({ storeId });
+          await service.recomputeSubscriberEngagement({ storeId });
+          // Consumable win-back entry: 90 days since last order.
+          const result = await service.scanInactiveBuyersForWinback({
+            inactiveAfterDays: 90,
+            storeId,
+            limit: 250,
+          });
+          if (result.scanned > 0) {
+            logger.info(
+              {
+                storeId,
+                scanned: result.scanned,
+                triggered: result.triggered,
+                skipped: result.skipped,
+              },
+              "inactive buyer win-back scan",
+            );
+          }
+        } catch (error) {
+          logger.error(
+            { err: error, storeId },
+            "inactive buyer scan failed for store",
+          );
+        }
+      }
+    },
+  );
+  await boss.schedule(
+    queueNames.scanInactiveBuyers,
+    "15 3 * * *",
     null,
     { tz: "UTC" },
   );
@@ -672,7 +717,15 @@ async function executeStep(
         startAfter,
       });
     } else if (step.type === "condition") {
-      await executeConditionStep(step, run, steps, data.flowRunId, stepPath);
+      await executeConditionStep(
+        service,
+        step,
+        run,
+        steps,
+        data.flowRunId,
+        stepPath,
+        logger,
+      );
     } else if (step.type === "discount") {
       await executeDiscountStep(service, step, run, stepPath, logger);
       await queueNextSnapshotStep(steps, data.flowRunId, stepPath);
@@ -804,12 +857,18 @@ async function executeEmailStep(
     const since = Number.isNaN(occurredAt.getTime())
       ? runStartedAt
       : occurredAt;
+    const triggerOrderId = String(context.order_id ?? "") || undefined;
     const excludedBy = await service.findCommerceEventSince({
       email: subscriberEmail,
       eventTypes: excludedEventTypes,
       orderId: step.skip_if_event_types_since_start_order_scoped
-        ? String(context.order_id ?? "") || undefined
+        ? triggerOrderId
         : undefined,
+      // Post-purchase / order-triggered runs must not treat the trigger order
+      // as a “new order since start” stop signal.
+      excludeOrderId: step.skip_if_event_types_since_start_order_scoped
+        ? undefined
+        : triggerOrderId,
       since,
     });
     if (excludedBy) {
@@ -918,14 +977,46 @@ async function executeEmailStep(
 }
 
 async function executeConditionStep(
+  service: MessagingService,
   step: FlowStepCondition,
   run: Record<string, unknown>,
   steps: FlowStep[],
   flowRunId: string,
   stepPath: string,
+  logger: Logger,
 ) {
   const context = (run.context as Record<string, unknown>) ?? {};
-  const matches = evaluateFlowCondition(step, context);
+  let matches = evaluateFlowCondition(step, context);
+
+  const eventTypes = step.check_event_types_since_start ?? [];
+  if (eventTypes.length > 0) {
+    const subscriberEmail = normalizeEmail(String(run.email ?? ""));
+    const occurredAt = new Date(String(context.occurred_at ?? ""));
+    const runStartedAt = new Date(String(run.started_at));
+    const since = Number.isNaN(occurredAt.getTime())
+      ? runStartedAt
+      : occurredAt;
+    const triggerOrderId = String(context.order_id ?? "") || undefined;
+    const excludeTriggerOrder = step.exclude_trigger_order !== false;
+    const found = await service.findCommerceEventSince({
+      email: subscriberEmail,
+      eventTypes,
+      excludeOrderId: excludeTriggerOrder ? triggerOrderId : undefined,
+      since,
+    });
+    matches = Boolean(found);
+    logger.info(
+      {
+        eventTypes,
+        flowRunId,
+        matches,
+        stepPath,
+        subscriberEmail,
+      },
+      "evaluated live event condition",
+    );
+  }
+
   const branch = matches ? step.true_branch : step.false_branch;
   const branchName = matches ? "true" : "false";
 
