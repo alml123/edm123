@@ -100,6 +100,10 @@ export function EmailDetailPanel({
   const [showSubjectEdit, setShowSubjectEdit] = useState(false);
   const [testEmail, setTestEmail] = useState("");
   const [testPending, setTestPending] = useState(false);
+  const [testStatus, setTestStatus] = useState<{
+    tone: "ok" | "err";
+    text: string;
+  } | null>(null);
   const testRequestInFlight = useRef(false);
   const [analyticsResult, setAnalyticsResult] = useState<{
     flowId: string;
@@ -168,14 +172,23 @@ export function EmailDetailPanel({
   };
 
   async function sendTest() {
-    if (testRequestInFlight.current || !data.template_id) return;
+    if (testRequestInFlight.current) return;
+    if (!data.template_id) {
+      const text = "Select a template on this step first";
+      setTestStatus({ tone: "err", text });
+      toast.error(text);
+      return;
+    }
     const email = testEmail.trim();
     if (!email) {
-      toast.error("Enter a recipient email");
+      const text = "Enter a recipient email";
+      setTestStatus({ tone: "err", text });
+      toast.error(text);
       return;
     }
     testRequestInFlight.current = true;
     setTestPending(true);
+    setTestStatus(null);
     try {
       const result = await adminFetch<{
         dry_run?: boolean;
@@ -192,12 +205,16 @@ export function EmailDetailPanel({
           ...(storeId ? { store_id: storeId } : {}),
         }),
       );
-      toast.success(
+      const text =
         result.message ??
-          (result.dry_run ? "Dry-run test rendered" : "Test sent"),
-      );
+        (result.dry_run ? "Dry-run test rendered" : `Test sent to ${email}`);
+      setTestStatus({ tone: "ok", text });
+      toast.success(text);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Test send failed");
+      const text =
+        error instanceof Error ? error.message : "Test send failed";
+      setTestStatus({ tone: "err", text });
+      toast.error(text);
     } finally {
       testRequestInFlight.current = false;
       setTestPending(false);
@@ -289,7 +306,59 @@ export function EmailDetailPanel({
 
   return (
     <div className="divide-y divide-border">
-      {/* Live email preview — first thing the merchant sees */}
+      {/* Send test first — above the tall preview so it is always visible */}
+      <div className="space-y-2 p-4">
+        <div>
+          <Label className="text-sm font-medium">Send a test email</Label>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Subject arrives as{" "}
+            <span className="font-medium">[TEST] …</span> via this store&apos;s
+            Resend account. Check spam if it does not land.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            aria-label="Test recipient email"
+            className="sm:flex-1"
+            disabled={testPending}
+            onChange={(event) => {
+              setTestEmail(event.target.value);
+              if (testStatus) setTestStatus(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void sendTest();
+              }
+            }}
+            placeholder="you@example.com"
+            type="email"
+            value={testEmail}
+          />
+          <Button
+            disabled={testPending}
+            onClick={() => void sendTest()}
+            type="button"
+          >
+            <FlaskConical className="size-4" />
+            {testPending ? "Sending…" : "Send test"}
+          </Button>
+        </div>
+        {testStatus ? (
+          <p
+            className={
+              testStatus.tone === "ok"
+                ? "text-xs text-emerald-700"
+                : "text-xs text-destructive"
+            }
+            role="status"
+          >
+            {testStatus.text}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Live email preview */}
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -348,32 +417,6 @@ export function EmailDetailPanel({
             </div>
           </div>
         )}
-
-        <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
-          <div>
-            <Label className="text-sm font-medium">Send a test email</Label>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Uses this step&apos;s template (and subject overrides) via Resend.
-            </p>
-          </div>
-          <Input
-            aria-label="Test recipient email"
-            disabled={!data.template_id || testPending}
-            onChange={(event) => setTestEmail(event.target.value)}
-            placeholder="test@example.com"
-            type="email"
-            value={testEmail}
-          />
-          <Button
-            disabled={!data.template_id || testPending || !testEmail.trim()}
-            onClick={() => void sendTest()}
-            type="button"
-            variant="outline"
-          >
-            <FlaskConical className="size-4" />
-            {testPending ? "Sending…" : "Send test"}
-          </Button>
-        </div>
       </div>
 
       {/* Email Name & Status */}

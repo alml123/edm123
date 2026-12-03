@@ -145,7 +145,7 @@ export function Workspace({
                 {children}
               </main>
             </div>
-            <Toaster richColors />
+            <Toaster richColors closeButton position="top-center" />
           </StoreScopeProvider>
         </MessagingContractProvider>
       </StandaloneErmesProvider>
