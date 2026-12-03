@@ -19,6 +19,7 @@ import {
   normalizeEmail,
   queueNames,
   randomAlphanumeric,
+  buildMergeTagContext,
   renderHandlebarsTemplate,
   selectFlowEmailVariant,
   type SendCampaignRecipientJob,
@@ -699,13 +700,51 @@ async function executeEmailStep(
   if (!flowStoreId) {
     throw new Error(`Flow ${run.flow_id} is missing store_id (hard isolation)`);
   }
-  const context = {
+  const subscriberEmail = normalizeEmail(String(run.subscriber_email));
+  const runContext = {
     ...((run.context as Record<string, unknown>) ?? {}),
+  };
+  const subscriber = (
+    await service.listEmailSubscribers({
+      email: subscriberEmail,
+      store_id: flowStoreId,
+    })
+  )[0];
+  const mergeTags = buildMergeTagContext({
+    email: subscriberEmail,
+    first_name:
+      (typeof subscriber?.first_name === "string"
+        ? subscriber.first_name
+        : undefined) ??
+      (typeof runContext.first_name === "string"
+        ? runContext.first_name
+        : undefined),
+    last_name:
+      (typeof subscriber?.last_name === "string"
+        ? subscriber.last_name
+        : undefined) ??
+      (typeof runContext.last_name === "string"
+        ? runContext.last_name
+        : undefined),
+    properties:
+      subscriber?.properties && typeof subscriber.properties === "object"
+        ? (subscriber.properties as Record<string, unknown>)
+        : undefined,
+    event: {
+      ...(typeof runContext.event === "object" && runContext.event
+        ? (runContext.event as Record<string, unknown>)
+        : {}),
+      ...runContext,
+    },
+  });
+  const context = {
+    ...runContext,
+    ...mergeTags,
+    current_year: String(new Date().getFullYear()),
     ...(await service.getEmailTemplateBrandContext(flowStoreId)),
   };
   const messageKind =
     context.__message_kind === "transactional" ? "transactional" : "marketing";
-  const subscriberEmail = normalizeEmail(String(run.subscriber_email));
   const suppression = await service.getSuppressionState(
     subscriberEmail,
     messageKind,
@@ -1062,12 +1101,29 @@ async function sendCampaignRecipient(
           .catch(() => null)
       : null;
     const runtime = await service.getRuntimeSettings();
+    const revisionContext =
+      (revision.context as Record<string, unknown> | null) ?? {};
+    const mergeTags = buildMergeTagContext({
+      email,
+      first_name:
+        typeof subscriber?.first_name === "string"
+          ? subscriber.first_name
+          : undefined,
+      last_name:
+        typeof subscriber?.last_name === "string"
+          ? subscriber.last_name
+          : undefined,
+      properties:
+        subscriber?.properties && typeof subscriber.properties === "object"
+          ? (subscriber.properties as Record<string, unknown>)
+          : undefined,
+      event: revisionContext,
+    });
     const context = {
       ...brandTemplateContext(),
-      ...((revision.context as Record<string, unknown> | null) ?? {}),
-      email,
-      first_name: subscriber?.first_name ?? "",
-      last_name: subscriber?.last_name ?? "",
+      ...revisionContext,
+      ...mergeTags,
+      current_year: String(new Date().getFullYear()),
       ...(await service.getEmailTemplateBrandContext(runtime, campaignStoreId)),
     };
     const subject = renderHandlebarsTemplate(

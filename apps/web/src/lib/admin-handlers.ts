@@ -3,8 +3,10 @@ import { Resend } from "resend";
 import { z } from "zod";
 
 import {
+  COMMON_MERGE_TAG_EXAMPLES,
   SIGNUP_FORM_SCHEMA_VERSION,
   TRIGGER_CATALOG,
+  buildMergeTagContext,
   resolveFlowMessageKind,
   type SegmentRuleGroup,
 } from "@ermes/core";
@@ -321,10 +323,12 @@ export async function dispatchAdminGET(
         typeof template.store_id === "string" ? template.store_id : undefined;
       const defaultContext = {
         ...defaultTemplateContext,
+        current_year: String(new Date().getFullYear()),
         ...(await service.getEmailTemplateBrandContext(templateStoreId)),
       };
       return NextResponse.json({
         available_variables: Object.keys(defaultContext),
+        common_merge_tags: COMMON_MERGE_TAG_EXAMPLES,
         default_context: defaultContext,
         template: {
           category: template.category,
@@ -393,13 +397,41 @@ export async function dispatchAdminPOST(
 
     if (path[0] === "email-templates" && path[1] && path[2] === "preview") {
       const template = await service.retrieveEmailTemplate(path[1]);
+      const templateStoreId =
+        typeof template.store_id === "string" ? template.store_id : undefined;
+      const bodyContext =
+        (body.context as Record<string, unknown> | undefined) ?? {};
       const contextData = {
         ...defaultTemplateContext,
-        ...((body.context as Record<string, unknown> | undefined) ?? {}),
-        ...(await service.getEmailTemplateBrandContext()),
+        ...bodyContext,
+        ...buildMergeTagContext({
+          email:
+            typeof bodyContext.email === "string"
+              ? bodyContext.email
+              : String(defaultTemplateContext.email),
+          first_name:
+            typeof bodyContext.first_name === "string"
+              ? bodyContext.first_name
+              : String(defaultTemplateContext.first_name),
+          last_name:
+            typeof bodyContext.last_name === "string"
+              ? bodyContext.last_name
+              : String(defaultTemplateContext.last_name),
+          properties:
+            typeof bodyContext.person === "object" && bodyContext.person
+              ? (bodyContext.person as Record<string, unknown>)
+              : undefined,
+          event:
+            typeof bodyContext.event === "object" && bodyContext.event
+              ? (bodyContext.event as Record<string, unknown>)
+              : undefined,
+        }),
+        current_year: String(new Date().getFullYear()),
+        ...(await service.getEmailTemplateBrandContext(templateStoreId)),
       };
 
       return NextResponse.json({
+        common_merge_tags: COMMON_MERGE_TAG_EXAMPLES,
         context_used: contextData,
         preview: {
           html: renderHandlebarsTemplate(
@@ -879,10 +911,31 @@ async function sendTestEmail(
       { status: 400 },
     );
   }
+  const bodyContext =
+    (body.context as Record<string, unknown> | undefined) ?? {};
   const contextData = {
     ...defaultTemplateContext,
-    ...((body.context as Record<string, unknown> | undefined) ?? {}),
-    email,
+    ...bodyContext,
+    ...buildMergeTagContext({
+      email,
+      first_name:
+        typeof bodyContext.first_name === "string"
+          ? bodyContext.first_name
+          : undefined,
+      last_name:
+        typeof bodyContext.last_name === "string"
+          ? bodyContext.last_name
+          : undefined,
+      properties:
+        typeof bodyContext.person === "object" && bodyContext.person
+          ? (bodyContext.person as Record<string, unknown>)
+          : undefined,
+      event:
+        typeof bodyContext.event === "object" && bodyContext.event
+          ? (bodyContext.event as Record<string, unknown>)
+          : undefined,
+    }),
+    current_year: String(new Date().getFullYear()),
     ...(await service.getEmailTemplateBrandContext(runtime, storeId)),
   };
 
@@ -957,11 +1010,38 @@ async function sendCampaignTestEmail(
       { status: 400 },
     );
   }
+  const bodyContext =
+    (body.context as Record<string, unknown> | undefined) ?? {};
+  const campaignContext =
+    (campaign.context as Record<string, unknown> | null) ?? {};
   const contextData = {
     ...defaultTemplateContext,
-    ...((campaign.context as Record<string, unknown> | null) ?? {}),
-    ...((body.context as Record<string, unknown> | undefined) ?? {}),
-    email,
+    ...campaignContext,
+    ...bodyContext,
+    ...buildMergeTagContext({
+      email,
+      first_name:
+        typeof bodyContext.first_name === "string"
+          ? bodyContext.first_name
+          : typeof campaignContext.first_name === "string"
+            ? campaignContext.first_name
+            : undefined,
+      last_name:
+        typeof bodyContext.last_name === "string"
+          ? bodyContext.last_name
+          : typeof campaignContext.last_name === "string"
+            ? campaignContext.last_name
+            : undefined,
+      properties:
+        typeof bodyContext.person === "object" && bodyContext.person
+          ? (bodyContext.person as Record<string, unknown>)
+          : undefined,
+      event:
+        typeof bodyContext.event === "object" && bodyContext.event
+          ? (bodyContext.event as Record<string, unknown>)
+          : campaignContext,
+    }),
+    current_year: String(new Date().getFullYear()),
     ...(await service.getEmailTemplateBrandContext(runtime, storeId)),
   };
 

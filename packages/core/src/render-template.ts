@@ -1,6 +1,19 @@
 import Handlebars from "handlebars";
+import {
+  buildMergeTagContext,
+  preprocessMergeTags,
+} from "./merge-tags.js";
 
 let helpersRegistered = false;
+
+function asString(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return "";
+}
 
 export function ensureHandlebarsHelpers(): void {
   if (helpersRegistered) {
@@ -43,6 +56,16 @@ export function ensureHandlebarsHelpers(): void {
     (value: string) => value?.toLowerCase() || "",
   );
 
+  // {{default value "fallback"}} — empty string / null / undefined use fallback.
+  Handlebars.registerHelper(
+    "default",
+    (value: unknown, fallback: unknown) => {
+      const primary = asString(value);
+      if (primary.length > 0) return primary;
+      return asString(fallback);
+    },
+  );
+
   helpersRegistered = true;
 }
 
@@ -51,7 +74,8 @@ export function renderHandlebarsTemplate(
   context: Record<string, unknown>,
 ): string {
   ensureHandlebarsHelpers();
-  return Handlebars.compile(template)(context);
+  const prepared = preprocessMergeTags(template);
+  return Handlebars.compile(prepared)(context);
 }
 
 export const defaultTemplateContext = {
@@ -61,15 +85,20 @@ export const defaultTemplateContext = {
   care_guide_url: "https://example.com/pages/care-guide",
   currency: "USD",
   current_price: "265.00",
+  current_year: String(new Date().getFullYear()),
   customer_name: "Jane Doe",
   email: "jane@example.com",
   email_logo_url: "",
   estimated_delivery: "January 25, 2026",
   editorial_image_alt: "Your store collection",
   editorial_image_url: "",
+  event: {
+    PropertyName: "sample-event-value",
+  },
   first_name: "Jane",
   friend_discount_percentage: "15",
   friend_minimum_purchase: "200.00",
+  full_name: "Jane Doe",
   gift_card_code: "SAMPLE-GIFT-2026",
   gift_card_message: "For something that feels completely you.",
   gift_card_sender_name: "Alex",
@@ -107,7 +136,15 @@ export const defaultTemplateContext = {
   order_id: "order_01ABC123DEF456",
   order_number: "#ES-1234",
   order_status_url: "https://example.com/orders/example/authenticate",
+  person: {
+    email: "jane@example.com",
+    first_name: "Jane",
+    full_name: "Jane Doe",
+    last_name: "Doe",
+    "Custom Property Name": "sample-custom-property",
+  },
   preferences_url: "https://example.com/preferences?email=jane%40example.com",
+  preview_text: "Preview text",
   product_image_alt: "The Mini Dress in navy",
   product_image_url: "http://localhost:3025/line-sheet/look-mini-green.jpg",
   product_title: "The Mini Dress",
@@ -132,6 +169,7 @@ export const defaultTemplateContext = {
   shipping_total: "15.00",
   store_name: "Your store",
   store_url: "https://example.com",
+  subject: "Sample subject",
   subtotal: "445.00",
   tax_total: "39.95",
   total: "499.95",
@@ -141,4 +179,11 @@ export const defaultTemplateContext = {
     "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223456789012",
   unsubscribe_url: "https://example.com/unsubscribe?email=jane%40example.com",
   variant_title: "Navy / Small",
+  ...buildMergeTagContext({
+    email: "jane@example.com",
+    first_name: "Jane",
+    last_name: "Doe",
+    properties: { "Custom Property Name": "sample-custom-property" },
+    event: { PropertyName: "sample-event-value" },
+  }),
 };
