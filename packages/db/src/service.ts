@@ -308,6 +308,7 @@ const keyAliases: Record<string, string> = {
   draft_version_id: "draftVersionId",
   delivery_key: "deliveryKey",
   error_message: "errorMessage",
+  estimated_count: "estimatedCount",
   event_id: "eventId",
   event_type: "eventType",
   editor_kind: "editorKind",

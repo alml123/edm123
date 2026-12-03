@@ -867,7 +867,12 @@ export default function CampaignsPage() {
                                 : "outline"
                             }
                           >
-                            {segment.name} ({segment.estimated_count})
+                            {segment.name} (
+                            {segment.estimated_count ??
+                              (segment as { estimatedCount?: number })
+                                .estimatedCount ??
+                              0}
+                            )
                           </Button>
                         ))}
                         {(segments.data ?? []).length === 0 ? (
