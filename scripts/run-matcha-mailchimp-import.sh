@@ -16,10 +16,12 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
 fi
 
 echo "=== Matchá store: $ERMES_STORE_ID ==="
-echo "=== 1/3 lists + members ==="
+echo "=== 1/4 lists + members ==="
 node "$ROOT/scripts/import-mailchimp-lists.mjs"
-echo "=== 2/3 templates ==="
+echo "=== 2/4 templates ==="
 node "$ROOT/scripts/import-mailchimp-templates.mjs"
-echo "=== 3/3 campaigns (draft) ==="
+echo "=== 3/4 campaigns (draft) ==="
 node "$ROOT/scripts/import-mailchimp-campaigns.mjs"
+echo "=== 4/4 journeys → flows (draft) ==="
+node "$ROOT/scripts/import-mailchimp-flows.mjs"
 echo "=== Matchá Mailchimp import finished ==="
