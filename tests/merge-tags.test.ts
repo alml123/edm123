@@ -76,3 +76,16 @@ test("preprocess applies Mailchimp then Klaviyo pipes", () => {
     "friend",
   );
 });
+
+test("strips Mailchimp preview IF shells and cart/product leftovers", () => {
+  const out = translateMailchimpMergeTags(
+    "*|IF:MC_PREVIEW_TEXT|**|MC_PREVIEW_TEXT|**|END:IF|* " +
+      '<img src="*|PRODUCT:IMAGE_URL [$type=abandonedCart,$index=0]|*" />' +
+      '<a href="*|CART:URL [$send_time=1]|*">bag</a>',
+  );
+  assert.equal(out.includes("*|IF:MC_PREVIEW_TEXT|*"), false);
+  assert.equal(out.includes("*|PRODUCT:"), false);
+  assert.match(out, /\{\{preview_text\}\}/);
+  assert.match(out, /\{\{checkout_url\}\}/);
+  assert.match(out, /src=""/);
+});

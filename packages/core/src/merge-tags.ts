@@ -205,6 +205,15 @@ export function translateMailchimpMergeTags(template: string): string {
     "{{#if last_name}}$1{{/if}}",
   );
 
+  // Preview-text / abandoned-product IF wrappers — keep inner content when useful,
+  // drop Mailchimp-only condition shells so they never leak as raw tags.
+  out = out.replace(
+    /\*\|IF:MC_PREVIEW_TEXT\|\*([\s\S]*?)\*\|END:IF\|\*/gi,
+    "$1",
+  );
+  out = out.replace(/\*\|IF:MC_PREVIEW_TEXT\|\*/gi, "");
+  out = out.replace(/\*\|IF:MC_AB_PR_\d+_ID\|\*/gi, "");
+
   // Strip archive-only wrappers so storefront sends still render.
   out = out.replace(/\*\|IFNOT:ARCHIVE_PAGE\|\*/gi, "");
   out = out.replace(/\*\|IF:ARCHIVE_PAGE\|\*[\s\S]*?\*\|END:IF\|\*/gi, "");
@@ -228,6 +237,12 @@ export function translateMailchimpMergeTags(template: string): string {
   for (const [from, to] of Object.entries(simple)) {
     out = out.split(from).join(to);
   }
+
+  // Leftover Mailchimp cart/product tags cannot render in Ermes — blank them
+  // so customers never see raw *|PRODUCT:…|* / *|CART:…|* strings. Authors
+  // should replace those blocks with {{#each items}} / {{checkout_url}}.
+  out = out.replace(/\*\|CART:[^*]+\|\*/gi, "{{checkout_url}}");
+  out = out.replace(/\*\|PRODUCT:[^*]+\|\*/gi, "");
 
   return out;
 }
