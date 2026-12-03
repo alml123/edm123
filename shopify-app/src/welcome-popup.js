@@ -764,6 +764,11 @@ import { createCartRecovery } from "./cart-recovery.mjs";
     form.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
+      if (target.closest("[data-ermes-welcome-dismiss]")) {
+        event.preventDefault();
+        close(true, "dismissed_close");
+        return;
+      }
       if (
         target.closest(
           'button[type="submit"], button:not([type]), input[type="submit"]',
