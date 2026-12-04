@@ -1,6 +1,7 @@
 export * from "./env.js";
 export * from "./delivery-policy.js";
 export * from "./email-document.js";
+export * from "./email-engagement-tracking.js";
 export * from "./email-templates.js";
 export * from "./events.js";
 export * from "./flow-runtime.js";

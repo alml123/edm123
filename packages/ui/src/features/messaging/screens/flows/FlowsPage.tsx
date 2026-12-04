@@ -111,6 +111,7 @@ const copy = {
     name: "名称",
     status: "状态",
     steps: "步骤",
+    sent: "发送",
     openRate: "打开率",
     clickRate: "点击率",
     revenue: "收入",
@@ -174,6 +175,7 @@ const copy = {
     name: "Name",
     status: "Status",
     steps: "Steps",
+    sent: "Sent",
     openRate: "Open rate",
     clickRate: "Click rate",
     revenue: "Revenue",
@@ -605,6 +607,7 @@ export default function FlowsPage() {
                       <TableRow>
                         <TableHead>{t.name}</TableHead>
                         <TableHead>{t.status}</TableHead>
+                        <TableHead className="text-right">{t.sent}</TableHead>
                         <TableHead className="text-right">{t.openRate}</TableHead>
                         <TableHead className="text-right">{t.clickRate}</TableHead>
                         <TableHead className="text-right">{t.revenue}</TableHead>
@@ -679,6 +682,11 @@ export default function FlowsPage() {
                                 label={flowStatusLabel(flow.status, t)}
                                 dotClassName={statusTone.dot}
                               />
+                            </TableCell>
+                            <TableCell className="text-right font-medium">
+                              {performance.isPending
+                                ? "…"
+                                : (stats?.sent ?? 0).toLocaleString()}
                             </TableCell>
                             <TableCell className="text-right">
                               <MetricStack
