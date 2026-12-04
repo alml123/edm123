@@ -389,6 +389,65 @@ test(
 );
 
 test(
+  "checkout reconciliation ingests abandons updated before connector started_at within MAX_AGE",
+  enabled,
+  async () => {
+    const email = "prestart-checkout@example.com";
+    // Connector "started" 1h ago; checkout last updated 6h ago (before start, within 7d).
+    await query(
+      "UPDATE shopify_connector SET started_at=now()-interval '1 hour', cursors='{}' WHERE shop_domain=$1",
+      [shop],
+    );
+    const activity = iso(6 * 3600_000);
+    const node = {
+      id: "gid://shopify/AbandonedCheckout/prestart-61",
+      createdAt: iso(7 * 3600_000),
+      updatedAt: activity,
+      completedAt: null,
+      abandonedCheckoutUrl: "https://example.com/checkouts/prestart",
+      customer: customer(email),
+      totalPriceSet: { shopMoney: { amount: "22.00", currencyCode: "NZD" } },
+      lineItems: {
+        pageInfo: { hasNextPage: false },
+        nodes: [
+          {
+            title: "Prestart Mori",
+            quantity: 1,
+            variant: { id: "gid://shopify/ProductVariant/61" },
+            originalUnitPriceSet: { shopMoney: { amount: "22.00" } },
+            discountedTotalPriceSet: { shopMoney: { amount: "22.00" } },
+          },
+        ],
+      },
+    };
+    const fake = client((q) =>
+      q.includes("ErmesRecoveryCheckouts")
+        ? {
+            abandonedCheckouts: {
+              nodes: [node],
+              pageInfo: { hasNextPage: false },
+            },
+          }
+        : {},
+    );
+    await reconcileCheckouts(fake);
+    const row = (
+      await query("SELECT state,email,source_key FROM shopify_recovery WHERE source_key=$1", [
+        node.id,
+      ])
+    ).rows[0];
+    assert.ok(row, "expected recovery row for pre-started_at abandon");
+    assert.equal(row.state, "watching");
+    assert.equal(row.email, email);
+    // Restore connector fixture window used by later tests.
+    await query(
+      "UPDATE shopify_connector SET started_at=now()-interval '3 days', cursors='{}' WHERE shop_domain=$1",
+      [shop],
+    );
+  },
+);
+
+test(
   "checkout reconciliation and final checks reject purchases, changed activity and Shopify recovery emails",
   enabled,
   async () => {

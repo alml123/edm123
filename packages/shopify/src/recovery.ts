@@ -209,11 +209,14 @@ export async function reconcileCheckouts(
   if (!state?.enabled) return;
   const cursor = state.cursors.recovery ?? {};
   const until = date(cursor.until, now)!;
+  // Look back over the recoverable window (MAX_AGE), not connector.started_at.
+  // Flooring at started_at dropped same-week abandons last updated before the
+  // connector row existed, even though dispatchRecoveries would still accept them.
+  const lookbackStart = new Date(+until - MAX_AGE_MS);
   const since = new Date(
     Math.max(
-      +state.started_at,
-      +date(cursor.watermark, state.started_at)! - 600_000,
-      +until - MAX_AGE_MS,
+      +date(cursor.watermark, lookbackStart)! - 600_000,
+      +lookbackStart,
     ),
   );
   const data = await client.graphql(
@@ -235,7 +238,7 @@ export async function reconcileCheckouts(
   await transaction(async (db) => {
     for (const node of result.nodes) {
       const activity = date(node.updatedAt);
-      if (!activity || activity < state.started_at) continue;
+      if (!activity || activity < lookbackStart) continue;
       const row = await candidate(db, shop, "checkout", node.id, activity);
       if (Object.keys(row.snapshot).length && activity < row.last_activity_at)
         continue;
