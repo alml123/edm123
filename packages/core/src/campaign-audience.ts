@@ -2,6 +2,27 @@ import type { CampaignFilter } from "./flow-types.js";
 
 type AnyRecord = Record<string, unknown>;
 
+/** Misconfigured audience — must fail the send, never count as success. */
+export class AudienceConfigError extends Error {
+  readonly code = "audience_config_error" as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "AudienceConfigError";
+  }
+}
+
+export function isAudienceConfigError(
+  error: unknown,
+): error is AudienceConfigError {
+  return (
+    error instanceof AudienceConfigError ||
+    (Boolean(error) &&
+      typeof error === "object" &&
+      (error as { code?: string }).code === "audience_config_error")
+  );
+}
+
 function asFilter(value: unknown): CampaignFilter | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return null;
@@ -52,7 +73,12 @@ export function isSendableCampaignAudience(
   filter: CampaignFilter | null | undefined,
 ): boolean {
   if (!filter) return false;
-  if (isExplicitAllAudience(filter)) return true;
+  if (isExplicitAllAudience(filter)) {
+    if (campaignAudienceHasIncludes(filter)) {
+      return false;
+    }
+    return true;
+  }
   return campaignAudienceHasIncludes(filter);
 }
 
@@ -60,10 +86,11 @@ export function isSendableCampaignAudience(
  * Resolve the audience filter used at campaign send time.
  *
  * Prefer the frozen revision audience (snake or camel), then the campaign
- * subscriber_filter. Fail closed when:
- * - include constraints declared on the campaign are missing from resolve
- * - the resolved filter is missing / empty / exclude-only (would formerly
- *   expand to the whole subscribed store)
+ * subscriber_filter. Fail closed on missing/empty/exclude-only/conflicting
+ * all+include combinations (AudienceConfigError).
+ *
+ * Legitimate zero-match (valid includes that resolve to nobody) is NOT an
+ * error here — the filter engine returns an empty set later.
  */
 export function resolveCampaignSendAudience(input: {
   campaign?: AnyRecord | null;
@@ -90,14 +117,24 @@ export function resolveCampaignSendAudience(input: {
     !campaignAudienceHasIncludes(resolved) &&
     !isExplicitAllAudience(resolved)
   ) {
-    throw new Error(
+    throw new AudienceConfigError(
       "Campaign audience include filter missing on send revision",
     );
   }
 
+  if (
+    resolved &&
+    isExplicitAllAudience(resolved) &&
+    campaignAudienceHasIncludes(resolved)
+  ) {
+    throw new AudienceConfigError(
+      "audience_mode=all cannot be combined with include list/segment/tag constraints",
+    );
+  }
+
   if (!isSendableCampaignAudience(resolved)) {
-    throw new Error(
-      "Campaign audience is missing, empty, or not an explicit all-store selection",
+    throw new AudienceConfigError(
+      "Campaign audience is missing, empty, exclude-only, or not an explicit all-store selection",
     );
   }
 
@@ -106,8 +143,8 @@ export function resolveCampaignSendAudience(input: {
 
 /**
  * Fail closed when an include filter somehow resolves to the entire
- * subscribed store (alias/filter-drop regression).
- * Explicit all-store selections are allowed and audited via audience_mode.
+ * subscribed store (alias/filter-drop regression), or when all+exclude
+ * fails to remove anyone.
  */
 export function assertAudienceFilterNarrowed(input: {
   filter: CampaignFilter | null;
@@ -115,12 +152,24 @@ export function assertAudienceFilterNarrowed(input: {
   subscribedCount: number;
   campaignId?: string;
 }): void {
+  const label = input.campaignId ? `Campaign ${input.campaignId} ` : "";
+
   if (isExplicitAllAudience(input.filter)) {
+    if (
+      campaignAudienceHasExcludes(input.filter) &&
+      input.subscribedCount > 0 &&
+      input.matchedCount >= input.subscribedCount
+    ) {
+      throw new AudienceConfigError(
+        `${label}all-store audience excludes did not narrow recipients (${input.matchedCount}/${input.subscribedCount})`,
+      );
+    }
     return;
   }
+
   if (!campaignAudienceHasIncludes(input.filter)) {
-    throw new Error(
-      `${input.campaignId ? `Campaign ${input.campaignId} ` : ""}audience filter is not an include constraint or explicit all-store selection`,
+    throw new AudienceConfigError(
+      `${label}audience filter is not an include constraint or explicit all-store selection`,
     );
   }
   if (input.subscribedCount <= 0) {
@@ -129,8 +178,7 @@ export function assertAudienceFilterNarrowed(input: {
   if (input.matchedCount < input.subscribedCount) {
     return;
   }
-  const label = input.campaignId ? `Campaign ${input.campaignId} ` : "";
-  throw new Error(
+  throw new AudienceConfigError(
     `${label}audience filter did not narrow recipients (${input.matchedCount}/${input.subscribedCount})`,
   );
 }

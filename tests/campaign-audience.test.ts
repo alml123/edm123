@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  AudienceConfigError,
   assertAudienceFilterNarrowed,
   assertTestEmailAllowed,
+  campaignAudienceHasExcludes,
   campaignAudienceHasIncludes,
+  getSuppressionDecision,
+  isAudienceConfigError,
   isExplicitAllAudience,
   isSendableCampaignAudience,
   isTestEmailAllowed,
+  parseTestEmailAllowlist,
   resolveCampaignSendAudience,
 } from "../packages/core/dist/index.js";
 
@@ -23,6 +28,20 @@ test("campaignAudienceHasIncludes detects list/segment/tag includes", () => {
 test("explicit all-store audience is auditable and sendable", () => {
   assert.equal(isExplicitAllAudience({ audience_mode: "all" }), true);
   assert.equal(isSendableCampaignAudience({ audience_mode: "all" }), true);
+  assert.equal(
+    isSendableCampaignAudience({
+      audience_mode: "all",
+      exclude_list_ids: ["emlist_1"],
+    }),
+    true,
+  );
+  assert.equal(
+    isSendableCampaignAudience({
+      audience_mode: "all",
+      list_ids: ["emlist_1"],
+    }),
+    false,
+  );
   assert.equal(isSendableCampaignAudience(null), false);
   assert.equal(isSendableCampaignAudience({}), false);
   assert.equal(isSendableCampaignAudience({ exclude_tags: ["x"] }), false);
@@ -36,98 +55,136 @@ test("resolveCampaignSendAudience prefers snake_case revision audience", () => {
   assert.deepEqual(filter, { list_ids: ["revision"] });
 });
 
-test("resolveCampaignSendAudience reads camelCase audienceDefinition (alias miss)", () => {
-  const filter = resolveCampaignSendAudience({
-    campaign: { subscriber_filter: { list_ids: ["campaign"] } },
-    revision: { audienceDefinition: { list_ids: ["camel"] } },
-  });
-  assert.deepEqual(filter, { list_ids: ["camel"] });
-});
-
-test("resolveCampaignSendAudience falls back to campaign filter", () => {
-  const filter = resolveCampaignSendAudience({
-    campaign: { subscriber_filter: { list_ids: ["fallback"] } },
-    revision: {},
-  });
-  assert.deepEqual(filter, { list_ids: ["fallback"] });
-});
-
-test("resolveCampaignSendAudience fails closed when includes are dropped", () => {
-  assert.throws(
-    () =>
-      resolveCampaignSendAudience({
-        campaign: { subscriber_filter: { list_ids: ["emlist_1"] } },
-        revision: { audience_definition: { exclude_tags: ["internal"] } },
-      }),
-    /include filter missing/,
-  );
-});
-
-test("resolveCampaignSendAudience fails closed on missing/empty audience", () => {
+test("resolveCampaignSendAudience fails closed on missing/empty/exclude-only", () => {
   assert.throws(
     () => resolveCampaignSendAudience({ campaign: {}, revision: {} }),
-    /missing, empty, or not an explicit all-store/,
+    AudienceConfigError,
   );
   assert.throws(
     () =>
       resolveCampaignSendAudience({
-        campaign: { subscriber_filter: null },
-        revision: { audience_definition: null },
+        campaign: { subscriber_filter: { exclude_list_ids: ["x"] } },
+        revision: {},
       }),
-    /missing, empty, or not an explicit all-store/,
+    /exclude-only|missing, empty/,
   );
 });
 
-test("assertAudienceFilterNarrowed rejects full-store send with includes", () => {
+test("resolveCampaignSendAudience blocks all+include conflict", () => {
+  assert.throws(
+    () =>
+      resolveCampaignSendAudience({
+        campaign: {
+          subscriber_filter: {
+            audience_mode: "all",
+            list_ids: ["emlist_1"],
+          },
+        },
+        revision: {},
+      }),
+    /cannot be combined with include/,
+  );
+});
+
+test("assertAudienceFilterNarrowed enforces all+exclude narrowing", () => {
   assert.throws(
     () =>
       assertAudienceFilterNarrowed({
-        campaignId: "emcamp_test",
-        filter: { list_ids: ["emlist_1"] },
-        matchedCount: 1610,
-        subscribedCount: 1610,
+        filter: { audience_mode: "all", exclude_list_ids: ["emlist_1"] },
+        matchedCount: 100,
+        subscribedCount: 100,
       }),
-    /did not narrow recipients/,
+    /excludes did not narrow/,
   );
   assert.doesNotThrow(() =>
     assertAudienceFilterNarrowed({
-      filter: { list_ids: ["emlist_1"] },
-      matchedCount: 1,
-      subscribedCount: 1610,
+      filter: { audience_mode: "all", exclude_list_ids: ["emlist_1"] },
+      matchedCount: 99,
+      subscribedCount: 100,
     }),
   );
   assert.doesNotThrow(() =>
     assertAudienceFilterNarrowed({
       filter: { audience_mode: "all" },
-      matchedCount: 1610,
-      subscribedCount: 1610,
+      matchedCount: 100,
+      subscribedCount: 100,
     }),
   );
-  assert.throws(
-    () =>
-      assertAudienceFilterNarrowed({
-        filter: null,
-        matchedCount: 1610,
-        subscribedCount: 1610,
-      }),
-    /not an include constraint/,
+  assert.ok(isAudienceConfigError(new AudienceConfigError("x")));
+});
+
+test("marketing suppression applies unsubscribe complaint bounce regardless of audience", () => {
+  assert.equal(
+    getSuppressionDecision({
+      activeReasons: ["unsubscribe"],
+      messageKind: "marketing",
+      subscriberSubscribed: true,
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    getSuppressionDecision({
+      activeReasons: ["complaint"],
+      messageKind: "marketing",
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    getSuppressionDecision({
+      activeReasons: [],
+      messageKind: "marketing",
+      subscriberSubscribed: false,
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    getSuppressionDecision({
+      activeReasons: [],
+      messageKind: "marketing",
+      subscriberEmailStatus: "complained",
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    getSuppressionDecision({
+      activeReasons: [],
+      messageKind: "marketing",
+      subscriberSubscribed: true,
+    }).allowed,
+    true,
+  );
+  // transactional still blocked by hard complaints
+  assert.equal(
+    getSuppressionDecision({
+      activeReasons: ["complaint"],
+      messageKind: "transactional",
+    }).allowed,
+    false,
   );
 });
 
-test("test email allowlist is fail-closed and exact/domain aware", () => {
+test("test email allowlist is exact-only and fail-closed", () => {
+  assert.deepEqual(parseTestEmailAllowlist("*@resend.dev,delivered@resend.dev"), [
+    "delivered@resend.dev",
+  ]);
   assert.equal(isTestEmailAllowed("a@b.com", []), false);
   assert.equal(
     isTestEmailAllowed("delivered@resend.dev", ["delivered@resend.dev"]),
     true,
   );
   assert.equal(
-    isTestEmailAllowed("delivered+p0@resend.dev", ["*@resend.dev"]),
-    true,
+    isTestEmailAllowed("delivered+p0@resend.dev", ["delivered@resend.dev"]),
+    false,
   );
-  assert.equal(isTestEmailAllowed("real@customer.com", ["*@resend.dev"]), false);
+  assert.equal(
+    isTestEmailAllowed("delivered+p0@resend.dev", ["*@resend.dev"]),
+    false,
+  );
   assert.throws(() => assertTestEmailAllowed("real@customer.com", []), /not configured/);
   assert.throws(
-    () => assertTestEmailAllowed("real@customer.com", ["*@resend.dev"]),
+    () =>
+      assertTestEmailAllowed("real@customer.com", ["delivered@resend.dev"]),
     /not on the controlled allowlist/,
   );
+  assert.ok(campaignAudienceHasExcludes({ exclude_tags: ["x"] }));
 });

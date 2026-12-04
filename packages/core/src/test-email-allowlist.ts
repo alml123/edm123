@@ -4,9 +4,8 @@ import { normalizeEmail } from "./validation.js";
  * Controlled-address gate for test / dry-run deliveries.
  * Does not rely on campaign audience filters — every test send must pass this.
  *
- * Configure with comma-separated entries in ERMES_TEST_EMAIL_ALLOWLIST:
- * - exact address: delivered@resend.dev
- * - domain suffix: *@resend.dev
+ * Configure with comma-separated **exact** addresses in ERMES_TEST_EMAIL_ALLOWLIST
+ * (e.g. `delivered@resend.dev`). Domain wildcards like `*@resend.dev` are rejected.
  *
  * An empty / unset allowlist blocks all test sends (fail closed).
  */
@@ -17,7 +16,12 @@ export function parseTestEmailAllowlist(
   return raw
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
+    .filter((entry) => {
+      if (!entry) return false;
+      // Exact addresses only — wildcards are not accepted.
+      if (entry.includes("*") || entry.startsWith("@")) return false;
+      return entry.includes("@");
+    });
 }
 
 export function isTestEmailAllowed(
@@ -28,12 +32,7 @@ export function isTestEmailAllowed(
   if (!normalized || allowlist.length === 0) {
     return false;
   }
-  return allowlist.some((entry) => {
-    if (entry.startsWith("*@")) {
-      return normalized.endsWith(entry.slice(1));
-    }
-    return normalized === entry;
-  });
+  return allowlist.includes(normalized);
 }
 
 export function assertTestEmailAllowed(
@@ -43,7 +42,7 @@ export function assertTestEmailAllowed(
   const normalized = normalizeEmail(email);
   if (allowlist.length === 0) {
     throw new Error(
-      "Test email allowlist is not configured (set ERMES_TEST_EMAIL_ALLOWLIST)",
+      "Test email allowlist is not configured (set ERMES_TEST_EMAIL_ALLOWLIST to exact controlled addresses)",
     );
   }
   if (!isTestEmailAllowed(normalized, allowlist)) {

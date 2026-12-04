@@ -3281,19 +3281,33 @@ export class MessagingService {
     });
     // Fail closed: missing/empty filter must NOT expand to the full store.
     // Full-store sends require an explicit auditable audience_mode: "all".
+    // audience_mode=all still continues into exclude filtering below — never
+    // silently ignore exclude_* constraints.
     if (!filter || Object.keys(filter).length === 0) {
       return [];
     }
-    if (filter.audience_mode === "all") {
-      return allSubscribers;
+    if (
+      filter.audience_mode === "all" &&
+      ((filter.list_ids?.length ?? 0) > 0 ||
+        (filter.segment_ids?.length ?? 0) > 0 ||
+        (filter.tags?.length ?? 0) > 0)
+    ) {
+      throw new Error(
+        "audience_mode=all cannot be combined with include list/segment/tag constraints",
+      );
     }
 
-    const includeSegmentIds = filter.segment_ids ?? [];
+    const includeSegmentIds =
+      filter.audience_mode === "all" ? [] : (filter.segment_ids ?? []);
     const excludeSegmentIds = filter.exclude_segment_ids ?? [];
-    const includeListIds = filter.list_ids ?? [];
+    const includeListIds =
+      filter.audience_mode === "all" ? [] : (filter.list_ids ?? []);
     const excludeListIds = filter.exclude_list_ids ?? [];
+    const includeTags =
+      filter.audience_mode === "all" ? [] : (filter.tags ?? []);
 
     // Fail closed on unresolvable audience references (wrong store / missing IDs).
+    // This is a configuration error, not a legitimate zero-match.
     const referencedListIds = [
       ...new Set([...includeListIds, ...excludeListIds]),
     ];
@@ -3398,9 +3412,8 @@ export class MessagingService {
       const tags = properties.tags ?? [];
 
       if (
-        filter.tags &&
-        filter.tags.length > 0 &&
-        !filter.tags.some((tag) => tags.includes(tag))
+        includeTags.length > 0 &&
+        !includeTags.some((tag) => tags.includes(tag))
       ) {
         return false;
       }
