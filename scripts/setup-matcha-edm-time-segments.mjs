@@ -425,9 +425,10 @@ if (post) {
             name: "Better Together upsell",
             step_id: "email_better_together",
             template_id: "emtpl_2909f32617d9e55fedcb6af1",
-            subject_override: "Better Together — your 2nd Matchá is 50% off",
+            name: "Better Together upsell (15%)",
+            subject_override: "Better Together — 15% off with MATCHABACK15",
             preview_text_override:
-              "Mix & match favourites. A thank-you for your first order.",
+              "Post-purchase thank-you: 15% off your next Matchá with MATCHABACK15.",
           }),
         ],
         "Has Placed Another Order?",
@@ -435,7 +436,7 @@ if (post) {
     ],
     _publish: true,
   });
-  console.log("updated post-purchase with repurchase stop");
+  console.log("updated post-purchase with repurchase stop → MATCHABACK15");
 }
 
 const winback =

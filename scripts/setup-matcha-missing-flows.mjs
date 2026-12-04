@@ -244,7 +244,7 @@ const replenishTpl = await cloneTemplate({
       ),
 });
 
-// Update post-purchase Better Together subject to live code MATCHABT50
+// Update post-purchase Better Together subject to 15% MATCHABACK15
 const postFlows = await service.listEmailFlows({ store_id: STORE_ID });
 const post = postFlows.find((f) =>
   String(f.name).includes("Post-purchase"),
@@ -255,9 +255,10 @@ if (post) {
     for (const step of list || []) {
       if (step.type === "email" && String(step.step_id).includes("better")) {
         step.subject_override =
-          "Better Together — 50% off with MATCHABT50";
+          "Better Together — 15% off with MATCHABACK15";
         step.preview_text_override =
-          "Cross-sell code MATCHABT50 (50% once). Shopify automatic “BETTER TOGETHER” is expired.";
+          "Post-purchase thank-you: 15% off your next Matchá with MATCHABACK15.";
+        step.name = "Better Together upsell (15%)";
       }
       if (step.true_branch) walk(step.true_branch);
       if (step.false_branch) walk(step.false_branch);
@@ -269,7 +270,7 @@ if (post) {
     steps,
     _publish: true,
   });
-  console.log("patched post-purchase Better Together → MATCHABT50");
+  console.log("patched post-purchase Better Together → MATCHABACK15 (15%)");
 }
 
 await upsertFlow({

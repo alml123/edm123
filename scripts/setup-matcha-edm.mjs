@@ -457,9 +457,9 @@ if (postFlow) {
         step_id: "email_better_together",
         step_status: "live",
         template_id: "emtpl_2909f32617d9e55fedcb6af1",
-        subject_override: "Better Together — your 2nd Matchá is 50% off",
+        subject_override: "Better Together — 15% off with MATCHABACK15",
         preview_text_override:
-          "Mix & match favourites. A thank-you for your first order.",
+          "Post-purchase thank-you: 15% off your next Matchá with MATCHABACK15.",
         ...SENDER,
       },
     ],
