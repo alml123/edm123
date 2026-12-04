@@ -48,8 +48,11 @@ export type FlowStepEmail = {
   sender_email_override?: string;
   skip_recently_emailed?: boolean;
   skip_recently_emailed_hours?: number;
+  /** Skip send when any listed commerce event occurred since flow start. */
   skip_if_event_types_since_start?: string[];
   skip_if_event_types_since_start_order_scoped?: boolean;
+  // When skip_if includes order.placed (and is not order-scoped), the worker
+  // also skips if profile last_order_at is strictly after flow start.
   enable_utm?: boolean;
   utm_source?: string;
   utm_medium?: string;
@@ -104,7 +107,10 @@ export type FlowStepCondition = {
    * Live commerce-event check (Klaviyo-style “Has Placed Order?”).
    * When set, the condition matches if ANY listed event type occurred for the
    * recipient since the flow started (or context.occurred_at). Profile-field
-   * clauses are ignored for this mode.
+   * clauses on the step are ignored for this mode.
+   * Runtime also treats `order.placed` as matched when subscriber
+   * `properties.last_order_at` is strictly after that same `since` window
+   * (covers missed webhooks while Shopify sync updated the profile).
    */
   check_event_types_since_start?: string[];
   /** When checking events, ignore the order that triggered this run (default true). */

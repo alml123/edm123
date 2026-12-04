@@ -891,9 +891,17 @@ async function executeEmailStep(
         : triggerOrderId,
       since,
     });
-    if (excludedBy) {
-      const eventType = String(excludedBy.event_type);
-      const reason = `${eventType} occurred after this flow started`;
+    const profileOrdered =
+      excludedEventTypes.includes("order.placed") &&
+      !step.skip_if_event_types_since_start_order_scoped &&
+      profileOrderedAfter(subscriber?.properties, since);
+    if (excludedBy || profileOrdered) {
+      const eventType = excludedBy
+        ? String(excludedBy.event_type)
+        : "order.placed";
+      const reason = profileOrdered && !excludedBy
+        ? "profile last_order_at is after this flow started"
+        : `${eventType} occurred after this flow started`;
       await logFlowEmailSkip(service, {
         category: "event_filter",
         messageKind,
@@ -907,6 +915,7 @@ async function executeEmailStep(
         {
           eventType,
           flowRunId: run.id,
+          profileOrdered,
           subscriberEmail,
         },
         "email skipped by send-time event filter",
@@ -1010,7 +1019,9 @@ async function executeConditionStep(
 
   const eventTypes = step.check_event_types_since_start ?? [];
   if (eventTypes.length > 0) {
-    const subscriberEmail = normalizeEmail(String(run.email ?? ""));
+    const subscriberEmail = normalizeEmail(
+      String(run.subscriber_email ?? run.email ?? ""),
+    );
     const occurredAt = new Date(String(context.occurred_at ?? ""));
     const runStartedAt = new Date(String(run.started_at));
     const since = Number.isNaN(occurredAt.getTime())
@@ -1024,12 +1035,32 @@ async function executeConditionStep(
       excludeOrderId: excludeTriggerOrder ? triggerOrderId : undefined,
       since,
     });
-    matches = Boolean(found);
+    let profileOrdered = false;
+    // Supplement commerce events with profile last_order_at (strictly after
+    // `since`) so win-back / recovery still stop when webhooks were missed but
+    // Shopify sync updated the subscriber. Strict `>` keeps post-purchase
+    // "another order?" checks from treating the trigger order as a new buy.
+    if (eventTypes.includes("order.placed")) {
+      const flow = await service.retrieveEmailFlow(String(run.flow_id));
+      const storeId =
+        typeof flow.store_id === "string" ? flow.store_id : undefined;
+      if (storeId) {
+        const subscriber = (
+          await service.listEmailSubscribers({
+            email: subscriberEmail,
+            store_id: storeId,
+          })
+        )[0];
+        profileOrdered = profileOrderedAfter(subscriber?.properties, since);
+      }
+    }
+    matches = Boolean(found) || profileOrdered;
     logger.info(
       {
         eventTypes,
         flowRunId,
         matches,
+        profileOrdered,
         stepPath,
         subscriberEmail,
       },
@@ -1049,6 +1080,21 @@ async function executeConditionStep(
   }
 
   await queueNextSnapshotStep(steps, flowRunId, stepPath);
+}
+
+/** True when profile last_order_at is strictly after the flow/window start. */
+function profileOrderedAfter(
+  properties: unknown,
+  since: Date,
+): boolean {
+  if (!properties || typeof properties !== "object" || Number.isNaN(+since)) {
+    return false;
+  }
+  const raw = (properties as Record<string, unknown>).last_order_at;
+  if (typeof raw !== "string" || !raw) return false;
+  const lastOrderAt = new Date(raw);
+  if (Number.isNaN(+lastOrderAt)) return false;
+  return lastOrderAt.getTime() > since.getTime();
 }
 
 async function executeDiscountStep(
