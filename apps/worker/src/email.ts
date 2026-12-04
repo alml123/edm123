@@ -4,6 +4,7 @@ import { Resend } from "resend";
 import {
   type FlowStepEmail,
   type MessageKind,
+  injectEmailEngagementTracking,
   renderHandlebarsTemplate,
 } from "@ermes/core";
 
@@ -44,7 +45,7 @@ async function resolveStoreIdForSend(
     const flow = await service.retrieveEmailFlow(input.flowId);
     if (typeof flow.store_id === "string") return flow.store_id;
   }
-  return null;
+  throw new Error("store_id is required before sending email (hard isolation)");
 }
 
 export async function sendRenderedEmail(
@@ -105,6 +106,7 @@ export async function sendRenderedEmail(
         email: input.subscriberEmail,
         hours: input.smartSendingHours,
         source,
+        storeId,
       });
       if (!contact.allowed) {
         await service.logEmailEvent({
@@ -140,9 +142,20 @@ export async function sendRenderedEmail(
       await service.recordMarketingSendAttempt({
         email: input.subscriberEmail,
         source,
+        storeId,
       });
     }
   }
+
+  const appUrl = process.env.APP_URL?.replace(/\/$/, "");
+  const trackedHtml =
+    appUrl && input.html
+      ? injectEmailEngagementTracking(input.html, {
+          clickBaseUrl: `${appUrl}/api/t/click`,
+          openUrl: `${appUrl}/api/t/open`,
+          trackingKey: input.idempotencyKey,
+        })
+      : input.html;
 
   let result;
   try {
@@ -155,7 +168,7 @@ export async function sendRenderedEmail(
               "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             }
           : undefined,
-        html: input.html,
+        html: trackedHtml,
         subject: input.subject,
         text: input.text,
         to: input.subscriberEmail,

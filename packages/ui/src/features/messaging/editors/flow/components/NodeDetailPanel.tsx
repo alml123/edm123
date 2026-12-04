@@ -122,9 +122,14 @@ export function NodeDetailPanel({
   };
 
   const NodeIcon = NODE_ICONS[selectedNode.type ?? ""] ?? Box;
+  const isEmail = selectedNode.type === "email";
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex h-full w-full max-w-80 flex-col overflow-hidden border-l border-border bg-card shadow-xl min-[1600px]:relative min-[1600px]:shadow-none">
+    <aside
+      className={`absolute inset-y-0 right-0 z-20 flex h-full w-full flex-col overflow-hidden border-l border-border bg-card shadow-xl min-[1600px]:relative min-[1600px]:shadow-none ${
+        isEmail ? "max-w-[28rem] sm:max-w-[32rem]" : "max-w-80"
+      }`}
+    >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-border bg-muted px-4 py-3">
         <div className="flex items-center gap-2">

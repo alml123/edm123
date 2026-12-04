@@ -7,6 +7,7 @@ import {
   requireConnector,
   storefrontForm,
   storefrontEvent,
+  storefrontProductViewed,
   storefrontSubscribe,
   identifyCart,
   StorefrontError,
@@ -24,7 +25,8 @@ export async function POST(
   context: { params: Promise<{ path: string[] }> },
 ) {
   try {
-    const credentials = await loadShopifyCredentials();
+    const shopParam = request.nextUrl.searchParams.get("shop") || undefined;
+    const credentials = await loadShopifyCredentials(shopParam);
     if (
       !verifyAppProxy(
         request.nextUrl.searchParams,
@@ -60,6 +62,8 @@ export async function POST(
       result = await storefrontSubscribe(credentials.shop, input);
     else if (path === "newsletter/event")
       result = await storefrontEvent(credentials.shop, input);
+    else if (path === "product/viewed")
+      result = await storefrontProductViewed(credentials.shop, input);
     else if (path === "recovery/identify") {
       const parsed = identity.safeParse(input);
       if (!parsed.success)

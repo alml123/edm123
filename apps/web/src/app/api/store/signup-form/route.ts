@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     const storeId = await resolveStoreId({
       storeId: request.nextUrl.searchParams.get("store_id"),
       shopDomain: request.nextUrl.searchParams.get("shop"),
-      fallbackToPrimary: true,
+      fallbackToPrimary: false,
     });
     const service = getMessagingService();
     const form =

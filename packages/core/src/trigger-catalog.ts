@@ -122,6 +122,15 @@ export const TRIGGER_CATALOG: TriggerDefinition[] = [
     messageKind: "transactional",
   },
   {
+    value: "product.viewed",
+    label: "Viewed Product",
+    description:
+      "When a known shopper views a product page. Use for browse-abandonment flows.",
+    source: "product",
+    messageKind: "marketing",
+    recommended: true,
+  },
+  {
     value: "product.back-in-stock",
     label: "Back in Stock",
     description: "When a watched product is restocked.",
@@ -150,6 +159,14 @@ export const TRIGGER_CATALOG: TriggerDefinition[] = [
     label: "Customer Inactive",
     description:
       "When a customer has been inactive for a while. Use for win-back flows.",
+    source: "customer",
+    messageKind: "marketing",
+  },
+  {
+    value: "customer.sunset",
+    label: "Sunset / Unengaged",
+    description:
+      "When a long-unengaged subscriber enters a last-chance sunset series before suppression.",
     source: "customer",
     messageKind: "marketing",
   },
