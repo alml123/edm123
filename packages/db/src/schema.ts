@@ -349,6 +349,7 @@ export const emailSubscribers = pgTable(
     index("IDX_email_subscriber_subscribed").on(table.subscribed),
     index("IDX_email_subscriber_source").on(table.subscriptionSource),
     index("IDX_email_subscriber_store_id").on(table.storeId),
+    index("IDX_email_subscriber_email").on(table.email),
   ],
 );
 
@@ -772,6 +773,11 @@ export const messageSuppressions = pgTable(
     ),
     index("message_suppression_active_idx").on(table.active),
     index("message_suppression_store_id_idx").on(table.storeId),
+    index("message_suppression_store_email_active_idx").on(
+      table.storeId,
+      table.email,
+      table.active,
+    ),
   ],
 );
 
@@ -974,7 +980,14 @@ export const shopifyWebhooks = pgTable(
       .defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
   },
-  (t) => [index("shopify_webhook_ready").on(t.state, t.nextAttemptAt)],
+  (t) => [
+    index("shopify_webhook_ready").on(t.state, t.nextAttemptAt),
+    index("shopify_webhook_shop_state_ready").on(
+      t.shopDomain,
+      t.state,
+      t.nextAttemptAt,
+    ),
+  ],
 );
 export const shopifyObjects = pgTable(
   "shopify_object",
@@ -1026,6 +1039,12 @@ export const shopifyRecoveries = pgTable(
     ),
     index("shopify_recovery_ready").on(t.state, t.nextAttemptAt),
     index("shopify_recovery_email").on(t.shopDomain, t.email),
+    index("shopify_recovery_dispatch").on(
+      t.shopDomain,
+      t.state,
+      t.emittedAt,
+      t.nextAttemptAt,
+    ),
   ],
 );
 export const shopifyCommands = pgTable(

@@ -27,6 +27,16 @@ export async function resolveUnsubscribeTarget(token: string): Promise<{
     token,
   });
   if (!legacyClaims?.email) return null;
+  // Legacy JWTs have no store claim; resolve only when exactly one live profile matches.
+  const subscribers = await service.listEmailSubscribers({
+    email: legacyClaims.email,
+  });
+  const live = subscribers.filter(
+    (row) => typeof row.store_id === "string" && row.store_id,
+  );
+  if (live.length === 1) {
+    return { email: legacyClaims.email, storeId: String(live[0].store_id) };
+  }
   return { email: legacyClaims.email };
 }
 

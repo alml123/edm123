@@ -1,5 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-
 import { NextResponse, type NextRequest } from "next/server";
 
 import { normalizeEmail } from "@ermes/core/validation";
@@ -8,6 +6,8 @@ import {
   getMessagingService,
   listResendWebhookSecrets,
 } from "@ermes/db";
+
+import { verifyWebhookSignature } from "@/lib/resend-svix";
 
 export const dynamic = "force-dynamic";
 
@@ -126,6 +126,19 @@ export async function POST(request: NextRequest) {
     messageId: payload.data.email_id,
   });
   const providerEventId = request.headers.get("svix-id");
+  // Full request idempotency: skip side effects when this svix-id was already applied.
+  if (providerEventId) {
+    const existing = await service.listEmailEvents({
+      provider_event_id: providerEventId,
+    });
+    if (existing[0]) {
+      return NextResponse.json({
+        duplicate: true,
+        event_logged: eventType,
+        received: true,
+      });
+    }
+  }
   const metadata: Record<string, unknown> = {
     from: payload.data.from,
     provider: "resend",
@@ -252,62 +265,4 @@ async function resolveStoreIdForResendEvent(
     return subscribers[0].store_id;
   }
   return undefined;
-}
-
-function verifyWebhookSignature(
-  payload: string,
-  headers: {
-    svixId?: string;
-    svixTimestamp?: string;
-    svixSignature?: string;
-  },
-  secret: string | undefined,
-  isProduction: boolean,
-): boolean {
-  if (!secret) {
-    return !isProduction;
-  }
-
-  const { svixId, svixSignature, svixTimestamp } = headers;
-  if (!svixId || !svixTimestamp || !svixSignature) {
-    return false;
-  }
-
-  const timestamp = Number.parseInt(svixTimestamp, 10);
-  if (
-    !Number.isFinite(timestamp) ||
-    Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300
-  ) {
-    return false;
-  }
-
-  try {
-    const secretBytes = Buffer.from(
-      secret.startsWith("whsec_") ? secret.slice(6) : secret,
-      "base64",
-    );
-    const expectedSignature = createHmac("sha256", secretBytes)
-      .update(`${svixId}.${svixTimestamp}.${payload}`)
-      .digest("base64");
-
-    for (const signatureEntry of svixSignature.split(" ")) {
-      const [version, signature] = signatureEntry.split(",");
-      if (version !== "v1" || !signature) {
-        continue;
-      }
-
-      const expected = Buffer.from(expectedSignature);
-      const actual = Buffer.from(signature);
-      if (
-        expected.length === actual.length &&
-        timingSafeEqual(actual, expected)
-      ) {
-        return true;
-      }
-    }
-
-    return false;
-  } catch {
-    return false;
-  }
 }

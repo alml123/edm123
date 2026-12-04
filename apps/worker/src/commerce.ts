@@ -104,6 +104,7 @@ export async function createCommercePromotion(
       "x-eilish-timestamp": timestamp,
     },
     method: "POST",
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!response.ok) {
