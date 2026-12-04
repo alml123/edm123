@@ -2579,6 +2579,89 @@ export class MessagingService {
     };
   }
 
+  /**
+   * Resolve send attribution for Resend webhooks / Ermes tracking pixels.
+   * Prefers an existing email_event by message_id, then delivery ledger by
+   * provider_id or idempotency_key.
+   */
+  async resolveEmailSendAttribution(input: {
+    idempotencyKey?: string | null;
+    messageId?: string | null;
+  }) {
+    const messageId =
+      typeof input.messageId === "string" && input.messageId
+        ? input.messageId
+        : null;
+    const idempotencyKey =
+      typeof input.idempotencyKey === "string" && input.idempotencyKey
+        ? input.idempotencyKey
+        : null;
+
+    if (messageId) {
+      const existing = await this.listEmailEvents({ message_id: messageId });
+      const hit = existing[0];
+      if (hit) {
+        return {
+          campaign_id:
+            typeof hit.campaign_id === "string" ? hit.campaign_id : null,
+          flow_run_id:
+            typeof hit.flow_run_id === "string" ? hit.flow_run_id : null,
+          flow_step_key:
+            typeof hit.flow_step_key === "string" ? hit.flow_step_key : null,
+          message_id: messageId,
+          subscriber_email:
+            typeof hit.subscriber_email === "string"
+              ? hit.subscriber_email
+              : null,
+          template_id:
+            typeof hit.template_id === "string" ? hit.template_id : null,
+          template_version_id:
+            typeof hit.template_version_id === "string"
+              ? hit.template_version_id
+              : null,
+        };
+      }
+
+      const [byProvider] = await this.db
+        .select()
+        .from(emailDeliveryLedger)
+        .where(eq(emailDeliveryLedger.providerId, messageId))
+        .limit(1);
+      if (byProvider) {
+        return {
+          campaign_id: byProvider.campaignId ?? null,
+          flow_run_id: byProvider.flowRunId ?? null,
+          flow_step_key: null,
+          message_id: messageId,
+          subscriber_email: byProvider.recipientEmail ?? null,
+          template_id: byProvider.templateId ?? null,
+          template_version_id: byProvider.templateVersionId ?? null,
+        };
+      }
+    }
+
+    if (idempotencyKey) {
+      const [byKey] = await this.db
+        .select()
+        .from(emailDeliveryLedger)
+        .where(eq(emailDeliveryLedger.idempotencyKey, idempotencyKey))
+        .limit(1);
+      if (byKey) {
+        return {
+          campaign_id: byKey.campaignId ?? null,
+          flow_run_id: byKey.flowRunId ?? null,
+          flow_step_key: null,
+          message_id: byKey.providerId ?? null,
+          subscriber_email: byKey.recipientEmail ?? null,
+          template_id: byKey.templateId ?? null,
+          template_version_id: byKey.templateVersionId ?? null,
+        };
+      }
+    }
+
+    return null;
+  }
+
   async logEmailEvent(data: {
     campaign_id?: string | null;
     flow_step_key?: string | null;

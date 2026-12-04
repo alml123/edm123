@@ -112,9 +112,11 @@ export async function POST(request: NextRequest) {
   }
 
   const service = getMessagingService();
-  const existingEvent = (
-    await service.listEmailEvents({ message_id: payload.data.email_id })
-  )[0];
+  // Prefer ledger-backed attribution so delivered/open/click still bind when
+  // the prior `sent` email_event row is missing or unlinked.
+  const attribution = await service.resolveEmailSendAttribution({
+    messageId: payload.data.email_id,
+  });
   const providerEventId = request.headers.get("svix-id");
   const metadata: Record<string, unknown> = {
     from: payload.data.from,
@@ -133,31 +135,16 @@ export async function POST(request: NextRequest) {
   }
 
   await service.logEmailEvent({
-    campaign_id:
-      typeof existingEvent?.campaign_id === "string"
-        ? existingEvent.campaign_id
-        : null,
-    flow_step_key:
-      typeof existingEvent?.flow_step_key === "string"
-        ? existingEvent.flow_step_key
-        : null,
+    campaign_id: attribution?.campaign_id ?? null,
+    flow_step_key: attribution?.flow_step_key ?? null,
     event_type: eventType,
-    flow_run_id:
-      typeof existingEvent?.flow_run_id === "string"
-        ? existingEvent.flow_run_id
-        : null,
+    flow_run_id: attribution?.flow_run_id ?? null,
     message_id: payload.data.email_id,
     metadata,
     provider_event_id: providerEventId,
     subscriber_email: subscriberEmail,
-    template_id:
-      typeof existingEvent?.template_id === "string"
-        ? existingEvent.template_id
-        : null,
-    template_version_id:
-      typeof existingEvent?.template_version_id === "string"
-        ? existingEvent.template_version_id
-        : null,
+    template_id: attribution?.template_id ?? null,
+    template_version_id: attribution?.template_version_id ?? null,
   });
 
   if (payload.type === "email.bounced" || payload.type === "email.complained") {

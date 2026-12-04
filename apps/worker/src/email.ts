@@ -4,6 +4,7 @@ import { Resend } from "resend";
 import {
   type FlowStepEmail,
   type MessageKind,
+  injectEmailEngagementTracking,
   renderHandlebarsTemplate,
 } from "@ermes/core";
 
@@ -144,6 +145,18 @@ export async function sendRenderedEmail(
     }
   }
 
+  const appUrl = process.env.APP_URL?.replace(/\/$/, "");
+  const clickSecret = process.env.PREFERENCE_TOKEN_SECRET || "";
+  const trackedHtml =
+    appUrl && input.html
+      ? injectEmailEngagementTracking(input.html, {
+          clickBaseUrl: `${appUrl}/api/t/click`,
+          openUrl: `${appUrl}/api/t/open`,
+          signingSecret: clickSecret || undefined,
+          trackingKey: input.idempotencyKey,
+        })
+      : input.html;
+
   let result;
   try {
     result = await new Resend(apiKey).emails.send(
@@ -155,7 +168,7 @@ export async function sendRenderedEmail(
               "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             }
           : undefined,
-        html: input.html,
+        html: trackedHtml,
         subject: input.subject,
         text: input.text,
         to: input.subscriberEmail,

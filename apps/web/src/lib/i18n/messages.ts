@@ -96,7 +96,8 @@ export const messages = {
     leaveBlankKeep: "留空则保留已保存的密钥",
     resendWebhook: "Resend Webhook 签名密钥",
     optionalDuringSetup: "配置阶段可选",
-    resendWebhookHint: "请在 Resend 将投递事件发送到",
+    resendWebhookHint:
+      "请在 Resend 订阅 delivered/opened/clicked/bounced/complained，并发送到",
     credsEncrypted: "凭据加密存储，保存后不会再次显示。",
     connectCommerce: "连接电商",
     yourShopifyConnection: "你的 Shopify 连接。",
@@ -344,7 +345,8 @@ export const messages = {
     leaveBlankKeep: "Leave blank to keep the saved key",
     resendWebhook: "Resend webhook signing secret",
     optionalDuringSetup: "optional during setup",
-    resendWebhookHint: "Configure Resend to send delivery events to",
+    resendWebhookHint:
+      "Subscribe Resend to delivered/opened/clicked/bounced/complained and send them to",
     credsEncrypted: "Credentials are encrypted before storage and never shown again.",
     connectCommerce: "CONNECT YOUR COMMERCE",
     yourShopifyConnection: "Your Shopify connection.",
