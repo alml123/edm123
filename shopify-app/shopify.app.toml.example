@@ -5,7 +5,7 @@ application_url = "https://ermes.example.com/onboarding"
 embedded = false
 
 [access_scopes]
-scopes = "read_orders,read_customers,write_customers,read_products,read_inventory,read_discounts,write_discounts,write_app_proxy"
+scopes = "read_orders,read_customers,read_products,write_customers,read_inventory,read_fulfillments,read_discounts,write_discounts,write_app_proxy"
 
 [auth]
 redirect_urls = ["https://ermes.example.com/onboarding"]

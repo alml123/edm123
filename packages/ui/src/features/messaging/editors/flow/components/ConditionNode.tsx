@@ -24,6 +24,9 @@ export interface ConditionNodeData {
   value: string;
   match?: "all" | "any";
   conditions?: ConditionClause[];
+  name?: string;
+  check_event_types_since_start?: string[];
+  exclude_trigger_order?: boolean;
   onDataChange?: (data: Partial<ConditionNodeData>) => void;
 }
 
@@ -84,10 +87,21 @@ export function ConditionNode({ data, selected }: NodeProps) {
 
       <div className="flex items-center gap-2 rounded-t-md border-b border-border bg-muted px-3 py-2">
         <Split className="size-4 text-green-600" />
-        <span className="text-sm font-medium text-foreground">Condition</span>
+        <span className="text-sm font-medium text-foreground">
+          {nodeData.name ||
+            (nodeData.check_event_types_since_start?.includes("order.placed")
+              ? "Has Placed Order?"
+              : "Condition")}
+        </span>
       </div>
 
       <div className="space-y-2 p-3">
+        {nodeData.check_event_types_since_start?.length ? (
+          <p className="rounded-md bg-muted/60 px-2 py-1.5 text-xs text-muted-foreground">
+            Live since start:{" "}
+            {nodeData.check_event_types_since_start.join(", ")}
+          </p>
+        ) : null}
         {conditions.length > 1 ? (
           <Select
             value={match}

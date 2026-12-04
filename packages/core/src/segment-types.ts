@@ -8,7 +8,9 @@ export type SegmentOperator =
   | "in"
   | "less_than"
   | "not_contains"
-  | "not_equals";
+  | "not_equals"
+  | "within_days"
+  | "older_than_days";
 
 export interface SegmentCondition {
   field: string;
@@ -24,6 +26,7 @@ export interface SegmentRuleGroup {
 export function evaluateSegmentRules(
   rules: SegmentRuleGroup,
   profile: Record<string, unknown>,
+  now: Date = new Date(),
 ): boolean {
   if (!rules || !Array.isArray(rules.conditions)) {
     return false;
@@ -63,6 +66,14 @@ export function evaluateSegmentRules(
         return (
           normalizeComparable(actual) !== normalizeComparable(condition.value)
         );
+      case "within_days": {
+        const days = daysSince(actual, now);
+        return days != null && days <= Number(condition.value);
+      }
+      case "older_than_days": {
+        const days = daysSince(actual, now);
+        return days != null && days > Number(condition.value);
+      }
       default:
         return false;
     }
@@ -71,6 +82,17 @@ export function evaluateSegmentRules(
   return rules.match === "any"
     ? rules.conditions.some(evaluate)
     : rules.conditions.every(evaluate);
+}
+
+function daysSince(value: unknown, now: Date): number | null {
+  if (value == null || value === "") {
+    return null;
+  }
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return (now.getTime() - date.getTime()) / (24 * 60 * 60 * 1000);
 }
 
 function normalizeComparable(value: unknown): unknown {

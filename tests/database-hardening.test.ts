@@ -9,8 +9,8 @@ import {
   getDb,
   getPool,
   MessagingService,
-  runMigrations,
 } from "../packages/db/dist/index.js";
+import { runMigrations } from "../packages/db/dist/migrate.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (databaseUrl) {
@@ -31,8 +31,10 @@ test(
     const db = getDb();
     const service = new MessagingService(db);
     const email = `opaque-link-${Date.now()}@example.com`;
+    const storeId = await primaryStoreId();
     const link = await service.createEmailPreferenceLink(email, "unsubscribe", {
       expiresInSeconds: 60,
+      storeId,
     });
 
     assert.match(link.token, /^[A-Za-z0-9_-]{32}$/);
@@ -99,6 +101,7 @@ test(
     );
     const suffix = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const templateId = `template_${suffix}`;
+    const storeId = await primaryStoreId();
     await service.createEmailTemplates([
       {
         _publish: true,
@@ -106,6 +109,7 @@ test(
         id: templateId,
         is_active: true,
         name: "Concurrency fixture",
+        store_id: storeId,
         subject: "Hello",
       },
     ]);
@@ -131,6 +135,7 @@ test(
       Array.from({ length: 6 }, () =>
         service.subscribeWithStatus(subscriptionEmail, {
           source: "concurrent-test",
+          store_id: await primaryStoreId(),
         }),
       ),
     );
@@ -138,11 +143,12 @@ test(
       initialSubscriptions.filter((result) => result.welcomeEligible).length,
       1,
     );
-    await service.unsubscribe(subscriptionEmail);
+    await service.unsubscribe(subscriptionEmail, await primaryStoreId());
     const resubscriptions = await Promise.all(
       Array.from({ length: 6 }, () =>
         service.subscribeWithStatus(subscriptionEmail, {
           source: "concurrent-resubscribe-test",
+          store_id: await primaryStoreId(),
         }),
       ),
     );
@@ -214,6 +220,7 @@ test(
           hours: 16,
           now: smartSendingAt,
           source: `concurrent-flow-${index}`,
+          storeId: await primaryStoreId(),
         }),
       ),
     );
@@ -225,6 +232,7 @@ test(
           hours: 16,
           now: new Date(smartSendingAt.getTime() + 15 * 60 * 60 * 1000),
           source: "too-soon",
+          storeId: await primaryStoreId(),
         })
       ).allowed,
       false,
@@ -236,6 +244,7 @@ test(
           hours: 16,
           now: new Date(smartSendingAt.getTime() + 16 * 60 * 60 * 1000),
           source: "window-elapsed",
+          storeId: await primaryStoreId(),
         })
       ).allowed,
       true,
@@ -278,6 +287,7 @@ test(
         id: `campaign_${suffix}`,
         name: "Snapshot test",
         status: "draft",
+        store_id: await primaryStoreId(),
         subject: "Hello",
         template_id: templateId,
       },
@@ -447,6 +457,7 @@ test(
         id: formId,
         name: "Publishing fixture",
         status: "draft",
+        store_id: await primaryStoreId(),
         type: "popup",
       },
     ]);
@@ -727,6 +738,7 @@ test(
     const flowId = `delete-reentry-flow-${suffix}`;
     const subscription = await service.subscribeWithStatus(email, {
       source: "delete-reentry-test",
+      store_id: await primaryStoreId(),
     });
     await service.createFlowRunSnapshot({
       context: {},
@@ -777,6 +789,7 @@ test(
 
     const recreated = await service.subscribeWithStatus(email, {
       source: "delete-reentry-test",
+      store_id: await primaryStoreId(),
     });
     assert.equal(recreated.welcomeEligible, true);
   },
@@ -801,6 +814,7 @@ test(
           id: welcomeTemplateId,
           is_active: true,
           name: "Existing welcome",
+          store_id: await primaryStoreId(),
           subject: "Existing welcome",
         },
       ]);
@@ -813,6 +827,7 @@ test(
           name: "Existing welcome",
           reentry_mode: "never",
           status: "active",
+          store_id: await primaryStoreId(),
           steps: [
             {
               step_id: "existing-welcome",

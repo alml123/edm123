@@ -7,6 +7,7 @@ export const queueNames = {
   dispatchScheduledCampaigns: "email-campaigns.dispatch-scheduled",
   sendCampaign: "email-campaigns.send",
   sendCampaignRecipient: "email-campaigns.send-recipient",
+  scanInactiveBuyers: "email-flows.scan-inactive-buyers",
 } as const;
 
 export type QueueName = (typeof queueNames)[keyof typeof queueNames];

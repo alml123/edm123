@@ -15,6 +15,7 @@ export { default as TemplatesPage } from "./features/messaging/screens/templates
 export { default as CampaignsPage } from "./features/messaging/screens/campaigns/CampaignsPage";
 export { default as SubscribersPage } from "./features/messaging/screens/subscribers/SubscribersPage";
 export { default as SegmentsPage } from "./features/messaging/screens/segments/SegmentsPage";
+export { default as ListsPage } from "./features/messaging/screens/lists/ListsPage";
 export { default as SuppressionsPage } from "./features/messaging/screens/suppressions/SuppressionsPage";
 export { default as EventsPage } from "./features/messaging/screens/events/EventsPage";
 export { default as RuntimePage } from "./features/messaging/screens/runtime/RuntimePage";

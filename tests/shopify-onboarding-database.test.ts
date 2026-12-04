@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import {
   getPool,
-  runMigrations,
   installationRow,
   saveIntegrations,
 } from "../packages/db/dist/index.js";
+import { runMigrations } from "../packages/db/dist/migrate.js";
 import {
   connectShopify,
   CONNECTOR_SCOPES,

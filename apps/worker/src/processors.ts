@@ -19,6 +19,7 @@ import {
   normalizeEmail,
   queueNames,
   randomAlphanumeric,
+  buildMergeTagContext,
   renderHandlebarsTemplate,
   selectFlowEmailVariant,
   type SendCampaignRecipientJob,
@@ -28,13 +29,14 @@ import {
 } from "@ermes/core";
 import {
   getMessagingService,
-  installationRow,
+  listStores,
   type MessagingService,
 } from "@ermes/db";
 import { EmailDeliveryDisabledError } from "@ermes/core/installation";
 import { withDeliveryGate } from "./delivery-gate.js";
 
 import {
+  addUtmParameters,
   buildEmailForStep,
   buildUnsubscribeFooter,
   insertBeforeBodyClose,
@@ -65,7 +67,8 @@ export async function registerWorkers(logger: Logger) {
     queueNames.dispatchScheduledCampaigns,
     { teamSize: 1 },
     async () => {
-      if (!(await installationRow()).delivery_enabled) return;
+      // Multi-store: do not gate on installation.delivery_enabled. Per-store
+      // delivery is enforced when each campaign/flow send resolves credentials.
       const campaigns = await service.listDueScheduledEmailCampaigns();
       for (const campaign of campaigns) {
         const campaignId = String(campaign.id);
@@ -90,6 +93,70 @@ export async function registerWorkers(logger: Logger) {
   await boss.schedule(
     queueNames.dispatchScheduledCampaigns,
     "* * * * *",
+    null,
+    { tz: "UTC" },
+  );
+
+  await work(
+    boss,
+    queueNames.scanInactiveBuyers,
+    { teamSize: 1 },
+    async () => {
+      const stores = await listStores();
+      for (const store of stores) {
+        const storeId = String(store.id);
+        try {
+          await service.recomputeSubscriberSpend({ storeId });
+          await service.recomputeSubscriberEngagement({ storeId });
+          // Consumable win-back entry: 90 days since last order.
+          const result = await service.scanInactiveBuyersForWinback({
+            inactiveAfterDays: 90,
+            storeId,
+            limit: 250,
+          });
+          if (result.scanned > 0) {
+            logger.info(
+              {
+                storeId,
+                scanned: result.scanned,
+                triggered: result.triggered,
+                skipped: result.skipped,
+              },
+              "inactive buyer win-back scan",
+            );
+          }
+          const sunset = await service.scanSunsetCandidates({
+            storeId,
+            unengagedDays: 180,
+            minEmailsReceived: 5,
+            limit: 100,
+          });
+          if (sunset.scanned > 0) {
+            logger.info({ storeId, ...sunset }, "sunset candidate scan");
+          }
+          const suppressed = await service.completeSunsetSuppressions({
+            storeId,
+            graceDays: 14,
+            limit: 200,
+          });
+          if (suppressed.suppressed > 0) {
+            logger.info(
+              { storeId, ...suppressed },
+              "sunset non-responders suppressed",
+            );
+          }
+        } catch (error) {
+          logger.error(
+            { err: error, storeId },
+            "inactive buyer scan failed for store",
+          );
+        }
+      }
+    },
+  );
+  await boss.schedule(
+    queueNames.scanInactiveBuyers,
+    "15 3 * * *",
     null,
     { tz: "UTC" },
   );
@@ -163,8 +230,11 @@ async function work<T>(
         continue;
       }
       await withDeliveryGate({
-        enabled: async () =>
-          Boolean((await installationRow()).delivery_enabled),
+        // Always enter the handler; store-scoped sends throw
+        // EmailDeliveryDisabledError when that store's delivery is off, and
+        // withDeliveryGate defers those. Installation-level delivery_enabled
+        // must not block other stores that have delivery on.
+        enabled: async () => true,
         run: () => handler(job),
         defer: async () => {
           const next = await boss.send(queueName, job.data as object, {
@@ -214,16 +284,55 @@ async function processCommerceEvent(
   let newsletterWelcomeEligible = true;
   if (envelope.type === "newsletter.subscribed") {
     const email = getEventRecipient(envelope);
+    const shopDomain =
+      stringValue(envelope.context.shop_domain) ??
+      stringValue(envelope.payload.shop_domain) ??
+      stringValue(envelope.context.shop) ??
+      stringValue(envelope.payload.shop);
+    const storeId =
+      stringValue(envelope.context.store_id) ??
+      stringValue(envelope.payload.store_id) ??
+      stringValue(envelope.context.storeId);
     if (email && envelope.payload.subscription_recorded === true) {
       // Native storefront subscriptions and their outbox event commit together.
       // Replaying that event must never resubscribe a later opt-out.
-      const current = (await service.listEmailSubscribers({ email }))[0];
+      const scopedStoreId =
+        storeId ??
+        (shopDomain
+          ? await import("@ermes/db").then(({ resolveStoreId }) =>
+              resolveStoreId({
+                shopDomain,
+                fallbackToPrimary: false,
+              }).catch(() => undefined),
+            )
+          : undefined);
+      const current = scopedStoreId
+        ? (
+            await service.listEmailSubscribers({
+              email,
+              store_id: scopedStoreId,
+            })
+          )[0]
+        : undefined;
+      // Compare Date values directly. `String(date)` drops milliseconds and
+      // falsely skips welcome when subscribed_at is not on a whole second.
+      const subscribedAtMs = new Date(
+        current?.subscribed_at as string | Date,
+      ).getTime();
+      const eventSubscribedAtMs = new Date(
+        String(envelope.payload.subscribed_at ?? ""),
+      ).getTime();
       newsletterWelcomeEligible = Boolean(
         current?.subscribed &&
-        new Date(String(current.subscribed_at)).getTime() ===
-          new Date(String(envelope.payload.subscribed_at)).getTime(),
+          Number.isFinite(subscribedAtMs) &&
+          subscribedAtMs === eventSubscribedAtMs,
       );
     } else if (email) {
+      if (!storeId && !shopDomain) {
+        throw new Error(
+          `newsletter.subscribed event ${envelope.eventId} missing store/shop scope`,
+        );
+      }
       const subscribed = await service.subscribeWithStatus(email, {
         first_name:
           stringValue(envelope.context.first_name) ??
@@ -232,6 +341,10 @@ async function processCommerceEvent(
           stringValue(envelope.context.source) ??
           stringValue(envelope.payload.source) ??
           `${envelope.source}-event`,
+        ...(storeId ? { store_id: storeId } : {}),
+        properties: {
+          ...(shopDomain ? { shopify_shop: shopDomain } : {}),
+        },
       });
       newsletterWelcomeEligible = subscribed.welcomeEligible;
     }
@@ -624,7 +737,15 @@ async function executeStep(
         startAfter,
       });
     } else if (step.type === "condition") {
-      await executeConditionStep(step, run, steps, data.flowRunId, stepPath);
+      await executeConditionStep(
+        service,
+        step,
+        run,
+        steps,
+        data.flowRunId,
+        stepPath,
+        logger,
+      );
     } else if (step.type === "discount") {
       await executeDiscountStep(service, step, run, stepPath, logger);
       await queueNextSnapshotStep(steps, data.flowRunId, stepPath);
@@ -657,16 +778,61 @@ async function executeEmailStep(
     return;
   }
 
-  const context = {
+  const flow = await service.retrieveEmailFlow(String(run.flow_id));
+  const flowStoreId =
+    typeof flow.store_id === "string" ? flow.store_id : undefined;
+  if (!flowStoreId) {
+    throw new Error(`Flow ${run.flow_id} is missing store_id (hard isolation)`);
+  }
+  const subscriberEmail = normalizeEmail(String(run.subscriber_email));
+  const runContext = {
     ...((run.context as Record<string, unknown>) ?? {}),
-    ...(await service.getEmailTemplateBrandContext()),
+  };
+  const subscriber = (
+    await service.listEmailSubscribers({
+      email: subscriberEmail,
+      store_id: flowStoreId,
+    })
+  )[0];
+  const mergeTags = buildMergeTagContext({
+    email: subscriberEmail,
+    first_name:
+      (typeof subscriber?.first_name === "string"
+        ? subscriber.first_name
+        : undefined) ??
+      (typeof runContext.first_name === "string"
+        ? runContext.first_name
+        : undefined),
+    last_name:
+      (typeof subscriber?.last_name === "string"
+        ? subscriber.last_name
+        : undefined) ??
+      (typeof runContext.last_name === "string"
+        ? runContext.last_name
+        : undefined),
+    properties:
+      subscriber?.properties && typeof subscriber.properties === "object"
+        ? (subscriber.properties as Record<string, unknown>)
+        : undefined,
+    event: {
+      ...(typeof runContext.event === "object" && runContext.event
+        ? (runContext.event as Record<string, unknown>)
+        : {}),
+      ...runContext,
+    },
+  });
+  const context: Record<string, unknown> = {
+    ...runContext,
+    ...mergeTags,
+    current_year: String(new Date().getFullYear()),
+    ...(await service.getEmailTemplateBrandContext(flowStoreId)),
   };
   const messageKind =
     context.__message_kind === "transactional" ? "transactional" : "marketing";
-  const subscriberEmail = normalizeEmail(String(run.subscriber_email));
   const suppression = await service.getSuppressionState(
     subscriberEmail,
     messageKind,
+    flowStoreId,
   );
   if (!suppression.allowed) {
     await logFlowEmailSkip(service, {
@@ -711,12 +877,18 @@ async function executeEmailStep(
     const since = Number.isNaN(occurredAt.getTime())
       ? runStartedAt
       : occurredAt;
+    const triggerOrderId = String(context.order_id ?? "") || undefined;
     const excludedBy = await service.findCommerceEventSince({
       email: subscriberEmail,
       eventTypes: excludedEventTypes,
       orderId: step.skip_if_event_types_since_start_order_scoped
-        ? String(context.order_id ?? "") || undefined
+        ? triggerOrderId
         : undefined,
+      // Post-purchase / order-triggered runs must not treat the trigger order
+      // as a “new order since start” stop signal.
+      excludeOrderId: step.skip_if_event_types_since_start_order_scoped
+        ? undefined
+        : triggerOrderId,
       since,
     });
     if (excludedBy) {
@@ -768,13 +940,16 @@ async function executeEmailStep(
   let oneClickUnsubscribeUrl: string | undefined;
   let unsubscribeUrl: string | undefined;
   if (messageKind === "marketing") {
-    const links = await createUnsubscribeLinks(service, subscriberEmail);
+    const links = await createUnsubscribeLinks(
+      service,
+      subscriberEmail,
+      flowStoreId,
+    );
     unsubscribeUrl = links.confirmationUrl;
     oneClickUnsubscribeUrl = links.oneClickUrl;
     html = insertBeforeBodyClose(html, buildUnsubscribeFooter(unsubscribeUrl));
   }
 
-  const flow = await service.retrieveEmailFlow(String(run.flow_id));
   const delivery = await sendRenderedEmail(service, {
     context,
     flowRunId: String(run.id),
@@ -822,14 +997,46 @@ async function executeEmailStep(
 }
 
 async function executeConditionStep(
+  service: MessagingService,
   step: FlowStepCondition,
   run: Record<string, unknown>,
   steps: FlowStep[],
   flowRunId: string,
   stepPath: string,
+  logger: Logger,
 ) {
   const context = (run.context as Record<string, unknown>) ?? {};
-  const matches = evaluateFlowCondition(step, context);
+  let matches = evaluateFlowCondition(step, context);
+
+  const eventTypes = step.check_event_types_since_start ?? [];
+  if (eventTypes.length > 0) {
+    const subscriberEmail = normalizeEmail(String(run.email ?? ""));
+    const occurredAt = new Date(String(context.occurred_at ?? ""));
+    const runStartedAt = new Date(String(run.started_at));
+    const since = Number.isNaN(occurredAt.getTime())
+      ? runStartedAt
+      : occurredAt;
+    const triggerOrderId = String(context.order_id ?? "") || undefined;
+    const excludeTriggerOrder = step.exclude_trigger_order !== false;
+    const found = await service.findCommerceEventSince({
+      email: subscriberEmail,
+      eventTypes,
+      excludeOrderId: excludeTriggerOrder ? triggerOrderId : undefined,
+      since,
+    });
+    matches = Boolean(found);
+    logger.info(
+      {
+        eventTypes,
+        flowRunId,
+        matches,
+        stepPath,
+        subscriberEmail,
+      },
+      "evaluated live event condition",
+    );
+  }
+
   const branch = matches ? step.true_branch : step.false_branch;
   const branchName = matches ? "true" : "false";
 
@@ -992,7 +1199,18 @@ async function sendCampaignRecipient(
     const revision = await service.retrieveEmailCampaignRevision(revisionId);
     const template = await service.resolveCampaignRevisionTemplate(revisionId);
     const email = normalizeEmail(String(recipient.email));
-    const suppression = await service.getSuppressionState(email, "marketing");
+    const campaignStoreId =
+      typeof campaign.store_id === "string" ? campaign.store_id : undefined;
+    if (!campaignStoreId) {
+      throw new Error(
+        `Campaign ${data.campaignId} is missing store_id (hard isolation)`,
+      );
+    }
+    const suppression = await service.getSuppressionState(
+      email,
+      "marketing",
+      campaignStoreId,
+    );
     if (!suppression.allowed) {
       await service.completeCampaignRecipient(data.recipientId, "skipped");
       await finalizeCampaignFromRecipients(service, data.campaignId);
@@ -1005,25 +1223,62 @@ async function sendCampaignRecipient(
           .catch(() => null)
       : null;
     const runtime = await service.getRuntimeSettings();
+    const revisionContext =
+      (revision.context as Record<string, unknown> | null) ?? {};
+    const mergeTags = buildMergeTagContext({
+      email,
+      first_name:
+        typeof subscriber?.first_name === "string"
+          ? subscriber.first_name
+          : undefined,
+      last_name:
+        typeof subscriber?.last_name === "string"
+          ? subscriber.last_name
+          : undefined,
+      properties:
+        subscriber?.properties && typeof subscriber.properties === "object"
+          ? (subscriber.properties as Record<string, unknown>)
+          : undefined,
+      event: revisionContext,
+    });
     const context = {
       ...brandTemplateContext(),
-      ...((revision.context as Record<string, unknown> | null) ?? {}),
-      email,
-      first_name: subscriber?.first_name ?? "",
-      last_name: subscriber?.last_name ?? "",
-      ...(await service.getEmailTemplateBrandContext(runtime)),
+      ...revisionContext,
+      ...mergeTags,
+      current_year: String(new Date().getFullYear()),
+      ...(await service.getEmailTemplateBrandContext(runtime, campaignStoreId)),
     };
     const subject = renderHandlebarsTemplate(
       String(revision.subject || template.subject),
       context,
     );
-    const links = await createUnsubscribeLinks(service, email);
+    const links = await createUnsubscribeLinks(service, email, campaignStoreId);
     const unsubscribeUrl = links.confirmationUrl;
     const oneClickUnsubscribeUrl = links.oneClickUrl;
-    const html = insertBeforeBodyClose(
+    let html = insertBeforeBodyClose(
       renderHandlebarsTemplate(String(template.html_content), context),
       buildUnsubscribeFooter(unsubscribeUrl),
     );
+    const utm =
+      revision.utm && typeof revision.utm === "object"
+        ? (revision.utm as Record<string, unknown>)
+        : null;
+    if (utm?.enable_utm) {
+      html = addUtmParameters(html, {
+        utm_campaign:
+          typeof utm.utm_campaign === "string" && utm.utm_campaign
+            ? utm.utm_campaign
+            : String(campaign.name || data.campaignId),
+        utm_medium:
+          typeof utm.utm_medium === "string" && utm.utm_medium
+            ? utm.utm_medium
+            : "email",
+        utm_source:
+          typeof utm.utm_source === "string" && utm.utm_source
+            ? utm.utm_source
+            : "campaign",
+      });
+    }
     const text =
       typeof template.text_content === "string"
         ? renderHandlebarsTemplate(template.text_content, context)
@@ -1192,10 +1447,12 @@ function brandTemplateContext() {
 async function createUnsubscribeLinks(
   service: MessagingService,
   email: string,
+  storeId: string,
 ) {
   const { token } = await service.createEmailPreferenceLink(
     email,
     "unsubscribe",
+    { storeId },
   );
   const base = process.env.APP_URL;
   if (!base) throw new Error("APP_URL is required for unsubscribe links");

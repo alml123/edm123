@@ -2,17 +2,20 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   getMessagingService,
+  getPool,
   installationRow,
   resolveStoreId,
 } from "@ermes/db";
 import { isDisposableEmail, isValidEmail } from "@ermes/core/validation";
-import { opaqueKey } from "./security.js";
+import { identityId, opaqueKey } from "./security.js";
 import { bindCart } from "./recovery.js";
 import {
+  acceptEvent,
   transaction,
   stableId,
   persistEvent,
   requireConnector,
+  emailOf,
 } from "./store.js";
 import type { Json } from "./client.js";
 
@@ -109,7 +112,10 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
   await requireConnector(shop);
   await validateForm(shop, p);
   const settings = await installationRow();
-  const storeId = await resolveStoreId({ shopDomain: shop });
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    fallbackToPrimary: false,
+  });
   return transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
       `shopify-subscriber:${storeId}:${p.email}`,
@@ -146,15 +152,16 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
         [id, now, p.first_name ?? null],
       );
     await db.query(
-      "UPDATE message_suppression SET active=false WHERE email=$1 AND reason='unsubscribe' AND channel='email'",
-      [p.email],
+      "UPDATE message_suppression SET active=false WHERE email=$1 AND reason='unsubscribe' AND channel='email' AND store_id=$2",
+      [p.email, storeId],
     );
     await db.query(
-      "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata) VALUES($1,'subscribed','storefront-form',$2,$3)",
+      "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata,store_id) VALUES($1,'subscribed','storefront-form',$2,$3,$4)",
       [
         p.email,
         now,
         { form_id: p.form_id, form_version_id: p.form_version_id },
+        storeId,
       ],
     );
     if (welcome) {
@@ -163,7 +170,7 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
         type: "newsletter.subscribed",
         eventId: `newsletter.subscribed:${id}:${now.toISOString()}`,
         occurredAt: now.toISOString(),
-        context: { email: p.email },
+        context: { email: p.email, shop_domain: shop, store_id: storeId },
         payload: {
           subscription_recorded: true,
           email: p.email,
@@ -171,6 +178,8 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
           subscribed_at: now.toISOString(),
           store_name: settings.merchant?.storeName ?? "",
           store_url: settings.merchant?.storefrontUrl ?? `https://${shop}`,
+          shop_domain: shop,
+          store_id: storeId,
         },
       });
     }
@@ -223,4 +232,58 @@ export async function storefrontEvent(shop: string, input: unknown) {
       );
   });
   return { success: true };
+}
+
+const productViewedSchema = z.object({
+  email: z.string().email().max(320).optional(),
+  identity_token: z.string().max(150).optional(),
+  event_id: z.string().min(8).max(120).optional(),
+  product_id: z.union([z.string().min(1).max(120), z.number()]),
+  product_title: z.string().max(500).optional(),
+  variant_id: z.union([z.string().max(120), z.number()]).optional(),
+  occurred_at: z.string().datetime({ offset: true }).optional(),
+});
+
+/** Ingest browse/product-view events for browse-abandonment flows. */
+export async function storefrontProductViewed(shop: string, input: unknown) {
+  const parsed = productViewedSchema.safeParse(input);
+  if (!parsed.success) throw new StorefrontError("Invalid product view event");
+  await requireConnector(shop);
+  let email = emailOf(parsed.data.email);
+  if (!email && parsed.data.identity_token) {
+    const id = identityId(parsed.data.identity_token);
+    if (id) {
+      const row = (
+        await getPool().query(
+          "SELECT email FROM shopify_recovery WHERE id=$1 AND shop_domain=$2 AND email IS NOT NULL LIMIT 1",
+          [id, shop],
+        )
+      ).rows[0];
+      email = emailOf(row?.email);
+    }
+  }
+  if (!email) return { success: true, accepted: false };
+  const productId = String(parsed.data.product_id);
+  const variantId =
+    parsed.data.variant_id == null ? null : String(parsed.data.variant_id);
+  const occurredAt =
+    parsed.data.occurred_at ?? new Date().toISOString();
+  const eventId =
+    parsed.data.event_id ??
+    `product.viewed:shopify:${shop}:${productId}:${variantId ?? "none"}:${email}:${occurredAt.slice(0, 16)}`;
+  await acceptEvent({
+    context: { email, shop_domain: shop },
+    eventId,
+    occurredAt,
+    payload: {
+      email,
+      product_id: productId,
+      product_title: parsed.data.product_title ?? null,
+      shop_domain: shop,
+      variant_id: variantId,
+    },
+    source: "shopify",
+    type: "product.viewed",
+  });
+  return { success: true, accepted: true };
 }

@@ -142,10 +142,8 @@ function FlowCanvasInner({
     [onNodeSelect],
   );
 
-  // Handle pane click to deselect
-  const handlePaneClick = useCallback(() => {
-    onNodeSelect?.(null);
-  }, [onNodeSelect]);
+  // Keep the inspector open on empty-canvas clicks so email preview stays visible.
+  const handlePaneClick = useCallback(() => {}, []);
 
   const onDrop = useCallback(
     (event: DragEvent) => {

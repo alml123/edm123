@@ -19,6 +19,16 @@ test("persistent suppression is checked whenever the popup tries to open", () =>
   assert.equal(session.canOpen(false), true);
 });
 
+test("soft dismiss can allow the sidebar teaser to reopen the popup", () => {
+  const session = createPopupSessionState();
+
+  session.dismiss();
+  assert.equal(session.canOpen(), false);
+  session.allowReopen();
+  assert.equal(session.canOpen(), true);
+  assert.equal(session.canOpen(true), false);
+});
+
 test("the generated popup asset is a valid classic browser script", () => {
   const asset = readFileSync(
     new URL(

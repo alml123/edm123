@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import {
   getPool,
-  runMigrations,
   listImageAssets,
   saveImageAsset,
   saveIntegrations,
   getCredential,
   installationStatus,
 } from "../packages/db/dist/index.js";
+import { runMigrations } from "../packages/db/dist/migrate.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (databaseUrl) process.env.DATABASE_URL = databaseUrl;
