@@ -542,8 +542,13 @@ export async function dispatchRecoveries(
       type,
       eventId: `${type}:shopify:${row.id}`,
       occurredAt: row.last_activity_at.toISOString(),
-      context: { email: row.email },
-      payload: { ...payload, email: row.email, shopify_recovery_id: row.id },
+      context: { email: row.email, shop_domain: row.shop_domain },
+      payload: {
+        ...payload,
+        email: row.email,
+        shopify_recovery_id: row.id,
+        shop_domain: row.shop_domain,
+      },
     });
     await getPool().query(
       "UPDATE shopify_recovery SET emitted_at=$2 WHERE id=$1",

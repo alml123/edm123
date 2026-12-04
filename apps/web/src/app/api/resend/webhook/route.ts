@@ -1,10 +1,13 @@
-import { getCredential } from "@ermes/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { NextResponse, type NextRequest } from "next/server";
 
 import { normalizeEmail } from "@ermes/core/validation";
-import { getMessagingService } from "@ermes/db";
+import {
+  getCredential,
+  getMessagingService,
+  listResendWebhookSecrets,
+} from "@ermes/db";
 
 export const dynamic = "force-dynamic";
 
@@ -47,23 +50,30 @@ const resendEventMap: Record<
 
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
-  const webhookSecret =
-    (await getCredential("resendWebhookSecret")) ||
-    process.env.RESEND_WEBHOOK_SECRET;
+  const headers = {
+    svixId: request.headers.get("svix-id") ?? undefined,
+    svixSignature: request.headers.get("svix-signature") ?? undefined,
+    svixTimestamp: request.headers.get("svix-timestamp") ?? undefined,
+  };
   const isProduction = process.env.NODE_ENV === "production";
+  const secrets = [
+    ...new Set(
+      [
+        await getCredential("resendWebhookSecret"),
+        process.env.RESEND_WEBHOOK_SECRET,
+        ...(await listResendWebhookSecrets()),
+      ].filter((value): value is string => Boolean(value)),
+    ),
+  ];
 
-  if (
-    !verifyWebhookSignature(
-      rawBody,
-      {
-        svixId: request.headers.get("svix-id") ?? undefined,
-        svixSignature: request.headers.get("svix-signature") ?? undefined,
-        svixTimestamp: request.headers.get("svix-timestamp") ?? undefined,
-      },
-      webhookSecret,
-      isProduction,
-    )
-  ) {
+  const accepted =
+    secrets.length === 0
+      ? verifyWebhookSignature(rawBody, headers, undefined, isProduction)
+      : secrets.some((secret) =>
+          verifyWebhookSignature(rawBody, headers, secret, isProduction),
+        );
+
+  if (!accepted) {
     return NextResponse.json(
       { message: "Invalid webhook signature" },
       { status: 401 },
@@ -112,9 +122,9 @@ export async function POST(request: NextRequest) {
   }
 
   const service = getMessagingService();
-  const existingEvent = (
-    await service.listEmailEvents({ message_id: payload.data.email_id })
-  )[0];
+  const attribution = await service.resolveEmailSendAttribution({
+    messageId: payload.data.email_id,
+  });
   const providerEventId = request.headers.get("svix-id");
   const metadata: Record<string, unknown> = {
     from: payload.data.from,
@@ -133,44 +143,46 @@ export async function POST(request: NextRequest) {
   }
 
   await service.logEmailEvent({
-    campaign_id:
-      typeof existingEvent?.campaign_id === "string"
-        ? existingEvent.campaign_id
-        : null,
-    flow_step_key:
-      typeof existingEvent?.flow_step_key === "string"
-        ? existingEvent.flow_step_key
-        : null,
+    campaign_id: attribution?.campaign_id ?? null,
+    flow_step_key: attribution?.flow_step_key ?? null,
     event_type: eventType,
-    flow_run_id:
-      typeof existingEvent?.flow_run_id === "string"
-        ? existingEvent.flow_run_id
-        : null,
+    flow_run_id: attribution?.flow_run_id ?? null,
     message_id: payload.data.email_id,
     metadata,
     provider_event_id: providerEventId,
     subscriber_email: subscriberEmail,
-    template_id:
-      typeof existingEvent?.template_id === "string"
-        ? existingEvent.template_id
-        : null,
-    template_version_id:
-      typeof existingEvent?.template_version_id === "string"
-        ? existingEvent.template_version_id
-        : null,
+    template_id: attribution?.template_id ?? null,
+    template_version_id: attribution?.template_version_id ?? null,
   });
 
   if (payload.type === "email.bounced" || payload.type === "email.complained") {
     const issueType =
       payload.type === "email.bounced" ? "bounced" : "complained";
+    const storeId = await resolveStoreIdForResendEvent(service, {
+      campaignId: attribution?.campaign_id ?? null,
+      flowRunId: attribution?.flow_run_id ?? null,
+      from: payload.data.from,
+      subscriberEmail,
+    });
+    if (!storeId) {
+      return NextResponse.json({
+        event_logged: eventType,
+        received: true,
+        suppression_skipped: "store_id unresolved",
+      });
+    }
     await service.recordSuppression(
       subscriberEmail,
       issueType === "bounced" ? "bounce" : "complaint",
       "resend",
+      storeId,
     );
 
     const subscriber = (
-      await service.listEmailSubscribers({ email: subscriberEmail })
+      await service.listEmailSubscribers({
+        email: subscriberEmail,
+        store_id: storeId,
+      })
     )[0];
     if (subscriber) {
       const properties =
@@ -195,6 +207,51 @@ export function GET() {
     message: "Resend webhook endpoint active",
     status: "ok",
   });
+}
+
+async function resolveStoreIdForResendEvent(
+  service: ReturnType<typeof getMessagingService>,
+  input: {
+    campaignId: string | null;
+    flowRunId: string | null;
+    from: string;
+    subscriberEmail: string;
+  },
+) {
+  if (input.campaignId) {
+    const campaign = await service
+      .retrieveEmailCampaign(input.campaignId)
+      .catch(() => null);
+    if (typeof campaign?.store_id === "string") return campaign.store_id;
+  }
+  if (input.flowRunId) {
+    const run = await service
+      .retrieveEmailFlowRun(input.flowRunId)
+      .catch(() => null);
+    if (typeof run?.flow_id === "string") {
+      const flow = await service
+        .retrieveEmailFlow(String(run.flow_id))
+        .catch(() => null);
+      if (typeof flow?.store_id === "string") return flow.store_id;
+    }
+  }
+  const fromEmail = input.from.match(/<([^>]+)>/)?.[1] ?? input.from;
+  const stores = await import("@ermes/db").then(({ listStores }) =>
+    listStores(),
+  );
+  const matched = stores.filter(
+    (store) =>
+      store.merchant?.senderEmail &&
+      store.merchant.senderEmail.toLowerCase() === fromEmail.toLowerCase(),
+  );
+  if (matched.length === 1) return matched[0].id;
+  const subscribers = await service.listEmailSubscribers({
+    email: input.subscriberEmail,
+  });
+  if (subscribers.length === 1 && typeof subscribers[0].store_id === "string") {
+    return subscribers[0].store_id;
+  }
+  return undefined;
 }
 
 function verifyWebhookSignature(

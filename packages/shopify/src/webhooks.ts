@@ -48,9 +48,15 @@ export const WEBHOOK_TOPICS = new Set([
 export async function receiveWebhook(body: Buffer, headers: Headers) {
   if (body.length > 2 * 1024 * 1024)
     throw new Error("Shopify webhook is too large");
-  const credentials = await loadShopifyCredentials();
+  // Multi-store: verify with the destination shop's own app secret, not the
+  // legacy singleton installation row (which may belong to a different store).
+  const shopDomain = (headers.get("x-shopify-shop-domain") ?? "").toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopDomain))
+    throw new Error("Invalid Shopify signature");
+  const credentials = await loadShopifyCredentials(shopDomain);
   if (
-    headers.get("x-shopify-shop-domain") !== credentials.shop ||
+    !credentials.clientSecret ||
+    credentials.shop.toLowerCase() !== shopDomain ||
     !verifyWebhook(
       body,
       headers.get("x-shopify-hmac-sha256") ?? "",
@@ -185,7 +191,15 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
         `query ErmesSyncOrder($id:ID!){order(id:$id){${ORDER_FIELDS}}}`,
         { id: orderId },
       );
-      if (data.order) await saveObject(shop, "order", data.order);
+      if (data.order) {
+        await saveObject(shop, "order", data.order);
+        const orderEmail = emailOf(data.order.email);
+        if (orderEmail) {
+          await getMessagingService().recomputeSubscriberSpend({
+            email: orderEmail,
+          });
+        }
+      }
     }
   }
   if (topic.startsWith("fulfillments/") && p.order_id) {
@@ -245,6 +259,7 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
     context: {
       email,
       first_name: p.customer?.first_name ?? p.destination?.first_name ?? "",
+      shop_domain: shop,
     },
     payload: {
       email,
@@ -264,6 +279,7 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
       tracking_number: p.tracking_number ?? p.tracking_numbers?.[0],
       tracking_url: p.tracking_url ?? p.tracking_urls?.[0],
       tracking_company: p.tracking_company,
+      shop_domain: shop,
     },
   });
 }

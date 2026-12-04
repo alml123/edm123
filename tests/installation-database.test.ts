@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import {
   getPool,
-  runMigrations,
   createFirstAdmin,
   sessionAdmin,
   revokeSession,
@@ -13,6 +12,7 @@ import {
   deliveryCredentials,
   getMessagingService,
 } from "../packages/db/dist/index.js";
+import { runMigrations } from "../packages/db/dist/migrate.js";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (databaseUrl) process.env.DATABASE_URL = databaseUrl;
 after(async () => {

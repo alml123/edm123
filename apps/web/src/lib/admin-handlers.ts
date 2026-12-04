@@ -3,8 +3,10 @@ import { Resend } from "resend";
 import { z } from "zod";
 
 import {
+  COMMON_MERGE_TAG_EXAMPLES,
   SIGNUP_FORM_SCHEMA_VERSION,
   TRIGGER_CATALOG,
+  buildMergeTagContext,
   resolveFlowMessageKind,
   type SegmentRuleGroup,
 } from "@ermes/core";
@@ -125,6 +127,13 @@ const resources = {
     retrieve: "retrieveEmailProductWatch",
     update: "updateEmailProductWatches",
   },
+  "email-lists": {
+    create: "createEmailLists",
+    delete: "deleteEmailLists",
+    list: "listEmailLists",
+    retrieve: "retrieveEmailList",
+    update: "updateEmailLists",
+  },
   "email-segments": {
     create: "createEmailSegments",
     delete: "deleteEmailSegments",
@@ -177,13 +186,56 @@ export async function dispatchAdminGET(
 
     if (path[0] === "analytics") {
       const range = getAnalyticsRange(request.nextUrl.searchParams);
+      const storeId =
+        request.nextUrl.searchParams.get("store_id") ?? undefined;
       return NextResponse.json({
-        analytics: await service.getDeliverabilityAnalytics(range),
+        analytics: await service.getDeliverabilityAnalytics({
+          ...range,
+          storeId,
+        }),
+      });
+    }
+
+    if (path[0] === "sales-analytics") {
+      const range = getAnalyticsRange(request.nextUrl.searchParams);
+      const storeId =
+        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const windowDays = Number(
+        request.nextUrl.searchParams.get("attribution_window_days") || 5,
+      );
+      return NextResponse.json({
+        sales: await service.getSalesAnalytics({
+          attributionWindowDays: windowDays,
+          from: range.from,
+          storeId,
+          to: range.to,
+        }),
+      });
+    }
+
+    if (path[0] === "performance-summary") {
+      const range = getAnalyticsRange(request.nextUrl.searchParams);
+      const storeId =
+        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const windowDays = Number(
+        request.nextUrl.searchParams.get("attribution_window_days") || 5,
+      );
+      return NextResponse.json({
+        performance: await service.getPerformanceSummary({
+          attributionWindowDays: windowDays,
+          from: range.from,
+          storeId,
+          to: range.to,
+        }),
       });
     }
 
     if (path[0] === "dashboard") {
-      return NextResponse.json({ stats: await service.getDashboardStats() });
+      const storeId =
+        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      return NextResponse.json({
+        stats: await service.getDashboardStats(storeId),
+      });
     }
 
     if (path[0] === "settings") {
@@ -211,18 +263,72 @@ export async function dispatchAdminGET(
       return NextResponse.json({ tags: await service.getAllTags(storeId) });
     }
 
+    if (
+      path[0] === "email-lists" &&
+      path[1] &&
+      path[2] === "members" &&
+      path.length === 3
+    ) {
+      return NextResponse.json({
+        members: await service.listEmailListMembers(path[1], {
+          limit: Number(request.nextUrl.searchParams.get("limit") || 100),
+        }),
+      });
+    }
+
+    if (path[0] === "email-subscribers" && path.length === 1) {
+      const params = request.nextUrl.searchParams;
+      const storeId = params.get("store_id") ?? undefined;
+      const q = params.get("q") ?? undefined;
+      const limit = params.get("limit");
+      const offset = params.get("offset");
+      const subscribedParam = params.get("subscribed");
+      // Paginated list avoids shipping the full ~5MB subscriber dump to the browser.
+      if (limit != null || offset != null || q != null) {
+        return NextResponse.json(
+          await service.listEmailSubscribersPage({
+            limit: limit ? Number(limit) : undefined,
+            offset: offset ? Number(offset) : undefined,
+            q,
+            store_id: storeId,
+            subscribed:
+              subscribedParam === "true"
+                ? true
+                : subscribedParam === "false"
+                  ? false
+                  : undefined,
+          }),
+        );
+      }
+      // Legacy unpaginated list — keep a hard cap so Safari/Chrome do not OOM.
+      const page = await service.listEmailSubscribersPage({
+        limit: 200,
+        offset: 0,
+        store_id: storeId,
+      });
+      return NextResponse.json({
+        email_subscribers: page.email_subscribers,
+        truncated: page.total > page.email_subscribers.length,
+        total: page.total,
+      });
+    }
+
     if (path[0] === "email-subscribers" && path[1] && path[2] === "timeline") {
       return NextResponse.json(await service.getSubscriberTimeline(path[1]));
     }
 
     if (path[0] === "email-templates" && path[2] === "preview") {
       const template = await service.retrieveEmailTemplate(path[1]);
+      const templateStoreId =
+        typeof template.store_id === "string" ? template.store_id : undefined;
       const defaultContext = {
         ...defaultTemplateContext,
-        ...(await service.getEmailTemplateBrandContext()),
+        current_year: String(new Date().getFullYear()),
+        ...(await service.getEmailTemplateBrandContext(templateStoreId)),
       };
       return NextResponse.json({
         available_variables: Object.keys(defaultContext),
+        common_merge_tags: COMMON_MERGE_TAG_EXAMPLES,
         default_context: defaultContext,
         template: {
           category: template.category,
@@ -271,15 +377,61 @@ export async function dispatchAdminPOST(
     const body = await parseBody(request);
     const service = getMessagingService();
 
+    if (path[0] === "sales-analytics" && path[1] === "recompute") {
+      const storeId =
+        typeof body.store_id === "string" ? body.store_id : undefined;
+      await service.recomputeSubscriberSpend({ storeId });
+      const range = {
+        from: new Date(Date.now() - 90 * 86400000),
+        to: new Date(),
+      };
+      const sales = await service.getSalesAnalytics({
+        attributionWindowDays: 5,
+        from: range.from,
+        persistAttribution: true,
+        storeId,
+        to: range.to,
+      });
+      return NextResponse.json({ ok: true, sales });
+    }
+
     if (path[0] === "email-templates" && path[1] && path[2] === "preview") {
       const template = await service.retrieveEmailTemplate(path[1]);
+      const templateStoreId =
+        typeof template.store_id === "string" ? template.store_id : undefined;
+      const bodyContext =
+        (body.context as Record<string, unknown> | undefined) ?? {};
       const contextData = {
         ...defaultTemplateContext,
-        ...((body.context as Record<string, unknown> | undefined) ?? {}),
-        ...(await service.getEmailTemplateBrandContext()),
+        ...bodyContext,
+        ...buildMergeTagContext({
+          email:
+            typeof bodyContext.email === "string"
+              ? bodyContext.email
+              : String(defaultTemplateContext.email),
+          first_name:
+            typeof bodyContext.first_name === "string"
+              ? bodyContext.first_name
+              : String(defaultTemplateContext.first_name),
+          last_name:
+            typeof bodyContext.last_name === "string"
+              ? bodyContext.last_name
+              : String(defaultTemplateContext.last_name),
+          properties:
+            typeof bodyContext.person === "object" && bodyContext.person
+              ? (bodyContext.person as Record<string, unknown>)
+              : undefined,
+          event:
+            typeof bodyContext.event === "object" && bodyContext.event
+              ? (bodyContext.event as Record<string, unknown>)
+              : undefined,
+        }),
+        current_year: String(new Date().getFullYear()),
+        ...(await service.getEmailTemplateBrandContext(templateStoreId)),
       };
 
       return NextResponse.json({
+        common_merge_tags: COMMON_MERGE_TAG_EXAMPLES,
         context_used: contextData,
         preview: {
           html: renderHandlebarsTemplate(
@@ -323,6 +475,31 @@ export async function dispatchAdminPOST(
       );
     }
 
+    if (
+      path[0] === "email-lists" &&
+      path[1] &&
+      path[2] === "members" &&
+      path.length === 3
+    ) {
+      const emails = Array.isArray(body.emails)
+        ? body.emails.map(String)
+        : typeof body.email === "string"
+          ? [body.email]
+          : [];
+      if (body.action === "remove") {
+        return NextResponse.json(
+          await service.removeEmailListMembers(path[1], emails),
+        );
+      }
+      return NextResponse.json(
+        await service.addEmailListMembers(
+          path[1],
+          emails,
+          typeof body.store_id === "string" ? body.store_id : undefined,
+        ),
+      );
+    }
+
     if (path[0] === "email-segments" && path[1] === "preview") {
       const rules = body.rules as SegmentRuleGroup;
       if (
@@ -348,6 +525,24 @@ export async function dispatchAdminPOST(
 
     if (path[0] === "email-campaigns" && path[1] && path[2] === "send-test") {
       return await sendCampaignTestEmail(path[1], body);
+    }
+
+    if (path[0] === "email-campaigns" && path[1] && path[2] === "duplicate") {
+      return NextResponse.json({
+        email_campaign: await service.duplicateEmailCampaign(path[1]),
+      });
+    }
+
+    if (path[0] === "email-flows" && path[1] && path[2] === "duplicate") {
+      return NextResponse.json({
+        email_flow: await service.duplicateEmailFlow(path[1]),
+      });
+    }
+
+    if (path[0] === "email-templates" && path[1] && path[2] === "duplicate") {
+      return NextResponse.json({
+        email_template: await service.duplicateEmailTemplate(path[1]),
+      });
     }
 
     if (path[0] === "email-campaigns" && path[1] && path[2] === "send") {
@@ -434,15 +629,30 @@ export async function dispatchAdminPOST(
         );
       }
 
-      const contextData = {
-        ...defaultTemplateContext,
-        ...((body.context as Record<string, unknown> | undefined) ?? {}),
-        email,
-        ...(await service.getEmailTemplateBrandContext()),
-      };
+      const storeId =
+        typeof body.store_id === "string"
+          ? body.store_id
+          : typeof body.storeId === "string"
+            ? body.storeId
+            : undefined;
 
       if (typeof body.flow_id === "string" && body.flow_id) {
         const flow = await service.retrieveEmailFlow(body.flow_id);
+        const flowStoreId =
+          typeof flow.store_id === "string" ? flow.store_id : storeId;
+        if (!flowStoreId) {
+          return NextResponse.json(
+            { message: "store_id is required" },
+            { status: 400 },
+          );
+        }
+        const contextData = {
+          ...defaultTemplateContext,
+          ...((body.context as Record<string, unknown> | undefined) ?? {}),
+          email,
+          store_id: flowStoreId,
+          ...(await service.getEmailTemplateBrandContext(flowStoreId)),
+        };
         const result = await service.triggerFlow(
           body.flow_id,
           email,
@@ -452,6 +662,19 @@ export async function dispatchAdminPOST(
         return NextResponse.json({ results: [result] });
       }
 
+      if (!storeId) {
+        return NextResponse.json(
+          { message: "store_id is required to test-trigger by event" },
+          { status: 400 },
+        );
+      }
+      const contextData = {
+        ...defaultTemplateContext,
+        ...((body.context as Record<string, unknown> | undefined) ?? {}),
+        email,
+        store_id: storeId,
+        ...(await service.getEmailTemplateBrandContext(storeId)),
+      };
       const triggerEvent =
         typeof body.trigger_event === "string"
           ? body.trigger_event
@@ -486,10 +709,23 @@ export async function dispatchAdminPOST(
         );
       }
 
+      const storeId =
+        typeof body.store_id === "string"
+          ? body.store_id
+          : typeof body.storeId === "string"
+            ? body.storeId
+            : undefined;
+      if (!storeId) {
+        return NextResponse.json(
+          { message: "store_id is required" },
+          { status: 400 },
+        );
+      }
       const suppression = await service.recordSuppression(
         email,
         reason as "bounce" | "complaint" | "manual" | "unsubscribe",
         source,
+        storeId,
       );
       return NextResponse.json(
         { message_suppression: suppression },
@@ -661,25 +897,59 @@ async function sendTestEmail(
   const service = getMessagingService();
   const template = await service.retrieveEmailTemplate(templateId);
   const runtime = await service.getRuntimeSettings();
-  const contextData = {
-    ...defaultTemplateContext,
-    ...((body.context as Record<string, unknown> | undefined) ?? {}),
-    email,
-    ...(await service.getEmailTemplateBrandContext(runtime)),
-  };
-
-  const subject = `[TEST] ${renderHandlebarsTemplate(String(template.subject), contextData)}`;
-  const html = renderHandlebarsTemplate(
-    String(template.html_content),
-    contextData,
-  );
-
   const storeId =
     typeof body.store_id === "string"
       ? body.store_id
       : typeof body.storeId === "string"
         ? body.storeId
-        : undefined;
+        : typeof template.store_id === "string"
+          ? template.store_id
+          : undefined;
+  if (!storeId) {
+    return NextResponse.json(
+      { message: "store_id is required to send test email" },
+      { status: 400 },
+    );
+  }
+  const bodyContext =
+    (body.context as Record<string, unknown> | undefined) ?? {};
+  const contextData = {
+    ...defaultTemplateContext,
+    ...bodyContext,
+    ...buildMergeTagContext({
+      email,
+      first_name:
+        typeof bodyContext.first_name === "string"
+          ? bodyContext.first_name
+          : undefined,
+      last_name:
+        typeof bodyContext.last_name === "string"
+          ? bodyContext.last_name
+          : undefined,
+      properties:
+        typeof bodyContext.person === "object" && bodyContext.person
+          ? (bodyContext.person as Record<string, unknown>)
+          : undefined,
+      event:
+        typeof bodyContext.event === "object" && bodyContext.event
+          ? (bodyContext.event as Record<string, unknown>)
+          : undefined,
+    }),
+    current_year: String(new Date().getFullYear()),
+    ...(await service.getEmailTemplateBrandContext(runtime, storeId)),
+  };
+
+  const subjectSource =
+    typeof bodyContext.subject_override === "string" &&
+    bodyContext.subject_override.trim()
+      ? bodyContext.subject_override
+      : String(template.subject);
+  const subject = `[TEST] ${renderHandlebarsTemplate(subjectSource, contextData)}`;
+  const html = renderHandlebarsTemplate(
+    String(template.html_content),
+    contextData,
+  );
+
   const delivery = await service.resolveDeliveryAccount(storeId);
   const senderName = delivery.senderName || runtime.emailSenderName;
   const senderEmail = delivery.senderEmail || runtime.emailFrom;
@@ -737,12 +1007,47 @@ async function sendCampaignTestEmail(
     String(campaign.template_id),
   );
   const runtime = await service.getRuntimeSettings();
+  const storeId =
+    typeof campaign.store_id === "string" ? campaign.store_id : undefined;
+  if (!storeId) {
+    return NextResponse.json(
+      { message: "Campaign is missing store_id" },
+      { status: 400 },
+    );
+  }
+  const bodyContext =
+    (body.context as Record<string, unknown> | undefined) ?? {};
+  const campaignContext =
+    (campaign.context as Record<string, unknown> | null) ?? {};
   const contextData = {
     ...defaultTemplateContext,
-    ...((campaign.context as Record<string, unknown> | null) ?? {}),
-    ...((body.context as Record<string, unknown> | undefined) ?? {}),
-    email,
-    ...(await service.getEmailTemplateBrandContext(runtime)),
+    ...campaignContext,
+    ...bodyContext,
+    ...buildMergeTagContext({
+      email,
+      first_name:
+        typeof bodyContext.first_name === "string"
+          ? bodyContext.first_name
+          : typeof campaignContext.first_name === "string"
+            ? campaignContext.first_name
+            : undefined,
+      last_name:
+        typeof bodyContext.last_name === "string"
+          ? bodyContext.last_name
+          : typeof campaignContext.last_name === "string"
+            ? campaignContext.last_name
+            : undefined,
+      properties:
+        typeof bodyContext.person === "object" && bodyContext.person
+          ? (bodyContext.person as Record<string, unknown>)
+          : undefined,
+      event:
+        typeof bodyContext.event === "object" && bodyContext.event
+          ? (bodyContext.event as Record<string, unknown>)
+          : campaignContext,
+    }),
+    current_year: String(new Date().getFullYear()),
+    ...(await service.getEmailTemplateBrandContext(runtime, storeId)),
   };
 
   const subject = `[TEST] ${renderHandlebarsTemplate(String(campaign.subject || template.subject), contextData)}`;
@@ -751,8 +1056,6 @@ async function sendCampaignTestEmail(
     contextData,
   );
 
-  const storeId =
-    typeof campaign.store_id === "string" ? campaign.store_id : undefined;
   const delivery = await service.resolveDeliveryAccount(storeId);
   const senderName = delivery.senderName || runtime.emailSenderName;
   const senderEmail = delivery.senderEmail || runtime.emailFrom;
