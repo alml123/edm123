@@ -28,5 +28,8 @@ export function parseWorkerEnv(
   if (parsed.NODE_ENV === "production" && !parsed.PREFERENCE_TOKEN_SECRET) {
     throw new Error("PREFERENCE_TOKEN_SECRET is required in production");
   }
+  if (parsed.NODE_ENV === "production" && !parsed.APP_URL) {
+    throw new Error("APP_URL is required in production");
+  }
   return parsed;
 }

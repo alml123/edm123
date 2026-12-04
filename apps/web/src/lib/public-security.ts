@@ -3,6 +3,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { hashRateLimitKey, normalizeEmail } from "@ermes/core";
 import { getMessagingService } from "@ermes/db";
 
+import { resolveClientIpFromForwardedFor } from "@/lib/client-ip";
+
+export { resolveClientIpFromForwardedFor } from "@/lib/client-ip";
+
 type RateProfile =
   "impression" | "preference-link" | "subscribe" | "token-mutation" | "watch";
 
@@ -92,11 +96,8 @@ export async function enforcePublicRateLimitIdentity(
   );
 }
 
-function clientIp(request: NextRequest): string {
-  return (
-    request.headers.get("cf-connecting-ip")?.trim() ||
-    request.headers.get("x-real-ip")?.trim() ||
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown"
+export function clientIp(request: NextRequest): string {
+  return resolveClientIpFromForwardedFor(
+    request.headers.get("x-forwarded-for"),
   );
 }

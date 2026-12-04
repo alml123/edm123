@@ -1989,6 +1989,7 @@ export class MessagingService {
   }
 
   async claimMarketingSendWindow(input: {
+    deliveryKey: string;
     email: string;
     hours: number;
     now?: Date;
@@ -2000,14 +2001,21 @@ export class MessagingService {
       "marketing send window",
     );
     const normalizedEmail = normalizeEmail(input.email);
+    const deliveryKey = input.deliveryKey.trim();
+    if (!deliveryKey) {
+      throw new Error("deliveryKey is required for marketing send window");
+    }
     const now = input.now ?? new Date();
     const hours = Math.max(1, Math.floor(input.hours));
     const threshold = new Date(now.getTime() - hours * 60 * 60 * 1000);
+    // Same idempotencyKey may retry after a provider failure without opening
+    // the window for a different delivery. Window elapsed OR same key → allow.
     const [claimed] = await this.db
       .insert(emailMarketingSendStates)
       .values({
         email: normalizedEmail,
         lastAttemptAt: now,
+        lastDeliveryKey: deliveryKey,
         lastSource: input.source,
         storeId,
         updatedAt: now,
@@ -2015,10 +2023,14 @@ export class MessagingService {
       .onConflictDoUpdate({
         set: {
           lastAttemptAt: now,
+          lastDeliveryKey: deliveryKey,
           lastSource: input.source,
           updatedAt: now,
         },
-        setWhere: lte(emailMarketingSendStates.lastAttemptAt, threshold),
+        setWhere: or(
+          lte(emailMarketingSendStates.lastAttemptAt, threshold),
+          eq(emailMarketingSendStates.lastDeliveryKey, deliveryKey),
+        ),
         target: [
           emailMarketingSendStates.storeId,
           emailMarketingSendStates.email,
@@ -2051,6 +2063,7 @@ export class MessagingService {
   }
 
   async recordMarketingSendAttempt(input: {
+    deliveryKey?: string;
     email: string;
     now?: Date;
     source: string;
@@ -2062,11 +2075,13 @@ export class MessagingService {
     );
     const normalizedEmail = normalizeEmail(input.email);
     const now = input.now ?? new Date();
+    const deliveryKey = input.deliveryKey?.trim() || null;
     const [state] = await this.db
       .insert(emailMarketingSendStates)
       .values({
         email: normalizedEmail,
         lastAttemptAt: now,
+        lastDeliveryKey: deliveryKey,
         lastSource: input.source,
         storeId,
         updatedAt: now,
@@ -2074,6 +2089,7 @@ export class MessagingService {
       .onConflictDoUpdate({
         set: {
           lastAttemptAt: now,
+          lastDeliveryKey: deliveryKey,
           lastSource: input.source,
           updatedAt: now,
         },
@@ -3139,7 +3155,9 @@ export class MessagingService {
     message_id?: string | null;
     metadata?: AnyRecord | null;
     provider_event_id: string;
+    /** Prefer a single resolved store; otherwise fan-out to every matching store. */
     store_id?: string | null;
+    store_ids?: string[] | null;
     subscriber_email: string;
     template_id?: string | null;
     template_version_id?: string | null;
@@ -3150,6 +3168,14 @@ export class MessagingService {
     }
     const subscriberEmail = normalizeEmail(input.subscriber_email);
     const eventId = createId(tableConfigs.emailEvents.prefix);
+    const storeIds = [
+      ...new Set(
+        [
+          ...(input.store_ids ?? []),
+          ...(input.store_id ? [input.store_id] : []),
+        ].filter((value): value is string => Boolean(value)),
+      ),
+    ];
 
     return this.db.transaction(async (tx) => {
       const inserted = await tx.execute(sql`
@@ -3190,58 +3216,60 @@ export class MessagingService {
       const event = toPublicRecord(rows[0]);
       if (
         (input.event_type === "bounced" || input.event_type === "complained") &&
-        input.store_id
+        storeIds.length > 0
       ) {
         const reason =
           input.event_type === "bounced" ? "bounce" : "complaint";
-        await tx
-          .insert(messageSuppressions)
-          .values({
-            active: true,
-            email: subscriberEmail,
-            reason,
-            source: "resend",
-            storeId: input.store_id,
-          })
-          .onConflictDoUpdate({
-            set: {
+        for (const storeId of storeIds) {
+          await tx
+            .insert(messageSuppressions)
+            .values({
               active: true,
+              email: subscriberEmail,
+              reason,
               source: "resend",
-            },
-            target: [
-              messageSuppressions.storeId,
-              messageSuppressions.email,
-              messageSuppressions.channel,
-              messageSuppressions.reason,
-            ],
-          });
+              storeId,
+            })
+            .onConflictDoUpdate({
+              set: {
+                active: true,
+                source: "resend",
+              },
+              target: [
+                messageSuppressions.storeId,
+                messageSuppressions.email,
+                messageSuppressions.channel,
+                messageSuppressions.reason,
+              ],
+            });
 
-        // Side effects run only for the INSERT winner (same txn), so a retry of
-        // the same provider_event_id never double-increments issue_count.
-        await tx.execute(sql`
-          update email_subscriber
-          set
-            properties = jsonb_set(
-              jsonb_set(
+          // Side effects run only for the INSERT winner (same txn), so a retry of
+          // the same provider_event_id never double-increments issue_count.
+          await tx.execute(sql`
+            update email_subscriber
+            set
+              properties = jsonb_set(
                 jsonb_set(
-                  coalesce(properties, '{}'::jsonb),
-                  '{email_status}',
-                  to_jsonb(${input.event_type}::text),
+                  jsonb_set(
+                    coalesce(properties, '{}'::jsonb),
+                    '{email_status}',
+                    to_jsonb(${input.event_type}::text),
+                    true
+                  ),
+                  '{last_issue_at}',
+                  to_jsonb(now()::text),
                   true
                 ),
-                '{last_issue_at}',
-                to_jsonb(now()::text),
+                '{issue_count}',
+                to_jsonb(coalesce((properties->>'issue_count')::int, 0) + 1),
                 true
               ),
-              '{issue_count}',
-              to_jsonb(coalesce((properties->>'issue_count')::int, 0) + 1),
-              true
-            ),
-            updated_at = now()
-          where store_id = ${input.store_id}
-            and lower(email) = ${subscriberEmail}
-            and deleted_at is null
-        `);
+              updated_at = now()
+            where store_id = ${storeId}
+              and lower(email) = ${subscriberEmail}
+              and deleted_at is null
+          `);
+        }
       }
 
       return { duplicate: false, event };

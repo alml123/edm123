@@ -28,14 +28,20 @@ export async function POST(request: NextRequest) {
     const target = await resolveUnsubscribeTarget(token);
 
     if (!target?.email || !target.storeId) {
+      // Invalid / missing token: still rate-limit by IP to blunt enumeration.
+      const rateLimited = await enforcePublicRateLimit(
+        request,
+        "token-mutation",
+      );
+      if (rateLimited) return rateLimited;
       const payload = { status: "link-invalid", success: true };
       return queryToken
         ? NextResponse.json(payload)
         : redirectOrJson(request, payload, "/unsubscribe");
     }
 
-    const rateLimited = await enforcePublicRateLimit(request, "token-mutation");
-    if (rateLimited) return rateLimited;
+    // Valid opaque token is a high-entropy credential and unsubscribe is
+    // idempotent — skip IP rate limits so mailbox one-click POST cannot 429.
     await getMessagingService().unsubscribe(target.email, target.storeId);
 
     const payload = {

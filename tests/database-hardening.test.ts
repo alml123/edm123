@@ -217,6 +217,7 @@ test(
     const smartSendingClaims = await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
         service.claimMarketingSendWindow({
+          deliveryKey: `concurrent-flow-${index}`,
           email: smartSendingEmail,
           hours: 16,
           now: smartSendingAt,
@@ -229,6 +230,7 @@ test(
     assert.equal(
       (
         await service.claimMarketingSendWindow({
+          deliveryKey: "too-soon",
           email: smartSendingEmail,
           hours: 16,
           now: new Date(smartSendingAt.getTime() + 15 * 60 * 60 * 1000),
@@ -241,6 +243,7 @@ test(
     assert.equal(
       (
         await service.claimMarketingSendWindow({
+          deliveryKey: "window-elapsed",
           email: smartSendingEmail,
           hours: 16,
           now: new Date(smartSendingAt.getTime() + 16 * 60 * 60 * 1000),

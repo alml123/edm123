@@ -30,7 +30,7 @@
     "@types/node": "^22",
     "@types/pg": "8.20.0",
     "drizzle-kit": "0.31.10",
-    "typescript": "6.0.3"
+    "typescript": "^6.0.3"
   },
   "license": "AGPL-3.0-only",
   "repository": {

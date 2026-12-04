@@ -80,13 +80,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "handlebars": "4.7.9",
+    "handlebars": "^4.7.10",
     "pg-boss": "12.19.1",
-    "zod": "4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22",
-    "typescript": "6.0.3"
+    "typescript": "^6.0.3"
   },
   "license": "AGPL-3.0-only",
   "repository": {

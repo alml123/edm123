@@ -103,6 +103,7 @@ export async function sendRenderedEmail(
         : "marketing-email";
     if (input.smartSendingHours) {
       const contact = await service.claimMarketingSendWindow({
+        deliveryKey: input.idempotencyKey,
         email: input.subscriberEmail,
         hours: input.smartSendingHours,
         source,
@@ -140,6 +141,7 @@ export async function sendRenderedEmail(
       }
     } else {
       await service.recordMarketingSendAttempt({
+        deliveryKey: input.idempotencyKey,
         email: input.subscriberEmail,
         source,
         storeId,
@@ -185,11 +187,13 @@ export async function sendRenderedEmail(
   }
 
   const appUrl = process.env.APP_URL?.replace(/\/$/, "");
+  const clickSecret = process.env.PREFERENCE_TOKEN_SECRET ?? "";
   const trackedHtml =
-    appUrl && input.html
+    appUrl && input.html && clickSecret
       ? injectEmailEngagementTracking(input.html, {
           clickBaseUrl: `${appUrl}/api/t/click`,
           openUrl: `${appUrl}/api/t/open`,
+          signingSecret: clickSecret,
           trackingKey: input.idempotencyKey,
         })
       : input.html;
@@ -197,6 +201,7 @@ export async function sendRenderedEmail(
   let result;
   try {
     // Resend SDK maps idempotencyKey → Idempotency-Key header (delivery id).
+    // Pass AbortSignal via options (spread into fetch) for a hard timeout.
     result = await new Resend(apiKey).emails.send(
       {
         from,
@@ -211,7 +216,10 @@ export async function sendRenderedEmail(
         text: input.text,
         to: input.subscriberEmail,
       },
-      { idempotencyKey: input.idempotencyKey },
+      {
+        idempotencyKey: input.idempotencyKey,
+        signal: AbortSignal.timeout(20_000),
+      } as { idempotencyKey: string },
     );
   } catch (error) {
     await service.failDelivery(
@@ -262,6 +270,7 @@ export async function sendRenderedEmail(
       provider: "resend",
       store_id: storeId ?? undefined,
     },
+    provider_event_id: `sent:${input.idempotencyKey}`,
     subscriber_email: input.subscriberEmail,
     template_id: String(input.template.id),
     template_version_id: input.templateVersionId ?? null,

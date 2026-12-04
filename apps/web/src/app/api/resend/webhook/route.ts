@@ -7,9 +7,15 @@ import {
   listResendWebhookSecrets,
 } from "@ermes/db";
 
-import { verifyWebhookSignature } from "@/lib/resend-svix";
+import { boundedBody } from "@/lib/bounded-body";
+import {
+  hasFreshSvixHeaders,
+  verifyWebhookSignature,
+} from "@/lib/resend-svix";
 
 export const dynamic = "force-dynamic";
+
+const MAX_WEBHOOK_BYTES = 1_000_000;
 
 type ResendWebhookPayload = {
   type:
@@ -31,7 +37,9 @@ type ResendWebhookPayload = {
       timestamp: string;
     };
     bounce?: {
-      message: string;
+      message?: string;
+      type?: string;
+      subType?: string;
     };
   };
 };
@@ -49,13 +57,34 @@ const resendEventMap: Record<
 };
 
 export async function POST(request: NextRequest) {
-  const rawBody = await request.text();
+  let rawBody: string;
+  try {
+    rawBody = (await boundedBody(request, MAX_WEBHOOK_BYTES)).toString("utf8");
+  } catch {
+    return NextResponse.json({ message: "Request too large" }, { status: 413 });
+  }
+
   const headers = {
     svixId: request.headers.get("svix-id") ?? undefined,
     svixSignature: request.headers.get("svix-signature") ?? undefined,
     svixTimestamp: request.headers.get("svix-timestamp") ?? undefined,
   };
   const isProduction = process.env.NODE_ENV === "production";
+
+  // Reject missing/stale Svix headers before any credential DB reads.
+  if (!hasFreshSvixHeaders(headers)) {
+    if (!headers.svixId || !headers.svixSignature || !headers.svixTimestamp) {
+      return NextResponse.json(
+        { message: "Missing webhook signature headers" },
+        { status: 401 },
+      );
+    }
+    return NextResponse.json(
+      { message: "Invalid webhook signature" },
+      { status: 401 },
+    );
+  }
+
   const secrets = [
     ...new Set(
       [
@@ -129,14 +158,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (eventType === "sent") {
-    return NextResponse.json({
-      reason: "Already logged on send",
-      received: true,
-      skipped: true,
-    });
-  }
-
   const service = getMessagingService();
   const attribution = await service.resolveEmailSendAttribution({
     messageId: payload.data.email_id,
@@ -155,16 +176,47 @@ export async function POST(request: NextRequest) {
 
   if (payload.type === "email.bounced" && payload.data.bounce) {
     metadata.bounce_message = payload.data.bounce.message;
+    if (payload.data.bounce.type) {
+      metadata.bounce_type = payload.data.bounce.type;
+    }
+    if (payload.data.bounce.subType) {
+      metadata.bounce_sub_type = payload.data.bounce.subType;
+    }
   }
 
-  let storeId: string | undefined;
+  let storeIds: string[] = [];
   if (payload.type === "email.bounced" || payload.type === "email.complained") {
-    storeId = await resolveStoreIdForResendEvent(service, {
+    const resolved = await resolveStoreIdForResendEvent(service, {
       campaignId: attribution?.campaign_id ?? null,
       flowRunId: attribution?.flow_run_id ?? null,
       from: payload.data.from,
       subscriberEmail,
     });
+    if (resolved) {
+      storeIds = [resolved];
+    } else {
+      // Fan-out: suppress every store that holds this address. Better than a
+      // silent 200 (mail keeps sending) or endless 5xx when resolution is
+      // permanently ambiguous across multi-store tenants.
+      storeIds = await listStoreIdsForSubscriberEmail(service, subscriberEmail);
+      if (storeIds.length === 0) {
+        console.error(
+          JSON.stringify({
+            alert: "resend_webhook_store_unresolved",
+            email: subscriberEmail,
+            event_type: eventType,
+            provider_event_id: providerEventId,
+          }),
+        );
+        return NextResponse.json(
+          {
+            message: "store_id unresolved; retry later",
+            event_type: eventType,
+          },
+          { status: 503 },
+        );
+      }
+    }
   }
 
   const result = await service.applyResendDeliverabilityEvent({
@@ -180,7 +232,7 @@ export async function POST(request: NextRequest) {
     message_id: payload.data.email_id,
     metadata,
     provider_event_id: providerEventId,
-    store_id: storeId ?? null,
+    store_ids: storeIds,
     subscriber_email: subscriberEmail,
     template_id: attribution?.template_id ?? null,
     template_version_id: attribution?.template_version_id ?? null,
@@ -194,18 +246,11 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  if (
-    (payload.type === "email.bounced" || payload.type === "email.complained") &&
-    !storeId
-  ) {
-    return NextResponse.json({
-      event_logged: eventType,
-      received: true,
-      suppression_skipped: "store_id unresolved",
-    });
-  }
-
-  return NextResponse.json({ event_logged: eventType, received: true });
+  return NextResponse.json({
+    event_logged: eventType,
+    received: true,
+    suppressed_stores: storeIds.length || undefined,
+  });
 }
 
 export function GET() {
@@ -213,6 +258,24 @@ export function GET() {
     message: "Resend webhook endpoint active",
     status: "ok",
   });
+}
+
+async function listStoreIdsForSubscriberEmail(
+  service: ReturnType<typeof getMessagingService>,
+  subscriberEmail: string,
+): Promise<string[]> {
+  const subscribers = await service.listEmailSubscribers({
+    email: subscriberEmail,
+  });
+  return [
+    ...new Set(
+      subscribers
+        .map((row) =>
+          typeof row.store_id === "string" ? row.store_id : undefined,
+        )
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ];
 }
 
 async function resolveStoreIdForResendEvent(

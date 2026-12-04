@@ -830,6 +830,7 @@ export const emailMarketingSendStates = pgTable(
     lastAttemptAt: timestamp("last_attempt_at", {
       withTimezone: true,
     }).notNull(),
+    lastDeliveryKey: text("last_delivery_key"),
     lastSource: text("last_source").notNull(),
     createdAt: timestamp("created_at", {
       withTimezone: true,
