@@ -7,6 +7,7 @@ import {
   type FlowStepCondition,
   type FlowStepDiscount,
   type FlowStepEmail,
+  assertAudienceFilterNarrowed,
   calculateFlowDelay,
   evaluateFlowCondition,
   flowStepAtPath,
@@ -21,6 +22,7 @@ import {
   randomAlphanumeric,
   buildMergeTagContext,
   renderHandlebarsTemplate,
+  resolveCampaignSendAudience,
   selectFlowEmailVariant,
   type SendCampaignRecipientJob,
   sendJob,
@@ -1187,10 +1189,25 @@ async function sendCampaign(
     throw new Error("Campaign template is inactive");
   }
 
+  const storeId =
+    typeof campaign.store_id === "string" ? campaign.store_id : undefined;
+  const audienceFilter = resolveCampaignSendAudience({ campaign, revision });
   const subscribers = await service.getFilteredSubscribers(
-    revision.audience_definition as Record<string, unknown> | null,
-    typeof campaign.store_id === "string" ? campaign.store_id : undefined,
+    audienceFilter,
+    storeId,
   );
+  if (storeId) {
+    const subscribed = await service.listEmailSubscribers({
+      subscribed: true,
+      store_id: storeId,
+    });
+    assertAudienceFilterNarrowed({
+      campaignId,
+      filter: audienceFilter,
+      matchedCount: subscribers.length,
+      subscribedCount: subscribed.length,
+    });
+  }
   const recipients = await service.snapshotCampaignRecipients(
     campaignId,
     String(revision.id),

@@ -285,9 +285,11 @@ const tableConfigs = {
 const keyAliases: Record<string, string> = {
   alert_type: "alertType",
   attempt_count: "attemptCount",
+  audience_definition: "audienceDefinition",
   audience_snapshotted_at: "audienceSnapshottedAt",
   attributed_order_id: "attributedOrderId",
   attributed_revenue: "attributedRevenue",
+  campaign_id: "campaignId",
   campaign_revision_id: "campaignRevisionId",
   claim_expires_at: "claimExpiresAt",
   claimed_at: "claimedAt",
