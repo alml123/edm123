@@ -6,6 +6,7 @@ import {
   COMMON_MERGE_TAG_EXAMPLES,
   SIGNUP_FORM_SCHEMA_VERSION,
   TRIGGER_CATALOG,
+  assertTestEmailAllowed,
   buildMergeTagContext,
   resolveFlowMessageKind,
   type SegmentRuleGroup,
@@ -882,6 +883,19 @@ async function sendTestEmail(
       { status: 400 },
     );
   }
+  try {
+    assertTestEmailAllowed(email);
+  } catch (error) {
+    return NextResponse.json(
+      {
+        message:
+          error instanceof Error
+            ? error.message
+            : "Test recipient is not allowlisted",
+      },
+      { status: 403 },
+    );
+  }
   const requestId =
     typeof body.request_id === "string" &&
     /^[a-zA-Z0-9_-]{8,128}$/.test(body.request_id)
@@ -987,6 +1001,19 @@ async function sendCampaignTestEmail(
     return NextResponse.json(
       { message: "Valid email is required" },
       { status: 400 },
+    );
+  }
+  try {
+    assertTestEmailAllowed(email);
+  } catch (error) {
+    return NextResponse.json(
+      {
+        message:
+          error instanceof Error
+            ? error.message
+            : "Test recipient is not allowlisted",
+      },
+      { status: 403 },
     );
   }
   const requestId =

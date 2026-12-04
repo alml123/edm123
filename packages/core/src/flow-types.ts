@@ -6,6 +6,8 @@ export interface SubscriberProperties extends JsonRecord {
 }
 
 export interface CampaignFilter extends JsonRecord {
+  /** Explicit auditable full-store send. Required to mail all subscribers. */
+  audience_mode?: "all";
   tags?: string[];
   exclude_tags?: string[];
   segment_ids?: string[];

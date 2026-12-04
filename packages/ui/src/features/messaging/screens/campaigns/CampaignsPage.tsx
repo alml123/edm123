@@ -330,7 +330,8 @@ function buildAudienceFilter(
   includeLists: string[],
   excludeLists: string[],
 ): CampaignAudienceFilter | null {
-  if (mode === "all") return null;
+  // Explicit auditable full-store choice — never encode as null/empty.
+  if (mode === "all") return { audience_mode: "all" };
 
   const filter: CampaignAudienceFilter = {};
   if (mode === "tags") {
@@ -354,6 +355,7 @@ function tagList(
   filter: CampaignAudienceFilter | null | undefined,
   t: CampaignCopy,
 ) {
+  if (filter?.audience_mode === "all") return t.allSubscribersLabel;
   const include = filter?.tags ?? [];
   const exclude = filter?.exclude_tags ?? [];
   const includeSegments = filter?.segment_ids ?? [];

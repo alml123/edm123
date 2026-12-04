@@ -3,7 +3,11 @@ import test from "node:test";
 
 import {
   assertAudienceFilterNarrowed,
+  assertTestEmailAllowed,
   campaignAudienceHasIncludes,
+  isExplicitAllAudience,
+  isSendableCampaignAudience,
+  isTestEmailAllowed,
   resolveCampaignSendAudience,
 } from "../packages/core/dist/index.js";
 
@@ -14,6 +18,14 @@ test("campaignAudienceHasIncludes detects list/segment/tag includes", () => {
   assert.equal(campaignAudienceHasIncludes({ list_ids: ["emlist_1"] }), true);
   assert.equal(campaignAudienceHasIncludes({ segment_ids: ["emseg_1"] }), true);
   assert.equal(campaignAudienceHasIncludes({ tags: ["vip"] }), true);
+});
+
+test("explicit all-store audience is auditable and sendable", () => {
+  assert.equal(isExplicitAllAudience({ audience_mode: "all" }), true);
+  assert.equal(isSendableCampaignAudience({ audience_mode: "all" }), true);
+  assert.equal(isSendableCampaignAudience(null), false);
+  assert.equal(isSendableCampaignAudience({}), false);
+  assert.equal(isSendableCampaignAudience({ exclude_tags: ["x"] }), false);
 });
 
 test("resolveCampaignSendAudience prefers snake_case revision audience", () => {
@@ -45,11 +57,24 @@ test("resolveCampaignSendAudience fails closed when includes are dropped", () =>
     () =>
       resolveCampaignSendAudience({
         campaign: { subscriber_filter: { list_ids: ["emlist_1"] } },
-        // Non-empty revision audience without includes wins the prefer path,
-        // which must not silently drop the campaign's list/segment/tag include.
         revision: { audience_definition: { exclude_tags: ["internal"] } },
       }),
     /include filter missing/,
+  );
+});
+
+test("resolveCampaignSendAudience fails closed on missing/empty audience", () => {
+  assert.throws(
+    () => resolveCampaignSendAudience({ campaign: {}, revision: {} }),
+    /missing, empty, or not an explicit all-store/,
+  );
+  assert.throws(
+    () =>
+      resolveCampaignSendAudience({
+        campaign: { subscriber_filter: null },
+        revision: { audience_definition: null },
+      }),
+    /missing, empty, or not an explicit all-store/,
   );
 });
 
@@ -73,9 +98,36 @@ test("assertAudienceFilterNarrowed rejects full-store send with includes", () =>
   );
   assert.doesNotThrow(() =>
     assertAudienceFilterNarrowed({
-      filter: null,
+      filter: { audience_mode: "all" },
       matchedCount: 1610,
       subscribedCount: 1610,
     }),
+  );
+  assert.throws(
+    () =>
+      assertAudienceFilterNarrowed({
+        filter: null,
+        matchedCount: 1610,
+        subscribedCount: 1610,
+      }),
+    /not an include constraint/,
+  );
+});
+
+test("test email allowlist is fail-closed and exact/domain aware", () => {
+  assert.equal(isTestEmailAllowed("a@b.com", []), false);
+  assert.equal(
+    isTestEmailAllowed("delivered@resend.dev", ["delivered@resend.dev"]),
+    true,
+  );
+  assert.equal(
+    isTestEmailAllowed("delivered+p0@resend.dev", ["*@resend.dev"]),
+    true,
+  );
+  assert.equal(isTestEmailAllowed("real@customer.com", ["*@resend.dev"]), false);
+  assert.throws(() => assertTestEmailAllowed("real@customer.com", []), /not configured/);
+  assert.throws(
+    () => assertTestEmailAllowed("real@customer.com", ["*@resend.dev"]),
+    /not on the controlled allowlist/,
   );
 });

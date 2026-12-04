@@ -1,5 +1,6 @@
 export * from "./env.js";
 export * from "./campaign-audience.js";
+export * from "./test-email-allowlist.js";
 export * from "./delivery-policy.js";
 export * from "./email-document.js";
 export * from "./email-engagement-tracking.js";

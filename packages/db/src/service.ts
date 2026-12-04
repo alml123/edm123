@@ -3279,7 +3279,12 @@ export class MessagingService {
       subscribed: true,
       store_id: storeId,
     });
+    // Fail closed: missing/empty filter must NOT expand to the full store.
+    // Full-store sends require an explicit auditable audience_mode: "all".
     if (!filter || Object.keys(filter).length === 0) {
+      return [];
+    }
+    if (filter.audience_mode === "all") {
       return allSubscribers;
     }
 
@@ -3287,6 +3292,63 @@ export class MessagingService {
     const excludeSegmentIds = filter.exclude_segment_ids ?? [];
     const includeListIds = filter.list_ids ?? [];
     const excludeListIds = filter.exclude_list_ids ?? [];
+
+    // Fail closed on unresolvable audience references (wrong store / missing IDs).
+    const referencedListIds = [
+      ...new Set([...includeListIds, ...excludeListIds]),
+    ];
+    if (referencedListIds.length > 0) {
+      const listRows = await this.db
+        .select({ id: emailLists.id, storeId: emailLists.storeId })
+        .from(emailLists)
+        .where(
+          and(
+            inArray(emailLists.id, referencedListIds),
+            isNull(emailLists.deletedAt),
+          ),
+        );
+      const validListIds = new Set(
+        listRows
+          .filter((row) => String(row.storeId) === storeId)
+          .map((row) => row.id),
+      );
+      const missingLists = referencedListIds.filter(
+        (id) => !validListIds.has(id),
+      );
+      if (missingLists.length > 0) {
+        throw new Error(
+          `Audience list_ids are missing or outside this store: ${missingLists.join(", ")}`,
+        );
+      }
+    }
+    const referencedSegmentIds = [
+      ...new Set([...includeSegmentIds, ...excludeSegmentIds]),
+    ];
+    if (referencedSegmentIds.length > 0) {
+      const segmentRows = await this.db
+        .select({ id: emailSegments.id, storeId: emailSegments.storeId })
+        .from(emailSegments)
+        .where(
+          and(
+            inArray(emailSegments.id, referencedSegmentIds),
+            isNull(emailSegments.deletedAt),
+          ),
+        );
+      const validSegmentIds = new Set(
+        segmentRows
+          .filter((row) => String(row.storeId) === storeId)
+          .map((row) => row.id),
+      );
+      const missingSegments = referencedSegmentIds.filter(
+        (id) => !validSegmentIds.has(id),
+      );
+      if (missingSegments.length > 0) {
+        throw new Error(
+          `Audience segment_ids are missing or outside this store: ${missingSegments.join(", ")}`,
+        );
+      }
+    }
+
     for (const segmentId of new Set([
       ...includeSegmentIds,
       ...excludeSegmentIds,
