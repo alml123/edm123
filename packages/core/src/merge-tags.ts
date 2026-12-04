@@ -230,6 +230,8 @@ export function translateMailchimpMergeTags(template: string): string {
     "*|LIST:DESCRIPTION|*": "{{store_name}}",
     "*|HTML:LIST_ADDRESS|*": "{{store_url}}",
     "*|LIST:ADDRESSLINE|*": "{{store_url}}",
+    "*|LIST_ADDRESSLINE_TEXT|*": "",
+    "*|LIST_ADDRESS|*": "{{store_url}}",
     "*|ARCHIVE|*": "{{store_url}}",
     "*|UPDATE_PROFILE|*": "{{preferences_url}}",
     "*|UNSUB|*": "{{unsubscribe_url}}",
@@ -243,6 +245,9 @@ export function translateMailchimpMergeTags(template: string): string {
   // should replace those blocks with {{#each items}} / {{checkout_url}}.
   out = out.replace(/\*\|CART:[^*]+\|\*/gi, "{{checkout_url}}");
   out = out.replace(/\*\|PRODUCT:[^*]+\|\*/gi, "");
+  // Abandoned-cart wrapper tags from Mailchimp text exports.
+  out = out.replace(/\*\|ABANDONED_CART:[^*]*\|\*/gi, "");
+  out = out.replace(/\*\|END:ABANDONED_CART\|\*/gi, "");
 
   return out;
 }

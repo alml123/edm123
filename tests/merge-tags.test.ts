@@ -89,3 +89,13 @@ test("strips Mailchimp preview IF shells and cart/product leftovers", () => {
   assert.match(out, /\{\{checkout_url\}\}/);
   assert.match(out, /src=""/);
 });
+
+test("strips abandoned-cart wrappers and LIST_ADDRESSLINE_TEXT", () => {
+  const out = translateMailchimpMergeTags(
+    "*|ABANDONED_CART:[$total=2]|*items*|END:ABANDONED_CART|* *|LIST_ADDRESSLINE_TEXT|*",
+  );
+  assert.equal(out.includes("*|ABANDONED_CART:"), false);
+  assert.equal(out.includes("*|END:ABANDONED_CART|*"), false);
+  assert.equal(out.includes("*|LIST_ADDRESSLINE_TEXT|*"), false);
+  assert.match(out, /items/);
+});
