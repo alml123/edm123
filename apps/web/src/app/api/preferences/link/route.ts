@@ -65,7 +65,10 @@ export async function POST(request: NextRequest) {
       "preferences",
       { storeId },
     );
-    const baseUrl = process.env.APP_URL ?? "http://localhost:3025";
+    const baseUrl = process.env.APP_URL?.replace(/\/$/, "");
+    if (!baseUrl) {
+      throw new Error("APP_URL is required to send preference links");
+    }
     const url = `${baseUrl}/preferences?token=${encodeURIComponent(token)}`;
     const hour = Math.floor(Date.now() / (60 * 60 * 1000));
     const targetHash = createHash("sha256")

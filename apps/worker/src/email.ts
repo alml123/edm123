@@ -147,6 +147,43 @@ export async function sendRenderedEmail(
     }
   }
 
+  // Re-check suppression immediately before provider send (covers races after
+  // the earlier processor gate and bounce webhooks that land mid-flight).
+  const suppression = await service.getSuppressionState(
+    input.subscriberEmail,
+    input.messageKind,
+    storeId,
+  );
+  if (!suppression.allowed) {
+    await service.logEmailEvent({
+      campaign_id: input.campaignId ?? null,
+      event_type: "skipped",
+      flow_run_id: input.flowRunId ?? null,
+      flow_step_key: input.flowStepKey ?? null,
+      metadata: {
+        ...input.metadata,
+        flow_id: input.flowId ?? undefined,
+        message_kind: input.messageKind,
+        skip_category: "suppression",
+        skip_reason: suppression.reason,
+        store_id: storeId,
+      },
+      provider_event_id: `skip:${input.idempotencyKey}:suppression`,
+      subscriber_email: input.subscriberEmail,
+      template_id: String(input.template.id),
+      template_version_id: input.templateVersionId ?? null,
+    });
+    await service.completeDelivery(input.idempotencyKey, {
+      state: "skipped",
+    });
+    return {
+      dryRun: false,
+      messageId: undefined,
+      skipReason: suppression.reason,
+      skipped: true,
+    };
+  }
+
   const appUrl = process.env.APP_URL?.replace(/\/$/, "");
   const trackedHtml =
     appUrl && input.html
@@ -159,6 +196,7 @@ export async function sendRenderedEmail(
 
   let result;
   try {
+    // Resend SDK maps idempotencyKey → Idempotency-Key header (delivery id).
     result = await new Resend(apiKey).emails.send(
       {
         from,

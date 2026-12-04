@@ -773,11 +773,9 @@ export const messageSuppressions = pgTable(
     ),
     index("message_suppression_active_idx").on(table.active),
     index("message_suppression_store_id_idx").on(table.storeId),
-    index("message_suppression_store_email_active_idx").on(
-      table.storeId,
-      table.email,
-      table.active,
-    ),
+    index("message_suppression_store_email_active_idx")
+      .on(table.storeId, table.email)
+      .where(sql`${table.active} = true`),
   ],
 );
 

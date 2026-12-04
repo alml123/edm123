@@ -121,24 +121,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const providerEventId = request.headers.get("svix-id");
+  if (!providerEventId) {
+    return NextResponse.json(
+      { message: "Missing svix-id" },
+      { status: 400 },
+    );
+  }
+
+  if (eventType === "sent") {
+    return NextResponse.json({
+      reason: "Already logged on send",
+      received: true,
+      skipped: true,
+    });
+  }
+
   const service = getMessagingService();
   const attribution = await service.resolveEmailSendAttribution({
     messageId: payload.data.email_id,
   });
-  const providerEventId = request.headers.get("svix-id");
-  // Full request idempotency: skip side effects when this svix-id was already applied.
-  if (providerEventId) {
-    const existing = await service.listEmailEvents({
-      provider_event_id: providerEventId,
-    });
-    if (existing[0]) {
-      return NextResponse.json({
-        duplicate: true,
-        event_logged: eventType,
-        received: true,
-      });
-    }
-  }
   const metadata: Record<string, unknown> = {
     from: payload.data.from,
     provider: "resend",
@@ -155,61 +157,52 @@ export async function POST(request: NextRequest) {
     metadata.bounce_message = payload.data.bounce.message;
   }
 
-  await service.logEmailEvent({
-    campaign_id: attribution?.campaign_id ?? null,
-    flow_step_key: attribution?.flow_step_key ?? null,
-    event_type: eventType,
-    flow_run_id: attribution?.flow_run_id ?? null,
-    message_id: payload.data.email_id,
-    metadata,
-    provider_event_id: providerEventId,
-    subscriber_email: subscriberEmail,
-    template_id: attribution?.template_id ?? null,
-    template_version_id: attribution?.template_version_id ?? null,
-  });
-
+  let storeId: string | undefined;
   if (payload.type === "email.bounced" || payload.type === "email.complained") {
-    const issueType =
-      payload.type === "email.bounced" ? "bounced" : "complained";
-    const storeId = await resolveStoreIdForResendEvent(service, {
+    storeId = await resolveStoreIdForResendEvent(service, {
       campaignId: attribution?.campaign_id ?? null,
       flowRunId: attribution?.flow_run_id ?? null,
       from: payload.data.from,
       subscriberEmail,
     });
-    if (!storeId) {
-      return NextResponse.json({
-        event_logged: eventType,
-        received: true,
-        suppression_skipped: "store_id unresolved",
-      });
-    }
-    await service.recordSuppression(
-      subscriberEmail,
-      issueType === "bounced" ? "bounce" : "complaint",
-      "resend",
-      storeId,
-    );
+  }
 
-    const subscriber = (
-      await service.listEmailSubscribers({
-        email: subscriberEmail,
-        store_id: storeId,
-      })
-    )[0];
-    if (subscriber) {
-      const properties =
-        (subscriber.properties as Record<string, unknown> | null) ?? {};
-      await service.updateEmailSubscribers({
-        id: subscriber.id,
-        properties: {
-          ...properties,
-          email_status: issueType,
-          issue_count: Number(properties.issue_count ?? 0) + 1,
-          last_issue_at: new Date().toISOString(),
-        },
-      });
-    }
+  const result = await service.applyResendDeliverabilityEvent({
+    campaign_id: attribution?.campaign_id ?? null,
+    event_type: eventType as
+      | "delivered"
+      | "opened"
+      | "clicked"
+      | "bounced"
+      | "complained",
+    flow_run_id: attribution?.flow_run_id ?? null,
+    flow_step_key: attribution?.flow_step_key ?? null,
+    message_id: payload.data.email_id,
+    metadata,
+    provider_event_id: providerEventId,
+    store_id: storeId ?? null,
+    subscriber_email: subscriberEmail,
+    template_id: attribution?.template_id ?? null,
+    template_version_id: attribution?.template_version_id ?? null,
+  });
+
+  if (result.duplicate) {
+    return NextResponse.json({
+      duplicate: true,
+      event_logged: eventType,
+      received: true,
+    });
+  }
+
+  if (
+    (payload.type === "email.bounced" || payload.type === "email.complained") &&
+    !storeId
+  ) {
+    return NextResponse.json({
+      event_logged: eventType,
+      received: true,
+      suppression_skipped: "store_id unresolved",
+    });
   }
 
   return NextResponse.json({ event_logged: eventType, received: true });

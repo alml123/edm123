@@ -1522,9 +1522,9 @@ function buildEventContext(
 }
 
 function brandTemplateContext() {
-  const storeUrl = process.env.STOREFRONT_URL ?? "https://example.com";
+  const storeUrl = (process.env.STOREFRONT_URL ?? "").replace(/\/$/, "");
   return {
-    care_guide_url: `${storeUrl}/pages/care-guide`,
+    care_guide_url: storeUrl ? `${storeUrl}/pages/care-guide` : "",
     editorial_image_alt: "Your store collection",
     editorial_image_url: process.env.EMAIL_EDITORIAL_IMAGE_URL ?? "",
     store_name: "Your store",

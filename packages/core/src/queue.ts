@@ -59,6 +59,16 @@ export async function getBoss(
   return bossStartPromise ?? boss;
 }
 
+/** Default pg-boss send options. Callers may override (including disabling backoff). */
+export function mergeSendJobOptions(
+  options: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    retryBackoff: true,
+    ...options,
+  };
+}
+
 export async function sendJob(
   queueName: QueueName,
   data: Record<string, unknown>,
@@ -69,7 +79,7 @@ export async function sendJob(
     bossInstance as unknown as {
       send: (name: string, data: unknown, options?: unknown) => Promise<string>;
     }
-  ).send(queueName, data, options)) as string | undefined;
+  ).send(queueName, data, mergeSendJobOptions(options))) as string | undefined;
 }
 
 export async function stopBoss(): Promise<void> {

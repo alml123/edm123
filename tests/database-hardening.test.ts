@@ -9,6 +9,7 @@ import {
   getDb,
   getPool,
   MessagingService,
+  primaryStoreId,
 } from "../packages/db/dist/index.js";
 import { runMigrations } from "../packages/db/dist/migrate.js";
 
