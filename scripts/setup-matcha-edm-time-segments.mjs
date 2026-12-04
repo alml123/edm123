@@ -422,13 +422,12 @@ if (post) {
         "cond_post_repurchase",
         [
           emailStep({
-            name: "Better Together upsell",
+            name: "Next tin thank-you (15%)",
             step_id: "email_better_together",
             template_id: "emtpl_2909f32617d9e55fedcb6af1",
-            name: "Better Together upsell (15%)",
-            subject_override: "Better Together — 15% off with MATCHABACK15",
+            subject_override: "For your next tin — 15% off with MATCHABACK15",
             preview_text_override:
-              "Post-purchase thank-you: 15% off your next Matchá with MATCHABACK15.",
+              "When the whisk calls again: 15% off with MATCHABACK15.",
           }),
         ],
         "Has Placed Another Order?",

@@ -452,14 +452,14 @@ if (postFlow) {
       },
       { type: "delay", unit: "days", duration: 6, step_id: "delay_bt" },
       {
-        name: "Better Together upsell",
+        name: "Next tin thank-you (15%)",
         type: "email",
         step_id: "email_better_together",
         step_status: "live",
         template_id: "emtpl_2909f32617d9e55fedcb6af1",
-        subject_override: "Better Together — 15% off with MATCHABACK15",
+        subject_override: "For your next tin — 15% off with MATCHABACK15",
         preview_text_override:
-          "Post-purchase thank-you: 15% off your next Matchá with MATCHABACK15.",
+          "When the whisk calls again: 15% off with MATCHABACK15.",
         ...SENDER,
       },
     ],

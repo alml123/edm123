@@ -255,10 +255,10 @@ if (post) {
     for (const step of list || []) {
       if (step.type === "email" && String(step.step_id).includes("better")) {
         step.subject_override =
-          "Better Together — 15% off with MATCHABACK15";
+          "For your next tin — 15% off with MATCHABACK15";
         step.preview_text_override =
-          "Post-purchase thank-you: 15% off your next Matchá with MATCHABACK15.";
-        step.name = "Better Together upsell (15%)";
+          "When the whisk calls again: 15% off with MATCHABACK15.";
+        step.name = "Next tin thank-you (15%)";
       }
       if (step.true_branch) walk(step.true_branch);
       if (step.false_branch) walk(step.false_branch);
