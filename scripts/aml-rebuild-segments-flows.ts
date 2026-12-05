@@ -53,7 +53,7 @@ const markets: Market[] = [
       { label: "DISCOVER", path: "/pages/about" },
       { label: "LEARN", path: "/blogs/news" },
     ],
-    socialLinks: [],
+    socialLinks: AML_SOCIALS,
     domain: "https://alphamenslab.co.nz",
     senderName: "AlphaMens Lab NZ",
     senderEmail: "info@alphamenslab.co.nz",
@@ -86,7 +86,7 @@ const markets: Market[] = [
       { label: "DISCOVER", path: "/pages/about" },
       { label: "LEARN", path: "/blogs/news" },
     ],
-    socialLinks: [],
+    socialLinks: AML_SOCIALS,
     domain: "https://alphamenslab.com.au",
     senderName: "AlphaMens Lab AU",
     senderEmail: "info@alphamenslab.com.au",
@@ -172,6 +172,14 @@ function escapeHtml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
+const AML_SOCIALS: Array<{ label: string; url: string }> = [
+  { label: "Instagram", url: "https://www.instagram.com/alphamenslab/" },
+  {
+    label: "Facebook",
+    url: "https://www.facebook.com/profile.php?id=61559989541522",
+  },
+];
+
 function outlineButton(label: string, href: string) {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 10px auto;"><tr>
     <td align="center" style="border:1px solid #111111;border-radius:2px;">
@@ -180,21 +188,42 @@ function outlineButton(label: string, href: string) {
   </tr></table>`;
 }
 
+function socialIconSvg(label: string) {
+  const common =
+    'width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block;border:0;"';
+  switch (label.toLowerCase()) {
+    case "instagram":
+      return `<svg ${common} aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" stroke="#111111" stroke-width="1.8"/><circle cx="12" cy="12" r="4" stroke="#111111" stroke-width="1.8"/><circle cx="17.2" cy="6.8" r="1.1" fill="#111111"/></svg>`;
+    case "facebook":
+      return `<svg ${common} aria-hidden="true"><path fill="#111111" d="M14.2 8H17V4.4C16.2 4.1 15.1 4 14 4c-2.8 0-4.6 1.8-4.6 4.7V11H7v4h2.4v6h4.1v-6H16.5L17 11h-3.1V8.7c0-.8.2-1.3 1.3-1.3z"/></svg>`;
+    case "tiktok":
+      return `<svg ${common} aria-hidden="true"><path fill="#111111" d="M19 8.2c-1.5-.1-2.9-.7-4-1.7v7.1c0 2.8-2.3 5.1-5.1 5.1S4.8 16.4 4.8 13.6 7.1 8.5 9.9 8.5c.3 0 .6 0 .9.1v2.5c-.3-.1-.6-.2-.9-.2-1.4 0-2.6 1.2-2.6 2.7s1.2 2.7 2.6 2.7 2.6-1.2 2.6-2.7V3h2.4c.2 1.7 1.5 3.1 3.2 3.5v1.7z"/></svg>`;
+    case "youtube":
+      return `<svg ${common} aria-hidden="true"><path fill="#111111" d="M21.6 7.2c-.2-.9-.9-1.6-1.8-1.8C18.1 5 12 5 12 5s-6.1 0-7.8.4c-.9.2-1.6.9-1.8 1.8C2 9 2 12 2 12s0 3 .4 4.8c.2.9.9 1.6 1.8 1.8C5.9 19 12 19 12 19s6.1 0 7.8-.4c.9-.2 1.6-.9 1.8-1.8.4-1.8.4-4.8.4-4.8s0-3-.4-4.8zM10 15.2V8.8L15.5 12 10 15.2z"/></svg>`;
+    default:
+      return "";
+  }
+}
+
 function waterdropFooter(m: Market) {
   const host = m.domain.replace("https://", "");
   const nav = m.navLinks
     .map((n) => outlineButton(n.label, `${m.domain}${n.path}`))
     .join("");
-  // Social icons only when real market URLs exist (site currently has hidden href="#")
+  // Social icons only when real profile URLs exist (never invent / never use href="#")
   const social =
     m.socialLinks.length === 0
       ? ""
-      : `<p style="margin:0 0 18px 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#111111;">${m.socialLinks
-          .map(
-            (s) =>
-              `<a href="${escapeHtml(s.url)}" style="color:#111111;text-decoration:none;margin:0 10px;">${escapeHtml(s.label)}</a>`,
-          )
-          .join("")}</p>`;
+      : `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 18px auto;"><tr>${m.socialLinks
+          .map((s) => {
+            const icon = socialIconSvg(s.label);
+            return `<td align="center" style="padding:0 12px;">
+      <a href="${escapeHtml(s.url)}" style="color:#111111;text-decoration:none;" title="${escapeHtml(s.label)}" aria-label="${escapeHtml(s.label)}">${
+        icon || escapeHtml(s.label)
+      }</a>
+    </td>`;
+          })
+          .join("")}</tr></table>`;
   const streetBlock = m.addressLines.slice(0, -1).join(", ");
   const cityLine = m.addressLines[m.addressLines.length - 1] || "";
   return `<tr><td align="center" style="padding:36px 32px 40px 32px;font-family:Arial,Helvetica,sans-serif;border-top:1px solid #D9D4CD;background:#FFFFFF;">
