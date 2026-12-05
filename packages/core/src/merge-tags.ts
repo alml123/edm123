@@ -87,7 +87,10 @@ function quoteLiteral(raw: string): string {
     (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
     (trimmed.startsWith('"') && trimmed.endsWith('"'))
   ) {
-    const inner = trimmed.slice(1, -1).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const inner = trimmed
+      .slice(1, -1)
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"');
     return `"${inner}"`;
   }
   if (/^-?\d+(\.\d+)?$/.test(trimmed)) return trimmed;

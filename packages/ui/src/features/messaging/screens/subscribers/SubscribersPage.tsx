@@ -57,10 +57,7 @@ import {
   useDashboardStats,
   useEmailSubscribers,
 } from "../../use-admin";
-import {
-  useDocumentLocale,
-  type UiLocale,
-} from "../../use-document-locale";
+import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
 
 const PAGE_SIZE = 25;
 
@@ -108,8 +105,7 @@ const copy = {
     activity: "活动",
     edit: "编辑",
     delete: "删除",
-    subscriberCount: (n: number) =>
-      `${n} 位订阅者`,
+    subscriberCount: (n: number) => `${n} 位订阅者`,
     filtered: "（已筛选）",
     pageOf: (current: number, total: number) =>
       `第 ${current} 页，共 ${total} 页`,
@@ -139,13 +135,11 @@ const copy = {
     subscriberUpdated: "订阅者已更新",
     subscriberAdded: "订阅者已添加",
     saveFailed: "保存订阅者失败",
-    deleteConfirm: (email: string) =>
-      `删除 ${email}？此操作无法撤销。`,
+    deleteConfirm: (email: string) => `删除 ${email}？此操作无法撤销。`,
     subscriberDeleted: "订阅者已删除",
     deleteFailed: "删除订阅者失败",
     noValidRows: "未找到有效行。CSV 需要包含 email 列。",
-    importConfirm: (n: number) =>
-      `导入 ${n} 个资料并标记为已订阅？`,
+    importConfirm: (n: number) => `导入 ${n} 个资料并标记为已订阅？`,
     imported: (imported: number, failed: number) =>
       `已导入 ${imported}${failed ? `，${failed} 个失败（可能是重复）` : ""}`,
     importFailed: "导入 CSV 失败",
@@ -185,11 +179,9 @@ const copy = {
     activity: "Activity",
     edit: "Edit",
     delete: "Delete",
-    subscriberCount: (n: number) =>
-      `${n} subscriber${n === 1 ? "" : "s"}`,
+    subscriberCount: (n: number) => `${n} subscriber${n === 1 ? "" : "s"}`,
     filtered: " (filtered)",
-    pageOf: (current: number, total: number) =>
-      `Page ${current} of ${total}`,
+    pageOf: (current: number, total: number) => `Page ${current} of ${total}`,
     previous: "Previous",
     next: "Next",
     noMatch: "No subscribers match this search.",
@@ -216,8 +208,7 @@ const copy = {
     subscriberUpdated: "Subscriber updated",
     subscriberAdded: "Subscriber added",
     saveFailed: "Failed to save subscriber",
-    deleteConfirm: (email: string) =>
-      `Delete ${email}? This cannot be undone.`,
+    deleteConfirm: (email: string) => `Delete ${email}? This cannot be undone.`,
     subscriberDeleted: "Subscriber deleted",
     deleteFailed: "Failed to delete subscriber",
     noValidRows: "No valid rows found. The CSV needs an 'email' column.",
@@ -317,7 +308,10 @@ export default function SubscribersPage() {
   const [importing, setImporting] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    const timer = window.setTimeout(
+      () => setDebouncedSearch(search.trim()),
+      250,
+    );
     return () => window.clearTimeout(timer);
   }, [search]);
 
@@ -351,7 +345,8 @@ export default function SubscribersPage() {
         timeline: Array<{
           at?: string | null;
           data: Record<string, unknown>;
-          kind: "consent" | "email_event" | "flow_run" | "order" | "suppression";
+          kind:
+            "consent" | "email_event" | "flow_run" | "order" | "suppression";
         }>;
       }>(`v2/profiles/${profile?.id}/timeline`),
     queryKey: ["messaging", "profiles", profile?.id, "timeline"],
@@ -444,9 +439,7 @@ export default function SubscribersPage() {
       }
       setModalOpen(false);
     } catch (error) {
-      setFormError(
-        error instanceof Error ? error.message : t.saveFailed,
-      );
+      setFormError(error instanceof Error ? error.message : t.saveFailed);
     }
   }
 
@@ -457,9 +450,7 @@ export default function SubscribersPage() {
       await deleteSubscriber.mutateAsync(subscriber.id);
       toast.success(t.subscriberDeleted);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.deleteFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.deleteFailed);
     }
   }
 
@@ -510,9 +501,7 @@ export default function SubscribersPage() {
       const failed = results.length - imported;
       toast.success(t.imported(imported, failed));
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.importFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.importFailed);
     } finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -797,9 +786,7 @@ export default function SubscribersPage() {
               </div>
             </>
           ) : (
-            <EmptyState
-              message={search ? t.noMatch : t.noSubscribers}
-            />
+            <EmptyState message={search ? t.noMatch : t.noSubscribers} />
           )}
         </CardContent>
       </Card>
@@ -812,9 +799,7 @@ export default function SubscribersPage() {
       >
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>
-              {profile?.email ?? t.profileActivity}
-            </DialogTitle>
+            <DialogTitle>{profile?.email ?? t.profileActivity}</DialogTitle>
             <DialogDescription>{t.timelineDescription}</DialogDescription>
           </DialogHeader>
           {timeline.isLoading ? (

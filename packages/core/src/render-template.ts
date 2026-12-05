@@ -1,8 +1,5 @@
 import Handlebars from "handlebars";
-import {
-  buildMergeTagContext,
-  preprocessMergeTags,
-} from "./merge-tags.js";
+import { buildMergeTagContext, preprocessMergeTags } from "./merge-tags.js";
 
 let helpersRegistered = false;
 
@@ -57,14 +54,11 @@ export function ensureHandlebarsHelpers(): void {
   );
 
   // {{default value "fallback"}} — empty string / null / undefined use fallback.
-  Handlebars.registerHelper(
-    "default",
-    (value: unknown, fallback: unknown) => {
-      const primary = asString(value);
-      if (primary.length > 0) return primary;
-      return asString(fallback);
-    },
-  );
+  Handlebars.registerHelper("default", (value: unknown, fallback: unknown) => {
+    const primary = asString(value);
+    if (primary.length > 0) return primary;
+    return asString(fallback);
+  });
 
   helpersRegistered = true;
 }

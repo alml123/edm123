@@ -186,8 +186,7 @@ export async function dispatchAdminGET(
 
     if (path[0] === "analytics") {
       const range = getAnalyticsRange(request.nextUrl.searchParams);
-      const storeId =
-        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const storeId = request.nextUrl.searchParams.get("store_id") ?? undefined;
       return NextResponse.json({
         analytics: await service.getDeliverabilityAnalytics({
           ...range,
@@ -198,8 +197,7 @@ export async function dispatchAdminGET(
 
     if (path[0] === "sales-analytics") {
       const range = getAnalyticsRange(request.nextUrl.searchParams);
-      const storeId =
-        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const storeId = request.nextUrl.searchParams.get("store_id") ?? undefined;
       const windowDays = Number(
         request.nextUrl.searchParams.get("attribution_window_days") || 5,
       );
@@ -215,8 +213,7 @@ export async function dispatchAdminGET(
 
     if (path[0] === "performance-summary") {
       const range = getAnalyticsRange(request.nextUrl.searchParams);
-      const storeId =
-        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const storeId = request.nextUrl.searchParams.get("store_id") ?? undefined;
       const windowDays = Number(
         request.nextUrl.searchParams.get("attribution_window_days") || 5,
       );
@@ -231,8 +228,7 @@ export async function dispatchAdminGET(
     }
 
     if (path[0] === "dashboard") {
-      const storeId =
-        request.nextUrl.searchParams.get("store_id") ?? undefined;
+      const storeId = request.nextUrl.searchParams.get("store_id") ?? undefined;
       return NextResponse.json({
         stats: await service.getDashboardStats(storeId),
       });

@@ -752,7 +752,8 @@ import { createBrowseTracking } from "./browse-tracking.mjs";
       } else {
         popupSession.dismiss();
         if (teaser instanceof HTMLElement) teaser.hidden = true;
-        if (remember && !isolatedPreview) hideUntil(closedUntilKey, cooldownDays);
+        if (remember && !isolatedPreview)
+          hideUntil(closedUntilKey, cooldownDays);
       }
       if (previousFocus instanceof HTMLElement) previousFocus.focus();
     };

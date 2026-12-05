@@ -17,7 +17,10 @@ if (!DATABASE_URL) {
 }
 
 const require = createRequire(import.meta.url);
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  "..",
+);
 const { getMessagingService } = await import(
   pathToFileURL(path.join(root, "packages/db/dist/index.js")).href
 );
@@ -82,7 +85,8 @@ async function archiveIfExists(names) {
       name: String(hit.name).startsWith("[secondary]")
         ? hit.name
         : `[secondary] ${hit.name}`,
-      description: `${hit.description || ""}\n\nArchived as secondary (not campaign primary). Prefer Engaged 90 / purchase-recency segments.`.trim(),
+      description:
+        `${hit.description || ""}\n\nArchived as secondary (not campaign primary). Prefer Engaged 90 / purchase-recency segments.`.trim(),
     });
     console.log("archived secondary", hit.name);
   }
@@ -111,19 +115,26 @@ segments.engaged30 = await ensureSegment({
   rules: {
     match: "any",
     conditions: [
-      { field: "properties.last_engaged_at", operator: "within_days", value: 30 },
+      {
+        field: "properties.last_engaged_at",
+        operator: "within_days",
+        value: 30,
+      },
       { field: "subscribed_at", operator: "within_days", value: 15 },
     ],
   },
 });
 segments.engaged60 = await ensureSegment({
   name: "Matchá · Engaged 60",
-  description:
-    "Opened/clicked in 60d OR subscribed in last 30d.",
+  description: "Opened/clicked in 60d OR subscribed in last 30d.",
   rules: {
     match: "any",
     conditions: [
-      { field: "properties.last_engaged_at", operator: "within_days", value: 60 },
+      {
+        field: "properties.last_engaged_at",
+        operator: "within_days",
+        value: 60,
+      },
       { field: "subscribed_at", operator: "within_days", value: 30 },
     ],
   },
@@ -135,7 +146,11 @@ segments.engaged90 = await ensureSegment({
   rules: {
     match: "any",
     conditions: [
-      { field: "properties.last_engaged_at", operator: "within_days", value: 90 },
+      {
+        field: "properties.last_engaged_at",
+        operator: "within_days",
+        value: 90,
+      },
       { field: "subscribed_at", operator: "within_days", value: 45 },
     ],
   },
@@ -314,7 +329,8 @@ if (welcome) {
           step_id: "email_welcome_2",
           template_id: "emtpl_75fbe3171bdb42978e41e4be",
           subject_override: "How we take Matchá from farm to your cup",
-          preview_text_override: "Three quiet minutes that change your morning.",
+          preview_text_override:
+            "Three quiet minutes that change your morning.",
           enable_utm: true,
           utm_campaign: "welcome-education",
         }),
@@ -330,7 +346,8 @@ if (welcome) {
             step_id: "email_welcome_3",
             template_id: "emtpl_04180a36b297b2e4d83bbf6f",
             subject_override: "Your 10% welcome still open — MORI10",
-            preview_text_override: "A gentle nudge before your first tin ships.",
+            preview_text_override:
+              "A gentle nudge before your first tin ships.",
             enable_utm: true,
             utm_campaign: "welcome-reminder",
           }),
@@ -392,8 +409,7 @@ if (cart) {
 }
 
 const post =
-  byName["Post-purchase · UGC + Better Together"] ||
-  byTrigger["order.placed"];
+  byName["Post-purchase · UGC + Better Together"] || byTrigger["order.placed"];
 if (post) {
   await service.updateEmailFlows({
     id: post.id,
@@ -410,8 +426,7 @@ if (post) {
         name: "UGC voucher ask",
         step_id: "email_ugc",
         template_id: "emtpl_b5690103ad5571c16509c308",
-        subject_override:
-          "PSA: Your matcha is camera-ready. So is your $10.",
+        subject_override: "PSA: Your matcha is camera-ready. So is your $10.",
         preview_text_override:
           "Share your The Matchá moment, tag us, and we’ll DM a $10 voucher.",
         // Don't skip on the triggering order; only a repurchase.
@@ -510,7 +525,12 @@ console.log(
       segments: Object.fromEntries(
         Object.entries(segments).map(([k, v]) => [
           k,
-          { id: v.id, name: v.name, count: v.estimated_count, status: v.status },
+          {
+            id: v.id,
+            name: v.name,
+            count: v.estimated_count,
+            status: v.status,
+          },
         ]),
       ),
     },

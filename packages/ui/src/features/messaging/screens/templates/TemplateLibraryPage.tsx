@@ -190,9 +190,7 @@ export default function TemplateLibraryPage() {
       if (!id) throw new Error(t.createdWithoutId);
       router.push(`/messaging/templates/${encodeURIComponent(id)}`);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.createFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.createFailed);
     }
   }
 
@@ -205,9 +203,7 @@ export default function TemplateLibraryPage() {
       toast.success(t.duplicated);
       router.push(`/messaging/templates/${encodeURIComponent(id)}`);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.duplicateFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.duplicateFailed);
     }
   }
 

@@ -383,7 +383,12 @@ test(
     c.lastOrder = { createdAt: iso(60000) };
     assert.equal((await recoveryEligibility(fake, row, email)).allowed, false);
     c.lastOrder = null;
-    await getMessagingService().recordSuppression(email, "unsubscribe", "test", await primaryStoreId());
+    await getMessagingService().recordSuppression(
+      email,
+      "unsubscribe",
+      "test",
+      await primaryStoreId(),
+    );
     assert.equal((await recoveryEligibility(fake, row, email)).allowed, false);
   },
 );
@@ -470,7 +475,14 @@ test(
     await query("UPDATE signup_form SET status='draft'");
     const document = createDefaultSignupForm();
     await service.createSignupForms([
-      { id, name: "Fixture form", type: "popup", status: "draft", document, store_id: await primaryStoreId() },
+      {
+        id,
+        name: "Fixture form",
+        type: "popup",
+        status: "draft",
+        document,
+        store_id: await primaryStoreId(),
+      },
     ]);
     assert.equal((await storefrontForm(shop)).form, null);
     await service.publishSignupFormVersion(id);
@@ -547,7 +559,10 @@ test(
   async () => {
     const email = "consent-fixture@example.com",
       service = getMessagingService();
-    await service.subscribeWithStatus(email, { source: "test", store_id: await primaryStoreId() });
+    await service.subscribeWithStatus(email, {
+      source: "test",
+      store_id: await primaryStoreId(),
+    });
     let mutations = 0;
     const c = customer(email, {
       defaultEmailAddress: {
@@ -681,7 +696,10 @@ test(
       await query("SELECT * FROM shopify_webhook WHERE topic=$1", [topic])
     ).rows[0];
     assert.equal(row.payload.customer_id, customerId);
-    await getMessagingService().subscribeWithStatus(email, { source: "test", store_id: await primaryStoreId() });
+    await getMessagingService().subscribeWithStatus(email, {
+      source: "test",
+      store_id: await primaryStoreId(),
+    });
     const fake = client((q, v) => {
       assert.equal(v.id, `gid://shopify/Customer/${customerId}`);
       return {

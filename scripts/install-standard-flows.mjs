@@ -17,7 +17,10 @@ if (!DATABASE_URL) {
 }
 
 const require = createRequire(import.meta.url);
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  "..",
+);
 const distEntry = path.join(root, "packages/db/dist/index.js");
 
 let getMessagingService;

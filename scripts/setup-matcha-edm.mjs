@@ -19,7 +19,10 @@ if (!DATABASE_URL) {
 }
 
 const require = createRequire(import.meta.url);
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  "..",
+);
 const distEntry = path.join(root, "packages/db/dist/index.js");
 
 const { getMessagingService } = await import(pathToFileURL(distEntry).href);
@@ -66,10 +69,7 @@ function rewriteWelcomeShell(html, { headline, paragraphs, codeBlockHtml }) {
         /<p[^>]*>[\s\S]*?Your code:[\s\S]*?MORI10[\s\S]*?<\/p>/gi,
         "",
       );
-      out = out.replace(
-        /\(Use it at checkout[\s\S]*?first order\)/gi,
-        "",
-      );
+      out = out.replace(/\(Use it at checkout[\s\S]*?first order\)/gi, "");
     }
   }
   return out;
@@ -195,7 +195,11 @@ segments.vip = await ensureSegment({
     match: "all",
     conditions: [
       { field: "subscribed", operator: "equals", value: true },
-      { field: "properties.total_spent", operator: "greater_than", value: 199.99 },
+      {
+        field: "properties.total_spent",
+        operator: "greater_than",
+        value: 199.99,
+      },
     ],
   },
 });
@@ -235,7 +239,10 @@ const welcome2 = await cloneTemplate({
       /To celebrate your choice to join our[\s\S]*?first order\./g,
       "Whisk 2g of Mori Series with 70°C water for 20 seconds until foam forms. Sip unsweetened first — then decide if milk belongs in your cup.",
     );
-    out = out.replace(/Your code:\s*<\/?[^>]*>\s*MORI10/gi, "Pro tip from the farm");
+    out = out.replace(
+      /Your code:\s*<\/?[^>]*>\s*MORI10/gi,
+      "Pro tip from the farm",
+    );
     out = out.replace(/MORI10/g, "MORI10 still waiting");
     out = out.replace(/>Shop Now</g, ">Explore Mori Series<");
     return out;
@@ -291,10 +298,7 @@ const cart3 = await cloneTemplate({
   previewText: "Before your cart clears — ceremonial grade, NZ-ready shipping.",
   mutateHtml: (html) => {
     let out = html;
-    out = out.replace(
-      /Complete your order today/gi,
-      "Last call on your cart",
-    );
+    out = out.replace(/Complete your order today/gi, "Last call on your cart");
     out = out.replace(
       /Fresh matcha, crafted for you, is just a click away\./gi,
       "This is our final reminder. If Mori Series is meant to be in your kitchen, finish checkout today.",
@@ -399,7 +403,8 @@ if (cartFlow) {
         step_status: "live",
         template_id: cart2.id,
         subject_override: "Your matcha is still waiting in the cart 🍵",
-        preview_text_override: "One tap to finish — Mori Series won’t wait forever.",
+        preview_text_override:
+          "One tap to finish — Mori Series won’t wait forever.",
         skip_if_event_types_since_start: ["order.placed"],
         ...SENDER,
       },
@@ -443,8 +448,7 @@ if (postFlow) {
         step_id: "email_ugc",
         step_status: "live",
         template_id: "emtpl_b5690103ad5571c16509c308",
-        subject_override:
-          "PSA: Your matcha is camera-ready. So is your $10.",
+        subject_override: "PSA: Your matcha is camera-ready. So is your $10.",
         preview_text_override:
           "Share your The Matchá moment, tag us, and we’ll DM a $10 voucher.",
         sender_name_override: "The Matchá",

@@ -68,7 +68,9 @@ async function klaviyo(path, search = {}) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 500)}`);
+      throw new Error(
+        `Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 500)}`,
+      );
     }
     return res.json();
   }
@@ -246,7 +248,13 @@ function resolveErmesTrigger(flow, triggerInfo) {
       source: null,
     };
   }
-  if (name.includes("winback") || name.includes("win-back") || name.includes("replenish") || name.includes("post-purchase") || name.includes("bounce back")) {
+  if (
+    name.includes("winback") ||
+    name.includes("win-back") ||
+    name.includes("replenish") ||
+    name.includes("post-purchase") ||
+    name.includes("bounce back")
+  ) {
     return {
       trigger_event: "order.placed",
       message_kind: "marketing",
@@ -279,9 +287,10 @@ async function fetchEmailForAction(actionId) {
   const messages = await klaviyo(
     `https://a.klaviyo.com/api/flow-actions/${actionId}/flow-messages/`,
   );
-  const msg = (messages.data || []).find(
-    (m) => String(m.attributes?.channel || "").toLowerCase() === "email",
-  ) || (messages.data || [])[0];
+  const msg =
+    (messages.data || []).find(
+      (m) => String(m.attributes?.channel || "").toLowerCase() === "email",
+    ) || (messages.data || [])[0];
   if (!msg) return null;
 
   let html = "";

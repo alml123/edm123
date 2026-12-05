@@ -91,10 +91,7 @@ import {
   usePerformanceSummary,
 } from "../../use-admin";
 import { useMessagingCompatibility } from "../../contract";
-import {
-  useDocumentLocale,
-  type UiLocale,
-} from "../../use-document-locale";
+import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
 
 const rangeOptions = [7, 30, 90] as const;
 
@@ -148,12 +145,9 @@ const copy = {
     testFailed: "测试触发失败",
     installConfirm:
       "创建缺失的入门流程，并为现有入门草稿应用标准安全排除？邮件步骤仍保持停用，不会发送。",
-    startersCreated: (n: number) =>
-      `已创建 ${n} 个入门流程草稿`,
-    legacyRetired: (n: number) =>
-      `已停用 ${n} 个旧版购后流程`,
-    startersUpdated: (n: number) =>
-      `已为 ${n} 个入门流程更新安全排除`,
+    startersCreated: (n: number) => `已创建 ${n} 个入门流程草稿`,
+    legacyRetired: (n: number) => `已停用 ${n} 个旧版购后流程`,
+    startersUpdated: (n: number) => `已为 ${n} 个入门流程更新安全排除`,
     alreadyInstalled: "所有入门流程均已安装",
     legacyRetained:
       "仍保留处于启用状态的旧版购后流程；发布合并流程后请停用它们。",
@@ -321,8 +315,7 @@ export default function FlowsPage() {
   ];
 
   const [alertOnly, setAlertOnly] = useState(false);
-  const [rangeDays, setRangeDays] =
-    useState<(typeof rangeOptions)[number]>(30);
+  const [rangeDays, setRangeDays] = useState<(typeof rangeOptions)[number]>(30);
   const [search, setSearch] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -343,9 +336,7 @@ export default function FlowsPage() {
   const flowDetailAnalytics = useQuery({
     enabled: Boolean(performanceFlow?.id),
     queryFn: () =>
-      adminFetch<FlowAnalytics>(
-        `email-flows/${performanceFlow!.id}/analytics`,
-      ),
+      adminFetch<FlowAnalytics>(`email-flows/${performanceFlow!.id}/analytics`),
     queryKey: ["messaging", "email-flows", performanceFlow?.id, "analytics"],
   });
   const flowRecipients = useFlowDeliveryHistory(performanceFlow?.id, {
@@ -447,9 +438,7 @@ export default function FlowsPage() {
       await testTrigger.mutateAsync({ email: testEmail, flow_id: testFlowId });
       toast.success(t.testQueued);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.testFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.testFailed);
     }
   }
 
@@ -477,9 +466,7 @@ export default function FlowsPage() {
         toast.warning(t.legacyRetained);
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.installFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.installFailed);
     }
   }
 
@@ -489,9 +476,7 @@ export default function FlowsPage() {
       await duplicateFlow.mutateAsync(flowId);
       toast.success(t.duplicated);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.duplicateFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.duplicateFailed);
     }
   }
 
@@ -665,9 +650,15 @@ export default function FlowsPage() {
                         <TableHead>{t.name}</TableHead>
                         <TableHead>{t.status}</TableHead>
                         <TableHead className="text-right">{t.sent}</TableHead>
-                        <TableHead className="text-right">{t.openRate}</TableHead>
-                        <TableHead className="text-right">{t.clickRate}</TableHead>
-                        <TableHead className="text-right">{t.revenue}</TableHead>
+                        <TableHead className="text-right">
+                          {t.openRate}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t.clickRate}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t.revenue}
+                        </TableHead>
                         <TableHead className="text-right">
                           {t.revenuePerRecipient}
                         </TableHead>

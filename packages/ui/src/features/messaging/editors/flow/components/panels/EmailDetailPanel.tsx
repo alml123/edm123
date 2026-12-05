@@ -224,8 +224,7 @@ export function EmailDetailPanel({
       setTestStatus({ tone: "ok", text });
       toast.success(text);
     } catch (error) {
-      const text =
-        error instanceof Error ? error.message : "Test send failed";
+      const text = error instanceof Error ? error.message : "Test send failed";
       setTestStatus({ tone: "err", text });
       toast.error(text);
     } finally {
@@ -324,9 +323,8 @@ export function EmailDetailPanel({
         <div>
           <Label className="text-sm font-medium">Send a test email</Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Subject arrives as{" "}
-            <span className="font-medium">[TEST] …</span> via this store&apos;s
-            Resend account. Check spam if it does not land.
+            Subject arrives as <span className="font-medium">[TEST] …</span> via
+            this store&apos;s Resend account. Check spam if it does not land.
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">

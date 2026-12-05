@@ -145,7 +145,10 @@ Unsubscribe: {{unsubscribe_url}}
 
 function walk(steps) {
   for (const step of steps || []) {
-    if (step.type === "email" && String(step.step_id || "").includes("better")) {
+    if (
+      step.type === "email" &&
+      String(step.step_id || "").includes("better")
+    ) {
       step.name = "Next tin thank-you (15%)";
       step.subject_override = FLOW_SUBJECT;
       step.preview_text_override = FLOW_PREVIEW;

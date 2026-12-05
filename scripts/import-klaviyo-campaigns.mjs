@@ -60,7 +60,9 @@ async function klaviyo(path, search = {}) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 500)}`);
+      throw new Error(
+        `Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 500)}`,
+      );
     }
     return res.json();
   }
@@ -105,9 +107,7 @@ async function fetchCampaignEmail(campaignId) {
   );
   if (!emailMsg) return null;
   const subject =
-    emailMsg.attributes?.content?.subject ||
-    emailMsg.attributes?.subject ||
-    "";
+    emailMsg.attributes?.content?.subject || emailMsg.attributes?.subject || "";
   const previewText =
     emailMsg.attributes?.content?.preview_text ||
     emailMsg.attributes?.content?.previewText ||
@@ -117,10 +117,9 @@ async function fetchCampaignEmail(campaignId) {
   let templateName = null;
   let templateId = null;
   try {
-    const tpl = await klaviyo(
-      `/campaign-messages/${emailMsg.id}/template/`,
-      { "fields[template]": "name,html,text" },
-    );
+    const tpl = await klaviyo(`/campaign-messages/${emailMsg.id}/template/`, {
+      "fields[template]": "name,html,text",
+    });
     templateId = tpl.data?.id || null;
     templateName = tpl.data?.attributes?.name || null;
     html = tpl.data?.attributes?.html || "";

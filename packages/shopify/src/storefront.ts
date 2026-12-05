@@ -36,8 +36,7 @@ export async function storefrontForm(shop: string) {
     shopDomain: shop,
     fallbackToPrimary: false,
   });
-  const form =
-    await getMessagingService().getActiveOverlaySignupForm(storeId);
+  const form = await getMessagingService().getActiveOverlaySignupForm(storeId);
   if (!form) return { form: null };
   return {
     form: {
@@ -60,8 +59,7 @@ async function validateForm(shop: string, input: Json) {
     shopDomain: shop,
     fallbackToPrimary: false,
   });
-  const form =
-    await getMessagingService().getActiveOverlaySignupForm(storeId);
+  const form = await getMessagingService().getActiveOverlaySignupForm(storeId);
   if (
     !form ||
     form.id !== input.form_id ||
@@ -266,8 +264,7 @@ export async function storefrontProductViewed(shop: string, input: unknown) {
   const productId = String(parsed.data.product_id);
   const variantId =
     parsed.data.variant_id == null ? null : String(parsed.data.variant_id);
-  const occurredAt =
-    parsed.data.occurred_at ?? new Date().toISOString();
+  const occurredAt = parsed.data.occurred_at ?? new Date().toISOString();
   const eventId =
     parsed.data.event_id ??
     `product.viewed:shopify:${shop}:${productId}:${variantId ?? "none"}:${email}:${occurredAt.slice(0, 16)}`;

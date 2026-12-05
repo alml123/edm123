@@ -78,10 +78,7 @@ import {
   useEmailFlows,
   useSalesAnalytics,
 } from "../../use-admin";
-import {
-  useDocumentLocale,
-  type UiLocale,
-} from "../../use-document-locale";
+import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
 
 const rangeOptions = [7, 30, 90] as const;
 const emptyCounts: DeliverabilityCounts = {
@@ -236,8 +233,7 @@ const copy = {
     trendFootnote:
       "Counts are unique by event type. Opens and clicks are directional because clients may block or prefetch tracking pixels.",
     loadingTrend: "Loading trend",
-    noActivity: (days: number) =>
-      `No email activity in the last ${days} days.`,
+    noActivity: (days: number) => `No email activity in the last ${days} days.`,
     channelSplit: "Channel attribution",
     campaigns: "Campaigns",
     flows: "Flows",
@@ -349,7 +345,10 @@ export default function DashboardPage() {
   const flowRows = [...(attribution?.by_flow ?? [])].sort(
     (a, b) => b.revenue - a.revenue,
   );
-  const campaignRevenue = campaignRows.reduce((sum, row) => sum + row.revenue, 0);
+  const campaignRevenue = campaignRows.reduce(
+    (sum, row) => sum + row.revenue,
+    0,
+  );
   const flowRevenue = flowRows.reduce((sum, row) => sum + row.revenue, 0);
   const channelTotal = campaignRevenue + flowRevenue;
 
@@ -412,11 +411,16 @@ export default function DashboardPage() {
       </div>
 
       <Tabs defaultValue="overview" className="gap-5">
-        <TabsList variant="line" className="w-full justify-start overflow-x-auto">
+        <TabsList
+          variant="line"
+          className="w-full justify-start overflow-x-auto"
+        >
           <TabsTrigger value="overview">{t.tabOverview}</TabsTrigger>
           <TabsTrigger value="revenue">{t.tabRevenue}</TabsTrigger>
           <TabsTrigger value="engagement">{t.tabEngagement}</TabsTrigger>
-          <TabsTrigger value="deliverability">{t.tabDeliverability}</TabsTrigger>
+          <TabsTrigger value="deliverability">
+            {t.tabDeliverability}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="grid gap-5">
@@ -451,9 +455,7 @@ export default function DashboardPage() {
               icon={<Eye className="size-4" />}
               label={t.heroOpen}
               value={
-                analytics.isPending
-                  ? "…"
-                  : formatRate(totals?.open_rate ?? 0)
+                analytics.isPending ? "…" : formatRate(totals?.open_rate ?? 0)
               }
             />
             <HeroMetric
@@ -461,9 +463,7 @@ export default function DashboardPage() {
               icon={<MousePointerClick className="size-4" />}
               label={t.heroClick}
               value={
-                analytics.isPending
-                  ? "…"
-                  : formatRate(totals?.click_rate ?? 0)
+                analytics.isPending ? "…" : formatRate(totals?.click_rate ?? 0)
               }
             />
           </section>
@@ -475,11 +475,7 @@ export default function DashboardPage() {
               value={metricValue(analytics.isPending, totals?.sent)}
             />
             <MetricCard
-              detail={rateDetail(
-                analytics.isPending,
-                totals?.delivery_rate,
-                t,
-              )}
+              detail={rateDetail(analytics.isPending, totals?.delivery_rate, t)}
               icon={<CheckCircle2 className="size-4 text-emerald-600" />}
               label={t.delivered}
               value={metricValue(analytics.isPending, totals?.delivered)}
@@ -492,9 +488,7 @@ export default function DashboardPage() {
             <MetricCard
               icon={<Percent className="size-4 text-muted-foreground" />}
               label={t.attributedShare}
-              value={
-                sales.isPending ? "…" : formatRate(attributionShare)
-              }
+              value={sales.isPending ? "…" : formatRate(attributionShare)}
             />
             <MetricCard
               icon={<TrendingUp className="size-4 text-emerald-600" />}
@@ -652,11 +646,7 @@ export default function DashboardPage() {
                     <div className="grid gap-3">
                       <ChannelStat
                         label={t.campaigns}
-                        revenue={formatMoney(
-                          campaignRevenue,
-                          currency,
-                          locale,
-                        )}
+                        revenue={formatMoney(campaignRevenue, currency, locale)}
                         share={
                           channelTotal > 0
                             ? (campaignRevenue / channelTotal) * 100
@@ -693,9 +683,7 @@ export default function DashboardPage() {
                 icon={<Users className="size-4 text-muted-foreground" />}
                 label={t.activeSubscribers}
                 value={
-                  stats.isPending
-                    ? "…"
-                    : (stats.data?.active_subscribers ?? 0)
+                  stats.isPending ? "…" : (stats.data?.active_subscribers ?? 0)
                 }
               />
               <MetricCard
@@ -936,9 +924,7 @@ export default function DashboardPage() {
               label={t.heroOpen}
               tone="accent"
               value={
-                analytics.isPending
-                  ? "…"
-                  : formatRate(totals?.open_rate ?? 0)
+                analytics.isPending ? "…" : formatRate(totals?.open_rate ?? 0)
               }
             />
             <HeroMetric
@@ -946,9 +932,7 @@ export default function DashboardPage() {
               icon={<MousePointerClick className="size-4" />}
               label={t.heroClick}
               value={
-                analytics.isPending
-                  ? "…"
-                  : formatRate(totals?.click_rate ?? 0)
+                analytics.isPending ? "…" : formatRate(totals?.click_rate ?? 0)
               }
             />
             <MetricCard
@@ -1027,9 +1011,7 @@ export default function DashboardPage() {
             <Card className="rounded-lg">
               <CardHeader className="gap-1">
                 <CardTitle>{t.rateTrend}</CardTitle>
-                <p className="text-xs text-muted-foreground">
-                  {t.ofSent}
-                </p>
+                <p className="text-xs text-muted-foreground">{t.ofSent}</p>
               </CardHeader>
               <CardContent>
                 {analytics.isPending ? (
@@ -1133,11 +1115,7 @@ export default function DashboardPage() {
         <TabsContent value="deliverability" className="grid gap-5">
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <HeroMetric
-              detail={rateDetail(
-                analytics.isPending,
-                totals?.delivery_rate,
-                t,
-              )}
+              detail={rateDetail(analytics.isPending, totals?.delivery_rate, t)}
               icon={<CheckCircle2 className="size-4" />}
               label={t.deliveryRate}
               tone="accent"
@@ -1148,17 +1126,11 @@ export default function DashboardPage() {
               }
             />
             <HeroMetric
-              detail={rateDetail(
-                analytics.isPending,
-                totals?.bounce_rate,
-                t,
-              )}
+              detail={rateDetail(analytics.isPending, totals?.bounce_rate, t)}
               icon={<Ban className="size-4" />}
               label={t.bounceRate}
               value={
-                analytics.isPending
-                  ? "…"
-                  : formatRate(totals?.bounce_rate ?? 0)
+                analytics.isPending ? "…" : formatRate(totals?.bounce_rate ?? 0)
               }
             />
             <MetricCard
@@ -1545,14 +1517,8 @@ function metricValue(loading: boolean, value: number | undefined) {
   return loading ? "…" : formatCount(value ?? 0);
 }
 
-function rateDetail(
-  loading: boolean,
-  rate: number | undefined,
-  t: DashCopy,
-) {
-  return loading
-    ? t.calculating
-    : `${formatRate(rate ?? 0)} ${t.ofSent}`;
+function rateDetail(loading: boolean, rate: number | undefined, t: DashCopy) {
+  return loading ? t.calculating : `${formatRate(rate ?? 0)} ${t.ofSent}`;
 }
 
 function formatCount(value: number) {

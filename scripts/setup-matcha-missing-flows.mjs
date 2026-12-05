@@ -17,7 +17,10 @@ if (!DATABASE_URL) {
 }
 
 const require = createRequire(import.meta.url);
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  "..",
+);
 const { getMessagingService } = await import(
   pathToFileURL(path.join(root, "packages/db/dist/index.js")).href
 );
@@ -230,7 +233,8 @@ const replenishTpl = await cloneTemplate({
   sourceId: WELCOME_HTML,
   name: "Replenishment · tin running low · template",
   subject: "Time to refill your Mori tin?",
-  previewText: "Most rituals need a fresh tin around now — we’ll keep it simple.",
+  previewText:
+    "Most rituals need a fresh tin around now — we’ll keep it simple.",
   mutateHtml: (html) =>
     html
       .replace(
@@ -246,16 +250,13 @@ const replenishTpl = await cloneTemplate({
 
 // Update post-purchase Better Together subject to 15% MATCHABACK15
 const postFlows = await service.listEmailFlows({ store_id: STORE_ID });
-const post = postFlows.find((f) =>
-  String(f.name).includes("Post-purchase"),
-);
+const post = postFlows.find((f) => String(f.name).includes("Post-purchase"));
 if (post) {
   const steps = structuredClone(post.steps);
   const walk = (list) => {
     for (const step of list || []) {
       if (step.type === "email" && String(step.step_id).includes("better")) {
-        step.subject_override =
-          "For your next tin — 15% off with MATCHABACK15";
+        step.subject_override = "For your next tin — 15% off with MATCHABACK15";
         step.preview_text_override =
           "When the whisk calls again: 15% off with MATCHABACK15.";
         step.name = "Next tin thank-you (15%)";
@@ -320,10 +321,7 @@ await upsertFlow({
       template_id: cartTpl1.id,
       subject_override: "You left matcha in your bag 🍵",
       preview_text_override: "Your cart is saved — finish when you’re ready.",
-      skip_if_event_types_since_start: [
-        "order.placed",
-        "checkout.abandoned",
-      ],
+      skip_if_event_types_since_start: ["order.placed", "checkout.abandoned"],
     }),
     { type: "delay", unit: "hours", duration: 24, step_id: "delay_acart_2" },
     placedOrderCondition("cond_acart_ordered", [
@@ -333,10 +331,7 @@ await upsertFlow({
         template_id: cartTpl2.id,
         subject_override: "10% off to finish your cart — MATCHACART10",
         preview_text_override: "MATCHACART10 waiting at checkout.",
-        skip_if_event_types_since_start: [
-          "order.placed",
-          "checkout.abandoned",
-        ],
+        skip_if_event_types_since_start: ["order.placed", "checkout.abandoned"],
       }),
     ]),
   ],
@@ -376,7 +371,8 @@ await upsertFlow({
 await upsertFlow({
   id: "emflow_matcha_review",
   name: "Review request · after delivery",
-  description: "Ask for review after delivery. Uses REVIEW10 (NZ$10) in Shopify.",
+  description:
+    "Ask for review after delivery. Uses REVIEW10 (NZ$10) in Shopify.",
   trigger_event: "order.delivered",
   trigger_delay_hours: 48,
   reentry_mode: "after_duration",

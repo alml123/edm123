@@ -118,7 +118,9 @@ async function mailchimp(path, search = {}) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Mailchimp ${res.status} ${url.pathname}: ${body.slice(0, 500)}`);
+      throw new Error(
+        `Mailchimp ${res.status} ${url.pathname}: ${body.slice(0, 500)}`,
+      );
     }
     return res.json();
   }
@@ -156,10 +158,9 @@ async function ensureTemplate(client, email) {
   }
 
   const settings = email.settings || {};
-  const subject = String(settings.subject_line || settings.title || "Mailchimp email").slice(
-    0,
-    500,
-  );
+  const subject = String(
+    settings.subject_line || settings.title || "Mailchimp email",
+  ).slice(0, 500);
   const previewText = settings.preview_text || null;
   const title = String(settings.title || subject).slice(0, 160);
   const safeHtml =
@@ -216,7 +217,9 @@ function buildSteps(journeySteps, templatesByCampaign) {
 
     if (type.startsWith("condition")) {
       conditions += 1;
-      const sub = String(step.display_subtext || step.display_text || "").toLowerCase();
+      const sub = String(
+        step.display_subtext || step.display_text || "",
+      ).toLowerCase();
       // Mailchimp "has purchased" gates mean: only continue if they have NOT purchased.
       if (sub.includes("has purchased") || sub.includes("purchase")) {
         pendingPurchaseGate = true;
@@ -278,7 +281,10 @@ async function main() {
       );
       const steps = stepsPayload.steps || [];
       const trigger = steps.find((s) => s.step_type === "trigger");
-      const mapped = mapTrigger(trigger?.trigger_type, trigger?.display_subtext);
+      const mapped = mapTrigger(
+        trigger?.trigger_type,
+        trigger?.display_subtext,
+      );
       console.log(
         `   ${j.id} → ${mapped.trigger_event} (${mapped.note}); ${steps.length} steps`,
       );
@@ -305,7 +311,9 @@ async function main() {
         [STORE_ID, marker, `mailchimp-journey:${journey.id}`],
       );
       if (existing.rows[0]) {
-        console.log(`Skip existing ${journey.journey_name} → ${existing.rows[0].id}`);
+        console.log(
+          `Skip existing ${journey.journey_name} → ${existing.rows[0].id}`,
+        );
         summary.push({
           id: journey.id,
           name: journey.journey_name,

@@ -92,10 +92,7 @@ import {
 } from "../../use-admin";
 import { Switch } from "../../../../components/ui/switch";
 import { Label } from "../../../../components/ui/label";
-import {
-  useDocumentLocale,
-  type UiLocale,
-} from "../../use-document-locale";
+import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
 
 const rangeOptions = [7, 30, 90] as const;
 
@@ -113,8 +110,7 @@ const copy = {
     chooseTemplate: "选择模板",
     publishTemplateFirst: "请先发布此模板，活动才能进入发送队列。",
     scheduleOptional: "排期（可选）",
-    scheduleHint: (tz: string) =>
-      `按 ${tz} 输入。通过审核前活动保持为草稿。`,
+    scheduleHint: (tz: string) => `按 ${tz} 输入。通过审核前活动保持为草稿。`,
     audience: "受众",
     allSubscribers: "全部订阅者",
     byTag: "按标签",
@@ -129,10 +125,8 @@ const copy = {
     includedLists: (n: number) => `包含 ${n} 个列表`,
     excludedLists: (n: number) => `排除 ${n} 个列表`,
     estimatingAudience: "正在估算受众…",
-    audienceEstimateUnavailable:
-      "无法获取受众估算。审核加载完成前将无法发送。",
-    estimatedEligible: (count: number) =>
-      `预计 ${count} 位符合条件的订阅者`,
+    audienceEstimateUnavailable: "无法获取受众估算。审核加载完成前将无法发送。",
+    estimatedEligible: (count: number) => `预计 ${count} 位符合条件的订阅者`,
     saveDraft: "保存草稿",
     campaigns: "活动",
     loadingCampaigns: "加载活动",
@@ -189,8 +183,7 @@ const copy = {
     testDryRun: "活动测试已按试运行渲染",
     testSent: "活动测试已发送",
     testSendFailed: "测试发送失败",
-    cancelConfirm:
-      "取消此排期并将活动退回草稿？它将不会被发送。",
+    cancelConfirm: "取消此排期并将活动退回草稿？它将不会被发送。",
     scheduleCancelled: "活动排期已取消",
     cancelFailed: "取消失败",
     allSubscribersLabel: "全部订阅者",
@@ -424,8 +417,7 @@ export default function CampaignsPage() {
     "email_campaign",
   );
 
-  const [rangeDays, setRangeDays] =
-    useState<(typeof rangeOptions)[number]>(30);
+  const [rangeDays, setRangeDays] = useState<(typeof rangeOptions)[number]>(30);
   const performance = usePerformanceSummary(rangeDays);
   const performanceByCampaign = useMemo(() => {
     const map = new Map<string, PerformanceRow>();
@@ -605,9 +597,7 @@ export default function CampaignsPage() {
       await duplicateCampaign.mutateAsync(campaignId);
       toast.success(t.duplicated);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.duplicateFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.duplicateFailed);
     }
   }
 
@@ -841,7 +831,9 @@ export default function CampaignsPage() {
                     <TableHead className="text-right">{t.sent}</TableHead>
                     <TableHead className="text-right">{t.openRate}</TableHead>
                     <TableHead className="text-right">{t.clickRate}</TableHead>
-                    <TableHead className="text-right">{t.placedOrder}</TableHead>
+                    <TableHead className="text-right">
+                      {t.placedOrder}
+                    </TableHead>
                     <TableHead className="text-right">
                       {t.revenuePerRecipient}
                     </TableHead>
@@ -895,7 +887,11 @@ export default function CampaignsPage() {
                         <TableCell className="text-right tabular-nums">
                           {performance.isPending
                             ? "…"
-                            : (stats?.sent ?? campaign.sent_count ?? 0).toLocaleString()}
+                            : (
+                                stats?.sent ??
+                                campaign.sent_count ??
+                                0
+                              ).toLocaleString()}
                         </TableCell>
                         <TableCell className="text-right">
                           <MetricStack
@@ -1138,346 +1134,336 @@ export default function CampaignsPage() {
             className="grid gap-4 p-4"
             onSubmit={form.handleSubmit(onSubmit)}
           >
-              <label className="grid gap-2 text-sm font-medium">
-                {t.campaignName}
-                <Input {...form.register("name")} />
-                {form.formState.errors.name ? (
-                  <span className="text-xs font-normal text-destructive">
-                    {form.formState.errors.name.message}
-                  </span>
-                ) : null}
-              </label>
-              <label className="grid gap-2 text-sm font-medium">
-                {t.subject}
-                <Input
-                  {...form.register("subject")}
-                  placeholder={selectedTemplate?.subject ?? ""}
-                />
-                {form.formState.errors.subject ? (
-                  <span className="text-xs font-normal text-destructive">
-                    {form.formState.errors.subject.message}
-                  </span>
-                ) : null}
-              </label>
-              <label className="grid gap-2 text-sm font-medium">
-                {t.template}
-                <Select
-                  value={selectedTemplateId}
-                  onValueChange={(value) =>
-                    form.setValue("template_id", value, {
-                      shouldValidate: true,
-                    })
-                  }
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder={t.chooseTemplate} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(templates.data ?? []).map((template) => (
-                      <SelectItem key={template.id} value={template.id}>
-                        {template.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {form.formState.errors.template_id ? (
-                  <span className="text-xs font-normal text-destructive">
-                    {form.formState.errors.template_id.message}
-                  </span>
-                ) : selectedTemplate &&
-                  !selectedTemplate.published_version_id ? (
-                  <span className="text-xs font-normal text-amber-700 dark:text-amber-300">
-                    {t.publishTemplateFirst}
-                  </span>
-                ) : null}
-              </label>
-              <label className="grid gap-2 text-sm font-medium">
-                {t.scheduleOptional}
-                <Input
-                  type="datetime-local"
-                  {...form.register("scheduled_at")}
-                />
-                <span className="text-xs font-normal text-muted-foreground">
-                  {t.scheduleHint(localTimeZone)}
+            <label className="grid gap-2 text-sm font-medium">
+              {t.campaignName}
+              <Input {...form.register("name")} />
+              {form.formState.errors.name ? (
+                <span className="text-xs font-normal text-destructive">
+                  {form.formState.errors.name.message}
                 </span>
-                {form.formState.errors.scheduled_at ? (
-                  <span className="text-xs font-normal text-destructive">
-                    {form.formState.errors.scheduled_at.message}
-                  </span>
-                ) : null}
-              </label>
+              ) : null}
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              {t.subject}
+              <Input
+                {...form.register("subject")}
+                placeholder={selectedTemplate?.subject ?? ""}
+              />
+              {form.formState.errors.subject ? (
+                <span className="text-xs font-normal text-destructive">
+                  {form.formState.errors.subject.message}
+                </span>
+              ) : null}
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              {t.template}
+              <Select
+                value={selectedTemplateId}
+                onValueChange={(value) =>
+                  form.setValue("template_id", value, {
+                    shouldValidate: true,
+                  })
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder={t.chooseTemplate} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(templates.data ?? []).map((template) => (
+                    <SelectItem key={template.id} value={template.id}>
+                      {template.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {form.formState.errors.template_id ? (
+                <span className="text-xs font-normal text-destructive">
+                  {form.formState.errors.template_id.message}
+                </span>
+              ) : selectedTemplate && !selectedTemplate.published_version_id ? (
+                <span className="text-xs font-normal text-amber-700 dark:text-amber-300">
+                  {t.publishTemplateFirst}
+                </span>
+              ) : null}
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              {t.scheduleOptional}
+              <Input type="datetime-local" {...form.register("scheduled_at")} />
+              <span className="text-xs font-normal text-muted-foreground">
+                {t.scheduleHint(localTimeZone)}
+              </span>
+              {form.formState.errors.scheduled_at ? (
+                <span className="text-xs font-normal text-destructive">
+                  {form.formState.errors.scheduled_at.message}
+                </span>
+              ) : null}
+            </label>
 
-              <div className="grid gap-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <Users className="size-4" />
-                  {t.audience}
-                </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Button
-                    type="button"
-                    variant={audienceMode === "all" ? "default" : "outline"}
-                    onClick={() => setAudienceMode("all")}
-                  >
-                    {t.allSubscribers}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={audienceMode === "tags" ? "default" : "outline"}
-                    onClick={() => setAudienceMode("tags")}
-                  >
-                    {t.byTag}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={
-                      audienceMode === "segments" ? "default" : "outline"
-                    }
-                    onClick={() => setAudienceMode("segments")}
-                  >
-                    {t.segments}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={audienceMode === "lists" ? "default" : "outline"}
-                    onClick={() => setAudienceMode("lists")}
-                  >
-                    {t.lists}
-                  </Button>
-                </div>
-
-                {audienceMode === "tags" ? (
-                  <div className="grid gap-3 rounded-lg border border-border p-3">
-                    <div className="grid gap-2">
-                      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                        <Tags className="size-3" />
-                        {t.include}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(tags.data ?? []).map((tag) => (
-                          <Button
-                            key={tag}
-                            type="button"
-                            size="sm"
-                            variant={
-                              includeTags.includes(tag) ? "default" : "outline"
-                            }
-                            onClick={() => toggleTag(tag, "include")}
-                          >
-                            {tag}
-                          </Button>
-                        ))}
-                        {(tags.data ?? []).length === 0 ? (
-                          <span className="text-xs text-muted-foreground">
-                            {t.noSubscriberTags}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="grid gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {t.exclude}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(tags.data ?? []).map((tag) => (
-                          <Button
-                            key={tag}
-                            type="button"
-                            size="sm"
-                            variant={
-                              excludeTags.includes(tag) ? "default" : "outline"
-                            }
-                            onClick={() => toggleTag(tag, "exclude")}
-                          >
-                            {tag}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-
-                {audienceMode === "segments" ? (
-                  <div className="grid gap-3 rounded-lg border border-border p-3">
-                    <div className="grid gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {t.includeAny}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(segments.data ?? []).map((segment) => (
-                          <Button
-                            key={segment.id}
-                            onClick={() => toggleSegment(segment.id, "include")}
-                            size="sm"
-                            type="button"
-                            variant={
-                              includeSegments.includes(segment.id)
-                                ? "default"
-                                : "outline"
-                            }
-                          >
-                            {segment.name} (
-                            {segment.estimated_count ??
-                              (segment as { estimatedCount?: number })
-                                .estimatedCount ??
-                              0}
-                            )
-                          </Button>
-                        ))}
-                        {(segments.data ?? []).length === 0 ? (
-                          <span className="text-xs text-muted-foreground">
-                            {t.createSegmentFirst}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="grid gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {t.exclude}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(segments.data ?? []).map((segment) => (
-                          <Button
-                            key={segment.id}
-                            onClick={() => toggleSegment(segment.id, "exclude")}
-                            size="sm"
-                            type="button"
-                            variant={
-                              excludeSegments.includes(segment.id)
-                                ? "default"
-                                : "outline"
-                            }
-                          >
-                            {segment.name}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-
-                {audienceMode === "lists" ? (
-                  <div className="grid gap-3 rounded-lg border border-border p-3">
-                    <div className="grid gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {t.includeAny}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(lists.data ?? []).map((list) => (
-                          <Button
-                            key={list.id}
-                            onClick={() => toggleList(list.id, "include")}
-                            size="sm"
-                            type="button"
-                            variant={
-                              includeLists.includes(list.id)
-                                ? "default"
-                                : "outline"
-                            }
-                          >
-                            {list.name} ({list.member_count})
-                          </Button>
-                        ))}
-                        {(lists.data ?? []).length === 0 ? (
-                          <span className="text-xs text-muted-foreground">
-                            {t.createListFirst}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="grid gap-2">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {t.exclude}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(lists.data ?? []).map((list) => (
-                          <Button
-                            key={`${list.id}-ex`}
-                            onClick={() => toggleList(list.id, "exclude")}
-                            size="sm"
-                            type="button"
-                            variant={
-                              excludeLists.includes(list.id)
-                                ? "default"
-                                : "outline"
-                            }
-                          >
-                            {list.name}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="rounded-md border border-border bg-muted px-3 py-2 text-sm">
-                  {audienceEstimate.isLoading
-                    ? t.estimatingAudience
-                    : audienceEstimate.error
-                      ? t.audienceEstimateUnavailable
-                      : t.estimatedEligible(
-                          audienceEstimate.data?.count ?? 0,
-                        )}
-                </div>
-
-                <div className="grid gap-3 rounded-lg border border-border p-3">
-                  <div className="flex items-center gap-3">
-                    <Switch
-                      checked={enableUtm}
-                      id="campaign-utm"
-                      onCheckedChange={setEnableUtm}
-                    />
-                    <Label htmlFor="campaign-utm" className="cursor-pointer">
-                      {t.enableUtm}
-                    </Label>
-                  </div>
-                  {enableUtm ? (
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="grid gap-1">
-                        <Label className="text-xs">{t.utmSource}</Label>
-                        <Input
-                          value={utmSource}
-                          onChange={(event) => setUtmSource(event.target.value)}
-                        />
-                      </div>
-                      <div className="grid gap-1">
-                        <Label className="text-xs">{t.utmMedium}</Label>
-                        <Input
-                          value={utmMedium}
-                          onChange={(event) => setUtmMedium(event.target.value)}
-                        />
-                      </div>
-                      <div className="grid gap-1">
-                        <Label className="text-xs">{t.utmCampaign}</Label>
-                        <Input
-                          placeholder={t.campaignName}
-                          value={utmCampaign}
-                          onChange={(event) =>
-                            setUtmCampaign(event.target.value)
-                          }
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
+            <div className="grid gap-3">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <Users className="size-4" />
+                {t.audience}
               </div>
-
-              <div className="flex flex-wrap gap-2 border-t pt-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Button
-                  onClick={() => setComposeOpen(false)}
                   type="button"
-                  variant="ghost"
+                  variant={audienceMode === "all" ? "default" : "outline"}
+                  onClick={() => setAudienceMode("all")}
                 >
-                  {t.close}
+                  {t.allSubscribers}
                 </Button>
                 <Button
-                  disabled={!compatibility.canEdit || createCampaign.isPending}
-                  type="submit"
+                  type="button"
+                  variant={audienceMode === "tags" ? "default" : "outline"}
+                  onClick={() => setAudienceMode("tags")}
                 >
-                  <Megaphone className="size-4" />
-                  {t.saveDraft}
+                  {t.byTag}
+                </Button>
+                <Button
+                  type="button"
+                  variant={audienceMode === "segments" ? "default" : "outline"}
+                  onClick={() => setAudienceMode("segments")}
+                >
+                  {t.segments}
+                </Button>
+                <Button
+                  type="button"
+                  variant={audienceMode === "lists" ? "default" : "outline"}
+                  onClick={() => setAudienceMode("lists")}
+                >
+                  {t.lists}
                 </Button>
               </div>
-            </form>
+
+              {audienceMode === "tags" ? (
+                <div className="grid gap-3 rounded-lg border border-border p-3">
+                  <div className="grid gap-2">
+                    <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                      <Tags className="size-3" />
+                      {t.include}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(tags.data ?? []).map((tag) => (
+                        <Button
+                          key={tag}
+                          type="button"
+                          size="sm"
+                          variant={
+                            includeTags.includes(tag) ? "default" : "outline"
+                          }
+                          onClick={() => toggleTag(tag, "include")}
+                        >
+                          {tag}
+                        </Button>
+                      ))}
+                      {(tags.data ?? []).length === 0 ? (
+                        <span className="text-xs text-muted-foreground">
+                          {t.noSubscriberTags}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="grid gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t.exclude}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(tags.data ?? []).map((tag) => (
+                        <Button
+                          key={tag}
+                          type="button"
+                          size="sm"
+                          variant={
+                            excludeTags.includes(tag) ? "default" : "outline"
+                          }
+                          onClick={() => toggleTag(tag, "exclude")}
+                        >
+                          {tag}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {audienceMode === "segments" ? (
+                <div className="grid gap-3 rounded-lg border border-border p-3">
+                  <div className="grid gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t.includeAny}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(segments.data ?? []).map((segment) => (
+                        <Button
+                          key={segment.id}
+                          onClick={() => toggleSegment(segment.id, "include")}
+                          size="sm"
+                          type="button"
+                          variant={
+                            includeSegments.includes(segment.id)
+                              ? "default"
+                              : "outline"
+                          }
+                        >
+                          {segment.name} (
+                          {segment.estimated_count ??
+                            (segment as { estimatedCount?: number })
+                              .estimatedCount ??
+                            0}
+                          )
+                        </Button>
+                      ))}
+                      {(segments.data ?? []).length === 0 ? (
+                        <span className="text-xs text-muted-foreground">
+                          {t.createSegmentFirst}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="grid gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t.exclude}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(segments.data ?? []).map((segment) => (
+                        <Button
+                          key={segment.id}
+                          onClick={() => toggleSegment(segment.id, "exclude")}
+                          size="sm"
+                          type="button"
+                          variant={
+                            excludeSegments.includes(segment.id)
+                              ? "default"
+                              : "outline"
+                          }
+                        >
+                          {segment.name}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {audienceMode === "lists" ? (
+                <div className="grid gap-3 rounded-lg border border-border p-3">
+                  <div className="grid gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t.includeAny}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(lists.data ?? []).map((list) => (
+                        <Button
+                          key={list.id}
+                          onClick={() => toggleList(list.id, "include")}
+                          size="sm"
+                          type="button"
+                          variant={
+                            includeLists.includes(list.id)
+                              ? "default"
+                              : "outline"
+                          }
+                        >
+                          {list.name} ({list.member_count})
+                        </Button>
+                      ))}
+                      {(lists.data ?? []).length === 0 ? (
+                        <span className="text-xs text-muted-foreground">
+                          {t.createListFirst}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="grid gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {t.exclude}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(lists.data ?? []).map((list) => (
+                        <Button
+                          key={`${list.id}-ex`}
+                          onClick={() => toggleList(list.id, "exclude")}
+                          size="sm"
+                          type="button"
+                          variant={
+                            excludeLists.includes(list.id)
+                              ? "default"
+                              : "outline"
+                          }
+                        >
+                          {list.name}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="rounded-md border border-border bg-muted px-3 py-2 text-sm">
+                {audienceEstimate.isLoading
+                  ? t.estimatingAudience
+                  : audienceEstimate.error
+                    ? t.audienceEstimateUnavailable
+                    : t.estimatedEligible(audienceEstimate.data?.count ?? 0)}
+              </div>
+
+              <div className="grid gap-3 rounded-lg border border-border p-3">
+                <div className="flex items-center gap-3">
+                  <Switch
+                    checked={enableUtm}
+                    id="campaign-utm"
+                    onCheckedChange={setEnableUtm}
+                  />
+                  <Label htmlFor="campaign-utm" className="cursor-pointer">
+                    {t.enableUtm}
+                  </Label>
+                </div>
+                {enableUtm ? (
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="grid gap-1">
+                      <Label className="text-xs">{t.utmSource}</Label>
+                      <Input
+                        value={utmSource}
+                        onChange={(event) => setUtmSource(event.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-1">
+                      <Label className="text-xs">{t.utmMedium}</Label>
+                      <Input
+                        value={utmMedium}
+                        onChange={(event) => setUtmMedium(event.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-1">
+                      <Label className="text-xs">{t.utmCampaign}</Label>
+                      <Input
+                        placeholder={t.campaignName}
+                        value={utmCampaign}
+                        onChange={(event) => setUtmCampaign(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t pt-4">
+              <Button
+                onClick={() => setComposeOpen(false)}
+                type="button"
+                variant="ghost"
+              >
+                {t.close}
+              </Button>
+              <Button
+                disabled={!compatibility.canEdit || createCampaign.isPending}
+                type="submit"
+              >
+                <Megaphone className="size-4" />
+                {t.saveDraft}
+              </Button>
+            </div>
+          </form>
         </SheetContent>
       </Sheet>
 
@@ -1493,9 +1479,7 @@ export default function CampaignsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {reviewIsScheduled
-                ? t.reviewScheduledTitle
-                : t.reviewSendTitle}
+              {reviewIsScheduled ? t.reviewScheduledTitle : t.reviewSendTitle}
             </DialogTitle>
             <DialogDescription>{t.reviewDescription}</DialogDescription>
           </DialogHeader>

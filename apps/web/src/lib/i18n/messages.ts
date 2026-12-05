@@ -88,7 +88,8 @@ export const messages = {
     paused: "已暂停",
     deliverConfidence: "可靠投递",
     connectProvider: "连接邮件服务商。",
-    resendHint: "Ermes 使用你的 Resend 账户。启用发信前请先在 Resend 验证发信域名。",
+    resendHint:
+      "Ermes 使用你的 Resend 账户。启用发信前请先在 Resend 验证发信域名。",
     deliveryEnabled: "邮件发送已启用",
     deliveryPaused: "邮件发送已暂停",
     saveCredsNoSend: "保存凭据不会自动开启发送。",
@@ -196,8 +197,7 @@ export const messages = {
     accessScopes: "Access scopes",
     copyScopes: "复制 scopes",
     webhooksApi: "Webhooks API 版本",
-    protectedData:
-      "若 Shopify 要求，请开启受保护客户数据访问。",
+    protectedData: "若 Shopify 要求，请开启受保护客户数据访问。",
     publishExtension:
       "要接收实时事件并添加店头表单，请用 Shopify CLI 发布附带的应用配置与主题扩展。",
     preparing: "准备中…",
@@ -212,8 +212,7 @@ export const messages = {
       "选择 Install app，选中店铺并批准权限。在应用 Settings 中把 Client ID 与 Client secret 填到下方。",
     copied: "已复制。",
     copyFallback: "请在浏览器中选中下方内容并复制。",
-    downloaded:
-      "已下载。请保存到 shopify-app 文件夹，再按发布指南操作。",
+    downloaded: "已下载。请保存到 shopify-app 文件夹，再按发布指南操作。",
     couldNotDownload: "无法下载配置。",
     nextStorefrontForms: "下一步：启用店头报名表单",
     publishFormsHint:
@@ -316,7 +315,8 @@ export const messages = {
     makeItYours: "MAKE IT YOURS",
     reviewStore: "Review your store details.",
     tellStore: "Tell us about your store.",
-    storeDetailsHint: "These details personalise your emails. You can change them later.",
+    storeDetailsHint:
+      "These details personalise your emails. You can change them later.",
     alreadyShopify: "Already on Shopify?",
     importShopifyHint:
       "Import your store name, URL, timezone and a suggested sender. Review everything before saving.",
@@ -355,7 +355,8 @@ export const messages = {
     optionalDuringSetup: "optional during setup",
     resendWebhookHint:
       "Subscribe Resend to delivered/opened/clicked/bounced/complained and send them to",
-    credsEncrypted: "Credentials are encrypted before storage and never shown again.",
+    credsEncrypted:
+      "Credentials are encrypted before storage and never shown again.",
     connectCommerce: "CONNECT YOUR COMMERCE",
     configureStore: "Store to configure",
     selectStoreFirst: "Select a store before connecting Shopify.",
@@ -394,7 +395,8 @@ export const messages = {
     clientSecret: "Client secret",
     savedLeaveBlank: "Saved — leave blank to keep",
     fromAppSettings: "From your Shopify app’s Settings",
-    encryptedBlankKeep: "Encrypted before storage. Blank fields keep saved credentials.",
+    encryptedBlankKeep:
+      "Encrypted before storage. Blank fields keep saved credentials.",
     checkingImport: "Checking access and importing…",
     connectStore: "Connect store",
     sameOrgHint:
@@ -455,7 +457,8 @@ export const messages = {
     accessScopes: "Access scopes",
     copyScopes: "Copy scopes",
     webhooksApi: "Webhooks API version",
-    protectedData: "Enable protected customer data access if Shopify requests it.",
+    protectedData:
+      "Enable protected customer data access if Shopify requests it.",
     publishExtension:
       "To receive live events and add storefront forms, publish the supplied app configuration and theme extension with Shopify CLI.",
     preparing: "Preparing…",
@@ -480,7 +483,8 @@ export const messages = {
       "In Shopify’s theme editor, open App embeds, enable Ermes signup forms, and click Save. Then publish a popup or flyout in Ermes.",
     openThemeEditor: "Open Shopify theme editor ↗",
     runtimeTitle: "Runtime",
-    runtimeDesc: "Operator readiness for delivery, Resend, and commerce events.",
+    runtimeDesc:
+      "Operator readiness for delivery, Resend, and commerce events.",
     resendApi: "Resend API",
     webhookSecret: "Webhook Secret",
     delivery: "Delivery",
@@ -496,7 +500,8 @@ export const messages = {
     chooseAsset: "Choose asset",
     uploading: "Uploading…",
     remove: "Remove",
-    noLogoFallback: "Emails will use the sender name when no logo is configured.",
+    noLogoFallback:
+      "Emails will use the sender name when no logo is configured.",
     source: "Source",
     saveSettings: "Save settings",
     commerceIntegration: "Commerce Integration",

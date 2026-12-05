@@ -21,7 +21,10 @@ export async function GET(request: NextRequest) {
   const key = request.nextUrl.searchParams.get("k")?.trim() || "";
   const target = safeRedirectTarget(request.nextUrl.searchParams.get("u"));
   if (!target) {
-    return NextResponse.json({ message: "Invalid destination" }, { status: 400 });
+    return NextResponse.json(
+      { message: "Invalid destination" },
+      { status: 400 },
+    );
   }
 
   if (key) {

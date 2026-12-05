@@ -65,7 +65,9 @@ async function mailchimp(path, search = {}) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Mailchimp ${res.status} ${url.pathname}: ${body.slice(0, 400)}`);
+      throw new Error(
+        `Mailchimp ${res.status} ${url.pathname}: ${body.slice(0, 400)}`,
+      );
     }
     return res.json();
   }

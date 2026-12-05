@@ -97,69 +97,61 @@ export async function registerWorkers(logger: Logger) {
     { tz: "UTC" },
   );
 
-  await work(
-    boss,
-    queueNames.scanInactiveBuyers,
-    { teamSize: 1 },
-    async () => {
-      const stores = await listStores();
-      for (const store of stores) {
-        const storeId = String(store.id);
-        try {
-          await service.recomputeSubscriberSpend({ storeId });
-          await service.recomputeSubscriberEngagement({ storeId });
-          // Consumable win-back entry: 90 days since last order.
-          const result = await service.scanInactiveBuyersForWinback({
-            inactiveAfterDays: 90,
-            storeId,
-            limit: 250,
-          });
-          if (result.scanned > 0) {
-            logger.info(
-              {
-                storeId,
-                scanned: result.scanned,
-                triggered: result.triggered,
-                skipped: result.skipped,
-              },
-              "inactive buyer win-back scan",
-            );
-          }
-          const sunset = await service.scanSunsetCandidates({
-            storeId,
-            unengagedDays: 180,
-            minEmailsReceived: 5,
-            limit: 100,
-          });
-          if (sunset.scanned > 0) {
-            logger.info({ storeId, ...sunset }, "sunset candidate scan");
-          }
-          const suppressed = await service.completeSunsetSuppressions({
-            storeId,
-            graceDays: 14,
-            limit: 200,
-          });
-          if (suppressed.suppressed > 0) {
-            logger.info(
-              { storeId, ...suppressed },
-              "sunset non-responders suppressed",
-            );
-          }
-        } catch (error) {
-          logger.error(
-            { err: error, storeId },
-            "inactive buyer scan failed for store",
+  await work(boss, queueNames.scanInactiveBuyers, { teamSize: 1 }, async () => {
+    const stores = await listStores();
+    for (const store of stores) {
+      const storeId = String(store.id);
+      try {
+        await service.recomputeSubscriberSpend({ storeId });
+        await service.recomputeSubscriberEngagement({ storeId });
+        // Consumable win-back entry: 90 days since last order.
+        const result = await service.scanInactiveBuyersForWinback({
+          inactiveAfterDays: 90,
+          storeId,
+          limit: 250,
+        });
+        if (result.scanned > 0) {
+          logger.info(
+            {
+              storeId,
+              scanned: result.scanned,
+              triggered: result.triggered,
+              skipped: result.skipped,
+            },
+            "inactive buyer win-back scan",
           );
         }
+        const sunset = await service.scanSunsetCandidates({
+          storeId,
+          unengagedDays: 180,
+          minEmailsReceived: 5,
+          limit: 100,
+        });
+        if (sunset.scanned > 0) {
+          logger.info({ storeId, ...sunset }, "sunset candidate scan");
+        }
+        const suppressed = await service.completeSunsetSuppressions({
+          storeId,
+          graceDays: 14,
+          limit: 200,
+        });
+        if (suppressed.suppressed > 0) {
+          logger.info(
+            { storeId, ...suppressed },
+            "sunset non-responders suppressed",
+          );
+        }
+      } catch (error) {
+        logger.error(
+          { err: error, storeId },
+          "inactive buyer scan failed for store",
+        );
       }
-    },
-  );
-  await boss.schedule(
-    queueNames.scanInactiveBuyers,
-    "15 3 * * *",
-    null,
-    { tz: "UTC" },
-  );
+    }
+  });
+  await boss.schedule(queueNames.scanInactiveBuyers, "15 3 * * *", null, {
+    tz: "UTC",
+  });
 
   await work(
     boss,
@@ -324,8 +316,8 @@ async function processCommerceEvent(
       ).getTime();
       newsletterWelcomeEligible = Boolean(
         current?.subscribed &&
-          Number.isFinite(subscribedAtMs) &&
-          subscribedAtMs === eventSubscribedAtMs,
+        Number.isFinite(subscribedAtMs) &&
+        subscribedAtMs === eventSubscribedAtMs,
       );
     } else if (email) {
       if (!storeId && !shopDomain) {

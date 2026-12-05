@@ -58,7 +58,9 @@ async function klaviyo(path, search = {}) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 400)}`);
+      throw new Error(
+        `Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 400)}`,
+      );
     }
     return res.json();
   }
@@ -186,13 +188,7 @@ async function main() {
                (id, store_id, email, first_name, last_name, properties,
                 subscribed, subscription_source, subscribed_at, created_at, updated_at)
              values ($1,$2,$3,$4,$5,'{}'::jsonb,true,'klaviyo_list_import',now(),now(),now())`,
-            [
-              id,
-              STORE_ID,
-              member.email,
-              member.firstName,
-              member.lastName,
-            ],
+            [id, STORE_ID, member.email, member.firstName, member.lastName],
           );
           created += 1;
           subscriber = { rows: [{ id }] };

@@ -73,7 +73,9 @@ function NavLinks() {
           key={route}
           href={`/messaging${route ? "/" + route : ""}`}
           aria-current={
-            path === `/messaging${route ? "/" + route : ""}` ? "page" : undefined
+            path === `/messaging${route ? "/" + route : ""}`
+              ? "page"
+              : undefined
           }
         >
           {label}

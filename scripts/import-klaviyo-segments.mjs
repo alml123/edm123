@@ -69,7 +69,9 @@ async function klaviyo(path, search = {}) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 400)}`);
+      throw new Error(
+        `Klaviyo ${res.status} ${url.pathname}: ${body.slice(0, 400)}`,
+      );
     }
     return res.json();
   }
@@ -80,9 +82,7 @@ async function* paginate(path, search = {}) {
   let next = null;
   let first = true;
   while (first || next) {
-    const data = first
-      ? await klaviyo(path, search)
-      : await klaviyo(next);
+    const data = first ? await klaviyo(path, search) : await klaviyo(next);
     first = false;
     for (const row of data.data || []) yield row;
     next = data.links?.next || null;
@@ -109,8 +109,7 @@ async function listSegmentEmails(segmentId) {
   for await (const row of paginate(`/segments/${segmentId}/profiles/`, {
     "page[size]": "100",
     "additional-fields[profile]": "subscriptions",
-    "fields[profile]":
-      "email,first_name,last_name,subscriptions",
+    "fields[profile]": "email,first_name,last_name,subscriptions",
   })) {
     const email = normalizeEmail(row.attributes?.email);
     if (!email || !email.includes("@")) continue;
@@ -170,9 +169,7 @@ async function main() {
             row.properties && typeof row.properties === "object"
               ? { ...row.properties }
               : {};
-          const tags = Array.isArray(props.tags)
-            ? [...props.tags]
-            : [];
+          const tags = Array.isArray(props.tags) ? [...props.tags] : [];
           if (!tags.includes(tag)) {
             tags.push(tag);
             props.tags = tags;
@@ -237,9 +234,7 @@ async function main() {
             `Imported from Klaviyo segment ${segment.id}`,
             JSON.stringify({
               match: "all",
-              conditions: [
-                { field: "tags", operator: "contains", value: tag },
-              ],
+              conditions: [{ field: "tags", operator: "contains", value: tag }],
             }),
           ],
         );

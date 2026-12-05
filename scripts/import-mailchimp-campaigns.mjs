@@ -61,7 +61,9 @@ async function mailchimp(path, search = {}) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Mailchimp ${res.status} ${url.pathname}: ${body.slice(0, 500)}`);
+      throw new Error(
+        `Mailchimp ${res.status} ${url.pathname}: ${body.slice(0, 500)}`,
+      );
     }
     return res.json();
   }
@@ -145,10 +147,11 @@ async function main() {
         // older / rss campaigns may lack content
       }
 
-      const subject = (campaign.subject || campaign.title || "Mailchimp campaign").slice(
-        0,
-        500,
-      );
+      const subject = (
+        campaign.subject ||
+        campaign.title ||
+        "Mailchimp campaign"
+      ).slice(0, 500);
       const safeHtml =
         html.trim() ||
         `<!DOCTYPE html><html><body><p>${subject}</p><p>(Mailchimp campaign HTML unavailable)</p></body></html>`;

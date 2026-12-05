@@ -320,9 +320,7 @@ export default function SegmentsPage() {
       );
       setPreview(result);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.previewFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.previewFailed);
     } finally {
       setPreviewing(false);
     }
@@ -359,9 +357,7 @@ export default function SegmentsPage() {
       toast.success(selected ? t.segmentUpdated : t.segmentCreated);
       closeEditor(false);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.saveFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.saveFailed);
     }
   }
 
@@ -523,8 +519,7 @@ export default function SegmentsPage() {
                           itemIndex === index
                             ? {
                                 ...item,
-                                operator: event.target
-                                  .value as SegmentOperator,
+                                operator: event.target.value as SegmentOperator,
                               }
                             : item,
                         ),
@@ -637,9 +632,7 @@ export default function SegmentsPage() {
               </Button>
               <Button
                 disabled={
-                  !compatibility.canEdit ||
-                  create.isPending ||
-                  update.isPending
+                  !compatibility.canEdit || create.isPending || update.isPending
                 }
                 onClick={save}
                 type="button"

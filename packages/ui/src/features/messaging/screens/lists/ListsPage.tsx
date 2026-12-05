@@ -24,11 +24,7 @@ import { PageHeader } from "../../components/admin/page-header";
 import { StatusBadge } from "../../components/admin/status-badge";
 import { useMessagingCompatibility } from "../../contract";
 import { useStoreScope } from "../../store-scope";
-import {
-  useAdminCreate,
-  useAdminPatch,
-  useEmailLists,
-} from "../../use-admin";
+import { useAdminCreate, useAdminPatch, useEmailLists } from "../../use-admin";
 import { useDocumentLocale } from "../../use-document-locale";
 
 const copy = {
@@ -225,7 +221,10 @@ export default function ListsPage() {
   async function removeMember(email: string) {
     if (!selected || !compatibility.canEdit) return;
     try {
-      const result = await adminFetch<{ member_count: number; removed: number }>(
+      const result = await adminFetch<{
+        member_count: number;
+        removed: number;
+      }>(
         `email-lists/${selected.id}/members`,
         jsonBody({ action: "remove", emails: [email] }),
       );
@@ -278,9 +277,7 @@ export default function ListsPage() {
                 >
                   <span className="font-medium">{list.name}</span>
                   <span className="text-xs text-muted-foreground">
-                    {t.members(
-                      Number(list.member_count || 0).toLocaleString(),
-                    )}
+                    {t.members(Number(list.member_count || 0).toLocaleString())}
                   </span>
                   <StatusBadge value={list.status} />
                 </button>
@@ -294,9 +291,7 @@ export default function ListsPage() {
         <div className="grid gap-4">
           <Card>
             <CardHeader>
-              <CardTitle>
-                {selected ? t.editList : t.newListTitle}
-              </CardTitle>
+              <CardTitle>{selected ? t.editList : t.newListTitle}</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4">
               <label className="grid gap-1.5 text-sm font-medium">
@@ -317,7 +312,11 @@ export default function ListsPage() {
               </label>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  disabled={!compatibility.canEdit || create.isPending || update.isPending}
+                  disabled={
+                    !compatibility.canEdit ||
+                    create.isPending ||
+                    update.isPending
+                  }
                   onClick={() => void save()}
                 >
                   <Save className="size-4" />
@@ -352,7 +351,9 @@ export default function ListsPage() {
                   />
                 </label>
                 <Button
-                  disabled={!compatibility.canEdit || adding || !emailsText.trim()}
+                  disabled={
+                    !compatibility.canEdit || adding || !emailsText.trim()
+                  }
                   onClick={() => void addMembers()}
                 >
                   <UserPlus className="size-4" />

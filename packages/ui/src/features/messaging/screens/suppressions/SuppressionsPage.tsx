@@ -145,18 +145,14 @@ export default function SuppressionsPage() {
       form.reset({ email: "", reason: "manual" });
       toast.success(t.suppressionAdded);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.addFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.addFailed);
     }
   }
 
   async function clear(suppression: MessageSuppression) {
     if (!compatibility.canEdit) return;
     if (
-      !window.confirm(
-        t.clearConfirm(suppression.reason, suppression.email),
-      )
+      !window.confirm(t.clearConfirm(suppression.reason, suppression.email))
     ) {
       return;
     }
@@ -205,8 +201,12 @@ export default function SuppressionsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="manual">{reasonLabels.manual}</SelectItem>
-                    <SelectItem value="bounce">{reasonLabels.bounce}</SelectItem>
+                    <SelectItem value="manual">
+                      {reasonLabels.manual}
+                    </SelectItem>
+                    <SelectItem value="bounce">
+                      {reasonLabels.bounce}
+                    </SelectItem>
                     <SelectItem value="complaint">
                       {reasonLabels.complaint}
                     </SelectItem>

@@ -44,9 +44,7 @@ export function AuthForm({
         <PreferenceControls />
         <p className="eyebrow">{t("brandTagline")}</p>
         <h1>{setup ? t("createOwner") : t("welcomeBack")}</h1>
-        <p className="muted">
-          {setup ? t("setupOwnerHint") : t("signInHint")}
-        </p>
+        <p className="muted">{setup ? t("setupOwnerHint") : t("signInHint")}</p>
         <form onSubmit={submit}>
           {setup && requireSetupKey && (
             <label>

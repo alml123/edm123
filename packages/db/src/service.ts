@@ -1342,13 +1342,15 @@ export class MessagingService {
     return listRows(this.db, tableConfigs.emailSubscribers.table, filter);
   }
 
-  async listEmailSubscribersPage(options: {
-    limit?: number;
-    offset?: number;
-    q?: string;
-    store_id?: string;
-    subscribed?: boolean;
-  } = {}) {
+  async listEmailSubscribersPage(
+    options: {
+      limit?: number;
+      offset?: number;
+      q?: string;
+      store_id?: string;
+      subscribed?: boolean;
+    } = {},
+  ) {
     const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 200);
     const offset = Math.max(Number(options.offset) || 0, 0);
     const q = String(options.q || "")
@@ -1811,8 +1813,7 @@ export class MessagingService {
   ) {
     const list = await this.retrieveEmailList(listId);
     const scopedStoreId =
-      storeId ||
-      (typeof list.store_id === "string" ? list.store_id : null);
+      storeId || (typeof list.store_id === "string" ? list.store_id : null);
     if (!scopedStoreId) {
       throw new Error("store_id is required for list members");
     }
@@ -1935,9 +1936,7 @@ export class MessagingService {
       order by e.created_at desc
       limit 1000
     `);
-    return rowsFromExecute<AnyRecord>(result).map((row) =>
-      toPublicRecord(row),
-    );
+    return rowsFromExecute<AnyRecord>(result).map((row) => toPublicRecord(row));
   }
 
   async findCommerceEventSince(input: {
@@ -2654,10 +2653,7 @@ export class MessagingService {
 
   // The single published form of a given type that the storefront should render.
   // Most-recently published wins if more than one is somehow live.
-  async getActiveSignupForm(
-    type: SignupFormType = "popup",
-    storeId?: string,
-  ) {
+  async getActiveSignupForm(type: SignupFormType = "popup", storeId?: string) {
     const rows = await listRows(this.db, tableConfigs.signupForms.table, {
       type,
       status: "published",
@@ -3475,11 +3471,7 @@ export class MessagingService {
       ) {
         metrics[
           row.event_type as
-            | "sent"
-            | "delivered"
-            | "opened"
-            | "clicked"
-            | "skipped"
+            "sent" | "delivered" | "opened" | "clicked" | "skipped"
         ] = Number(row.count ?? 0);
       }
 
@@ -3697,7 +3689,9 @@ export class MessagingService {
     return {
       recipients: rows.map((row) => ({
         bounced: Boolean(row.bounced),
-        clicked_at: row.clicked_at ? new Date(row.clicked_at).toISOString() : null,
+        clicked_at: row.clicked_at
+          ? new Date(row.clicked_at).toISOString()
+          : null,
         delivered_at: row.delivered_at
           ? new Date(row.delivered_at).toISOString()
           : null,
@@ -3821,7 +3815,9 @@ export class MessagingService {
     return {
       recipients: rows.map((row) => ({
         bounced: Boolean(row.bounced),
-        clicked_at: row.clicked_at ? new Date(row.clicked_at).toISOString() : null,
+        clicked_at: row.clicked_at
+          ? new Date(row.clicked_at).toISOString()
+          : null,
         delivered_at: row.delivered_at
           ? new Date(row.delivered_at).toISOString()
           : null,
@@ -3842,10 +3838,12 @@ export class MessagingService {
    * Recompute order_count / total_spent / last_order_at on subscribers from
    * Shopify order objects. Used after sync and for one-shot backfills.
    */
-  async recomputeSubscriberSpend(options: {
-    email?: string;
-    storeId?: string;
-  } = {}) {
+  async recomputeSubscriberSpend(
+    options: {
+      email?: string;
+      storeId?: string;
+    } = {},
+  ) {
     const emailFilter = options.email
       ? sql`and lower(payload->>'email') = ${normalizeEmail(options.email)}`
       : sql``;
@@ -4306,7 +4304,10 @@ export class MessagingService {
     const topCustomers = [...spendByEmail.entries()]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 10)
-      .map(([email, spent]) => ({ email, spent: Math.round(spent * 100) / 100 }));
+      .map(([email, spent]) => ({
+        email,
+        spent: Math.round(spent * 100) / 100,
+      }));
 
     // Last-touch attribution against email engagement events (store-scoped).
     const touchRows = await this.db
@@ -4369,10 +4370,7 @@ export class MessagingService {
 
     let attributedRevenue = 0;
     let attributedOrders = 0;
-    const byCampaign = new Map<
-      string,
-      { orders: number; revenue: number }
-    >();
+    const byCampaign = new Map<string, { orders: number; revenue: number }>();
     const byFlow = new Map<string, { orders: number; revenue: number }>();
 
     for (const row of orderRows) {
@@ -4473,9 +4471,11 @@ export class MessagingService {
       },
       currency,
       lifetime: {
-        avg_spent: Math.round(Number(lifetimeRows[0]?.avg_spent ?? 0) * 100) / 100,
+        avg_spent:
+          Math.round(Number(lifetimeRows[0]?.avg_spent ?? 0) * 100) / 100,
         buyers_with_spend: Number(lifetimeRows[0]?.buyers ?? 0),
-        max_spent: Math.round(Number(lifetimeRows[0]?.max_spent ?? 0) * 100) / 100,
+        max_spent:
+          Math.round(Number(lifetimeRows[0]?.max_spent ?? 0) * 100) / 100,
       },
       range: {
         from: input.from.toISOString(),
@@ -5646,9 +5646,15 @@ export class MessagingService {
         subscribers: 0,
       };
     }
-    const [events, subscribers, activeSubscribers, campaigns, flows, suppressions] =
-      await Promise.all([
-        this.db.execute<{ count: number }>(sql`
+    const [
+      events,
+      subscribers,
+      activeSubscribers,
+      campaigns,
+      flows,
+      suppressions,
+    ] = await Promise.all([
+      this.db.execute<{ count: number }>(sql`
           select count(*)::int as count
           from email_event e
           where e.deleted_at is null
@@ -5679,41 +5685,41 @@ export class MessagingService {
               )
             )
         `),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailSubscribers)
-          .where(
-            and(
-              isNull(emailSubscribers.deletedAt),
-              eq(emailSubscribers.storeId, storeId),
-            ),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailSubscribers)
+        .where(
+          and(
+            isNull(emailSubscribers.deletedAt),
+            eq(emailSubscribers.storeId, storeId),
           ),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailSubscribers)
-          .where(
-            and(
-              isNull(emailSubscribers.deletedAt),
-              eq(emailSubscribers.subscribed, true),
-              eq(emailSubscribers.storeId, storeId),
-            ),
+        ),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailSubscribers)
+        .where(
+          and(
+            isNull(emailSubscribers.deletedAt),
+            eq(emailSubscribers.subscribed, true),
+            eq(emailSubscribers.storeId, storeId),
           ),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailCampaigns)
-          .where(
-            and(
-              isNull(emailCampaigns.deletedAt),
-              eq(emailCampaigns.storeId, storeId),
-            ),
+        ),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailCampaigns)
+        .where(
+          and(
+            isNull(emailCampaigns.deletedAt),
+            eq(emailCampaigns.storeId, storeId),
           ),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailFlows)
-          .where(
-            and(isNull(emailFlows.deletedAt), eq(emailFlows.storeId, storeId)),
-          ),
-        this.db.execute<{ count: number }>(sql`
+        ),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailFlows)
+        .where(
+          and(isNull(emailFlows.deletedAt), eq(emailFlows.storeId, storeId)),
+        ),
+      this.db.execute<{ count: number }>(sql`
           select count(*)::int as count
           from message_suppression m
           where m.active = true
@@ -5724,9 +5730,10 @@ export class MessagingService {
                 and lower(s.email) = lower(m.email)
             )
         `),
-      ]);
+    ]);
 
-    const eventCount = rowsFromExecute<{ count: number }>(events)[0]?.count ?? 0;
+    const eventCount =
+      rowsFromExecute<{ count: number }>(events)[0]?.count ?? 0;
     const suppressionCount =
       rowsFromExecute<{ count: number }>(suppressions)[0]?.count ?? 0;
 
