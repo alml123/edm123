@@ -216,6 +216,13 @@ function amlEmailHtml(
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;background:#FFFFFF;border:1px solid #D9D4CD;">
   ${logoHeader(m)}
   <tr><td style="padding:28px 32px 12px 32px;font-family:Arial,Helvetica,sans-serif;">
+    ${
+      showItems
+        ? `<div style="margin:0 0 10px 0;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#A69058;font-family:Arial,Helvetica,sans-serif;">${
+            input.kind === "checkout" ? "Almost done" : "Your cart"
+          }</div>`
+        : ""
+    }
     <h1 style="margin:0 0 12px 0;font-size:28px;line-height:1.25;color:#111111;font-weight:700;">${escapeHtml(input.headline)}</h1>
     <p style="margin:0 0 20px 0;font-size:16px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.support)}</p>
   </td></tr>
