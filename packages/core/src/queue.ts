@@ -7,6 +7,8 @@ export const queueNames = {
   dispatchScheduledCampaigns: "email-campaigns.dispatch-scheduled",
   sendCampaign: "email-campaigns.send",
   sendCampaignRecipient: "email-campaigns.send-recipient",
+  /** Optional AML Win-back feeder; gated by AML_INACTIVE_EMITTER_* env. */
+  emitCustomerInactive: "commerce-events.emit-customer-inactive",
 } as const;
 
 export type QueueName = (typeof queueNames)[keyof typeof queueNames];
