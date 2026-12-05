@@ -18,7 +18,7 @@ import {
 
 export const PRODUCT_FIELDS = `id title handle status updatedAt onlineStoreUrl featuredMedia { preview { image { url altText } } }`;
 export const VARIANT_FIELDS = `id title sku price availableForSale inventoryQuantity inventoryItem { id } media(first:1) { nodes { preview { image { url altText } } } }`;
-export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
+export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt numberOfOrders amountSpent { amount currencyCode } lastOrder { createdAt } defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
 export const ORDER_FIELDS = `id name email createdAt updatedAt cancelledAt currencyCode customer { id } currentTotalPriceSet { shopMoney { amount currencyCode } }`;
 
 export function money(value: unknown): bigint {
@@ -27,6 +27,40 @@ export function money(value: unknown): bigint {
   return (
     BigInt(match[1]) * 1_000_000n + BigInt((match[2] ?? "").padEnd(6, "0"))
   );
+}
+
+/** Merge purchase facts without letting a weaker Shopify snapshot wipe stronger local values. */
+export function mergePurchaseProperties(
+  prior: Record<string, unknown>,
+  patch: {
+    shopify_customer_id?: string;
+    shopify_shop?: string;
+    order_count?: number;
+    total_spent?: number;
+    last_order_at?: string | null;
+  },
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...prior };
+  if (patch.shopify_customer_id) next.shopify_customer_id = patch.shopify_customer_id;
+  if (patch.shopify_shop) next.shopify_shop = patch.shopify_shop;
+  const priorCount = Number(prior.order_count ?? 0);
+  const incomingCount = Number(patch.order_count ?? 0);
+  if (Number.isFinite(incomingCount) && incomingCount > priorCount) {
+    next.order_count = incomingCount;
+  } else if (!("order_count" in next) && Number.isFinite(incomingCount)) {
+    next.order_count = Math.max(0, incomingCount);
+  }
+  const priorSpent = Number(prior.total_spent ?? 0);
+  const incomingSpent = Number(patch.total_spent ?? 0);
+  if (Number.isFinite(incomingSpent) && incomingSpent > priorSpent) {
+    next.total_spent = incomingSpent;
+  }
+  const priorAt = date(prior.last_order_at as string | Date | null | undefined);
+  const incomingAt = date(patch.last_order_at);
+  if (incomingAt && (!priorAt || +incomingAt > +priorAt)) {
+    next.last_order_at = incomingAt.toISOString();
+  }
+  return next;
 }
 export function moneyText(value: bigint) {
   return `${value / 1_000_000n}.${String(value % 1_000_000n).padStart(6, "0")}`
@@ -156,6 +190,38 @@ export async function saveObject(
     };
   });
 }
+export async function applyOrderPurchaseToSubscriber(shop: string, order: Json) {
+  const email = emailOf(order?.email);
+  if (!email || order?.cancelledAt) return;
+  const storeId = await resolveStoreId({ shopDomain: shop });
+  const createdAt = date(order?.createdAt);
+  if (!createdAt) return;
+  await transaction(async (db) => {
+    const existing = (
+      await db.query(
+        "SELECT * FROM email_subscriber WHERE store_id=$1 AND email=$2 AND deleted_at IS NULL LIMIT 1",
+        [storeId, email],
+      )
+    ).rows[0];
+    if (!existing) return;
+    const prior =
+      existing.properties && typeof existing.properties === "object"
+        ? (existing.properties as Record<string, unknown>)
+        : {};
+    const properties = mergePurchaseProperties(prior, {
+      shopify_shop: shop,
+      order_count: Math.max(Number(prior.order_count ?? 0), 1),
+      last_order_at: createdAt.toISOString(),
+    });
+    // Bump count by at least 1 when we see a concrete order if prior was 0.
+    if (Number(prior.order_count ?? 0) < 1) properties.order_count = 1;
+    await db.query(
+      "UPDATE email_subscriber SET properties=$2::jsonb, updated_at=now() WHERE id=$1",
+      [existing.id, properties],
+    );
+  });
+}
+
 export async function syncCustomer(shop: string, customer: Json) {
   const saved = await saveObject(shop, "customer", customer);
   if (!saved.changed && saved.previous) customer = saved.previous;
@@ -176,7 +242,17 @@ export async function syncCustomer(shop: string, customer: Json) {
       )
     ).rows[0];
     if (existing?.deleted_at) return;
-    const properties = { shopify_customer_id: customer.id, shopify_shop: shop };
+    const prior =
+      existing?.properties && typeof existing.properties === "object"
+        ? (existing.properties as Record<string, unknown>)
+        : {};
+    const properties = mergePurchaseProperties(prior, {
+      shopify_customer_id: customer.id,
+      shopify_shop: shop,
+      order_count: Number(customer.numberOfOrders ?? 0),
+      total_spent: Number(customer.amountSpent?.amount ?? 0),
+      last_order_at: customer.lastOrder?.createdAt ?? null,
+    });
     if (!existing) {
       const inserted = await db.query(
         `INSERT INTO email_subscriber(id,store_id,email,first_name,last_name,properties,subscribed,subscribed_at,subscription_source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'shopify-import') ON CONFLICT DO NOTHING RETURNING id`,
@@ -203,7 +279,7 @@ export async function syncCustomer(shop: string, customer: Json) {
         );
     } else {
       await db.query(
-        "UPDATE email_subscriber SET first_name=COALESCE($2,first_name),last_name=COALESCE($3,last_name),properties=COALESCE(properties,'{}') || $4::jsonb,subscribed=subscribed AND $5,unsubscribed_at=CASE WHEN subscribed AND NOT $5 THEN now() ELSE unsubscribed_at END,updated_at=now() WHERE id=$1",
+        "UPDATE email_subscriber SET first_name=COALESCE($2,first_name),last_name=COALESCE($3,last_name),properties=$4::jsonb,subscribed=subscribed AND $5,unsubscribed_at=CASE WHEN subscribed AND NOT $5 THEN now() ELSE unsubscribed_at END,updated_at=now() WHERE id=$1",
         [
           existing.id,
           customer.firstName ?? null,
@@ -317,7 +393,10 @@ export async function syncResourcePage(
     else if (kind === "products") {
       const product = await fetchProduct(client, node.id);
       if (product) await syncProduct(client, product);
-    } else await saveObject(shop, "order", node);
+    } else {
+      await saveObject(shop, "order", node);
+      await applyOrderPurchaseToSubscriber(shop, node);
+    }
   }
   await setCursor(
     getPool(),

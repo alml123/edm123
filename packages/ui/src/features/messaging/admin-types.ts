@@ -312,7 +312,9 @@ export type SegmentOperator =
   | "in"
   | "less_than"
   | "not_contains"
-  | "not_equals";
+  | "not_equals"
+  | "within_days"
+  | "older_than_days";
 
 export interface SegmentCondition {
   field: string;

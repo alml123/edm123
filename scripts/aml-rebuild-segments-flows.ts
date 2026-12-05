@@ -335,6 +335,22 @@ async function main() {
         },
       },
       {
+        key: "buyers",
+        name: `${m.label} · Buyers (subscribed)`,
+        description: "Subscribed with order_count > 0 (native)",
+        rules: {
+          match: "all",
+          conditions: [
+            { field: "subscribed", operator: "equals", value: true },
+            {
+              field: "properties.order_count",
+              operator: "greater_than",
+              value: 0,
+            },
+          ],
+        },
+      },
+      {
         key: "buyers_90",
         name: `${m.label} · Buyers · ordered in last 90 days`,
         description: "Native last_order_at within 90 days + order_count > 0",
