@@ -1,0 +1,467 @@
+/**
+ * Patch NZ/AU lifecycle email templates: market logo header + cart/checkout
+ * product rows + welcome/winback featured product. Draft only; no delivery.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { getMessagingService } from "../packages/db/src/service.ts";
+import { getPool } from "../packages/db/src/client.ts";
+import { renderHandlebarsTemplate } from "../packages/core/src/render-template.ts";
+
+const NZ = "store_legacy_primary";
+const AU = "store_9ed8cf180f344320b8366d1f5a4dfb46";
+const OUT =
+  "/cursor/stores/bc-01a22dd3-b2cc-7ea0-aa91-949fcca3c0b8/media/aml-lifecycle-previews";
+
+type Market = {
+  storeId: string;
+  label: "NZ" | "AU";
+  brand: string;
+  domain: string;
+  ship: string;
+  stock: string;
+  currencyNote: string;
+  logoUrl: string;
+  featured: {
+    title: string;
+    benefit: string;
+    priceLabel: string;
+    imageUrl: string;
+    path: string;
+  };
+  sampleItems: Array<{
+    title: string;
+    variant_title?: string;
+    quantity: number;
+    thumbnail: string;
+    image_alt: string;
+    product_url: string;
+    unit_price: string;
+    line_price: string;
+  }>;
+};
+
+type Kind = "welcome" | "cart" | "checkout" | "winback";
+
+const markets: Market[] = [
+  {
+    storeId: NZ,
+    label: "NZ",
+    brand: "AlphaMens Lab",
+    domain: "https://alphamenslab.co.nz",
+    ship: "Free shipping NZ$99+",
+    stock: "NZ stock · Fast local delivery",
+    currencyNote: "NZD",
+    logoUrl:
+      "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
+    featured: {
+      title: "Magtein® Magnesium L-Threonate",
+      benefit: "Daily support for focus, calm and recovery.",
+      priceLabel: "From NZ$68.95",
+      imageUrl:
+        "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/01-magtein-main.webp?v=1795855140",
+      path: "/products/magnesium",
+    },
+    sampleItems: [
+      {
+        title: "Berberine",
+        variant_title: "One-time",
+        quantity: 1,
+        thumbnail:
+          "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/01-berberine-main.webp?v=1795945404",
+        image_alt: "Berberine",
+        product_url: "https://alphamenslab.co.nz/products/berberine",
+        unit_price: "49.95",
+        line_price: "49.95",
+      },
+      {
+        title: "Creatine Monohydrate",
+        quantity: 1,
+        thumbnail:
+          "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/01-creatine-main.webp?v=1795855279",
+        image_alt: "Creatine Monohydrate",
+        product_url: "https://alphamenslab.co.nz/products/creatine",
+        unit_price: "24.95",
+        line_price: "24.95",
+      },
+    ],
+  },
+  {
+    storeId: AU,
+    label: "AU",
+    brand: "AlphaMens Lab",
+    domain: "https://alphamenslab.com.au",
+    ship: "Free shipping A$99+",
+    stock: "AU stock · Fast local delivery",
+    currencyNote: "AUD",
+    logoUrl:
+      "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
+    featured: {
+      title: "Magtein® Magnesium L-Threonate",
+      benefit: "Daily support for focus, calm and recovery.",
+      priceLabel: "From A$54.95",
+      imageUrl:
+        "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-magtein-main.webp?v=1796035481",
+      path: "/products/magnesium",
+    },
+    sampleItems: [
+      {
+        title: "Berberine",
+        variant_title: "One-time",
+        quantity: 1,
+        thumbnail:
+          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-berberine-main.webp?v=1795945732",
+        image_alt: "Berberine",
+        product_url: "https://alphamenslab.com.au/products/berberine",
+        unit_price: "39.95",
+        line_price: "39.95",
+      },
+      {
+        title: "Creatine Monohydrate",
+        quantity: 1,
+        thumbnail:
+          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-creatine-main.webp?v=1795855451",
+        image_alt: "Creatine Monohydrate",
+        product_url: "https://alphamenslab.com.au/products/creatine",
+        unit_price: "19.95",
+        line_price: "19.95",
+      },
+    ],
+  },
+];
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function logoHeader(m: Market) {
+  return `<tr><td align="center" style="padding:28px 32px 20px 32px;border-bottom:1px solid #D9D4CD;background:#FFFFFF;">
+    <a href="${m.domain}" style="text-decoration:none;">
+      <img src="${m.logoUrl}" width="180" alt="${escapeHtml(m.brand)}" style="display:block;width:180px;max-width:70%;height:auto;border:0;margin:0 auto;" />
+    </a>
+  </td></tr>`;
+}
+
+function itemsBlock() {
+  return `<tr><td style="padding:0 32px 8px 32px;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+    {{#each items}}
+    <tr>
+      <td width="96" valign="top" style="padding:16px 12px 16px 0;border-top:1px solid #D9D4CD;width:96px;">
+        {{#if thumbnail}}<a href="{{#if product_url}}{{product_url}}{{else}}{{../checkout_url}}{{/if}}"><img src="{{thumbnail}}" width="96" alt="{{#if image_alt}}{{image_alt}}{{else}}{{title}}{{/if}}" style="display:block;width:96px;height:auto;border:0;background:#F7F7F7;" /></a>{{/if}}
+      </td>
+      <td valign="top" style="padding:16px 8px;border-top:1px solid #D9D4CD;">
+        <p style="margin:0 0 6px 0;font-size:15px;line-height:1.4;color:#111111;font-weight:700;">{{title}}</p>
+        {{#if variant_title}}<p style="margin:0 0 6px 0;font-size:12px;line-height:1.4;color:#3A3A3A;">{{variant_title}}</p>{{/if}}
+        <p style="margin:0;font-size:12px;line-height:1.4;color:#3A3A3A;">Qty {{quantity}}</p>
+      </td>
+      <td align="right" valign="top" style="padding:16px 0;border-top:1px solid #D9D4CD;white-space:nowrap;">
+        <p style="margin:0;font-size:14px;line-height:1.4;color:#111111;font-weight:700;">{{formatCurrency line_price ../currency}}</p>
+      </td>
+    </tr>
+    {{/each}}
+  </table>
+  </td></tr>`;
+}
+
+function featuredProductBlock(m: Market) {
+  const url = `${m.domain}${m.featured.path}`;
+  return `<tr><td style="padding:8px 32px 24px 32px;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #D9D4CD;background:#F7F7F7;">
+      <tr>
+        <td width="160" valign="top" style="padding:16px;width:160px;">
+          <a href="${url}"><img src="${m.featured.imageUrl}" width="128" alt="${escapeHtml(m.featured.title)}" style="display:block;width:128px;height:auto;border:0;" /></a>
+        </td>
+        <td valign="middle" style="padding:16px 16px 16px 0;">
+          <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#A69058;margin-bottom:8px;">Best Seller</div>
+          <p style="margin:0 0 6px 0;font-size:16px;line-height:1.35;color:#111111;font-weight:700;">${escapeHtml(m.featured.title)}</p>
+          <p style="margin:0 0 8px 0;font-size:13px;line-height:1.45;color:#3A3A3A;">${escapeHtml(m.featured.benefit)}</p>
+          <p style="margin:0 0 14px 0;font-size:14px;color:#111111;font-weight:700;">${escapeHtml(m.featured.priceLabel)}</p>
+          <a href="${url}" style="display:inline-block;padding:10px 18px;background:#111111;color:#FFFFFF;text-decoration:none;font-size:12px;font-weight:700;letter-spacing:0.04em;">VIEW PRODUCT</a>
+        </td>
+      </tr>
+    </table>
+  </td></tr>`;
+}
+
+function amlEmailHtml(
+  m: Market,
+  input: {
+    headline: string;
+    support: string;
+    ctaLabel: string;
+    ctaPath: string;
+    secondary?: string;
+    kind: Kind;
+  },
+) {
+  const fallbackCta = `${m.domain}${input.ctaPath.startsWith("/") ? input.ctaPath : `/${input.ctaPath}`}`;
+  const ctaHref =
+    input.kind === "cart" || input.kind === "checkout"
+      ? `{{#if checkout_url}}{{checkout_url}}{{else}}${fallbackCta}{{/if}}`
+      : fallbackCta;
+  const showItems = input.kind === "cart" || input.kind === "checkout";
+  const showFeatured = input.kind === "welcome" || input.kind === "winback";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${escapeHtml(input.headline)}</title></head>
+<body style="margin:0;padding:0;background:#F7F7F7;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F7F7;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;background:#FFFFFF;border:1px solid #D9D4CD;">
+  ${logoHeader(m)}
+  <tr><td style="padding:28px 32px 12px 32px;font-family:Arial,Helvetica,sans-serif;">
+    <h1 style="margin:0 0 12px 0;font-size:28px;line-height:1.25;color:#111111;font-weight:700;">${escapeHtml(input.headline)}</h1>
+    <p style="margin:0 0 20px 0;font-size:16px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.support)}</p>
+  </td></tr>
+  ${showItems ? itemsBlock() : ""}
+  ${showFeatured ? featuredProductBlock(m) : ""}
+  <tr><td style="padding:8px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+      <td style="background:#111111;border-radius:4px;">
+        <a href="${ctaHref}" style="display:inline-block;padding:14px 28px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;letter-spacing:0.04em;">${escapeHtml(input.ctaLabel)}</a>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:16px 32px;background:#EDE6DE;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#3A3A3A;">
+    <strong style="color:#111111;">Feel better. Perform better.</strong><br/>
+    ${escapeHtml(m.ship)} · ${escapeHtml(m.stock)} · Premium science-led formula
+  </td></tr>
+  ${
+    input.secondary
+      ? `<tr><td style="padding:24px 32px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.secondary)}</td></tr>`
+      : ""
+  }
+  <tr><td style="padding:20px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#3A3A3A;border-top:1px solid #D9D4CD;">
+    ${escapeHtml(m.brand)} · <a href="${m.domain}" style="color:#111111;">${m.domain.replace("https://", "")}</a><br/>
+    <a href="{{unsubscribe_url}}" style="color:#3A3A3A;">Unsubscribe</a>
+  </td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+}
+
+const SPECS: Array<{
+  nameSuffix: string;
+  subject: string;
+  preview: string;
+  headline: string;
+  support: (m: Market) => string;
+  cta: string;
+  path: string;
+  kind: Kind;
+  secondary?: (m: Market) => string;
+}> = [
+  {
+    nameSuffix: "Welcome #1",
+    subject: "Welcome to AlphaMens Lab",
+    preview: "Feel better. Perform better.",
+    headline: "Feel better. Perform better.",
+    support: () =>
+      "Thanks for joining AlphaMens Lab. Explore science-led formulas for energy, focus and recovery — built for simple daily routines.",
+    cta: "EXPLORE BEST SELLERS",
+    path: "/collections/all",
+    kind: "welcome",
+    secondary: () =>
+      "Start with one clear routine. Premium formulas. Clear labels. No fluff.",
+  },
+  {
+    nameSuffix: "Welcome #2",
+    subject: "Simple routines. Premium formulas.",
+    preview: "A calm next step for your stack.",
+    headline: "Simple routines. Premium formulas.",
+    support: () =>
+      "Not sure where to begin? Our best sellers are a clean place to start — one benefit line, clear purchase options, and trust cues you already see on the site.",
+    cta: "VIEW BEST SELLERS",
+    path: "/collections/all",
+    kind: "welcome",
+  },
+  {
+    nameSuffix: "Abandoned cart #1",
+    subject: "Your cart is saved",
+    preview: "Pick up where you left off.",
+    headline: "Your cart is waiting",
+    support: () =>
+      "You left something in your bag. Finish when you’re ready — your selections are still saved.",
+    cta: "RETURN TO CART",
+    path: "/cart",
+    kind: "cart",
+  },
+  {
+    nameSuffix: "Abandoned cart #2",
+    subject: "Still thinking it over?",
+    preview: "__SHIP__.",
+    headline: "Ready when you are",
+    support: (m) =>
+      `Complete your order with confidence. ${m.ship}. ${m.stock}.`,
+    cta: "COMPLETE CHECKOUT",
+    path: "/cart",
+    kind: "cart",
+  },
+  {
+    nameSuffix: "Abandoned checkout #1",
+    subject: "Your checkout is almost done",
+    preview: "One step left.",
+    headline: "You’re nearly there",
+    support: () =>
+      "Your checkout is still open. Complete it to lock in your routine essentials.",
+    cta: "COMPLETE ORDER",
+    path: "/checkout",
+    kind: "checkout",
+  },
+  {
+    nameSuffix: "Abandoned checkout #2",
+    subject: "Finish your AlphaMens Lab order",
+    preview: "__SHIP__",
+    headline: "Finish your order",
+    support: (m) =>
+      `We saved your progress. ${m.ship}. Premium science-led formulas, ready to ship.`,
+    cta: "RETURN TO CHECKOUT",
+    path: "/checkout",
+    kind: "checkout",
+  },
+  {
+    nameSuffix: "Win-back #1",
+    subject: "Your routine is ready when you are",
+    preview: "Daily support for focus and recovery.",
+    headline: "Daily support for better focus and recovery",
+    support: () =>
+      "It’s been a while. Whenever you’re ready, the same clean, science-led formulas are here for your routine.",
+    cta: "SHOP NOW",
+    path: "/collections/all",
+    kind: "winback",
+  },
+  {
+    nameSuffix: "Win-back #2",
+    subject: "A calm nudge back to your stack",
+    preview: "Best sellers, clear labels.",
+    headline: "Come back to what works",
+    support: () =>
+      "Revisit best sellers with clear labels and straightforward benefits — no noise, just the routine.",
+    cta: "EXPLORE BEST SELLERS",
+    path: "/collections/all",
+    kind: "winback",
+  },
+];
+
+async function main() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
+  fs.mkdirSync(OUT, { recursive: true });
+  const service = getMessagingService();
+  const pool = getPool();
+  const updated: string[] = [];
+
+  for (const m of markets) {
+    for (const spec of SPECS) {
+      const name = `${m.label} · ${spec.nameSuffix}`;
+      const { rows } = await pool.query(
+        `SELECT id, name FROM email_template
+         WHERE deleted_at IS NULL AND store_id=$1 AND name=$2
+         ORDER BY updated_at DESC LIMIT 1`,
+        [m.storeId, name],
+      );
+      if (!rows[0]) throw new Error(`Missing template ${name}`);
+      const preview = spec.preview.replaceAll("__SHIP__", m.ship);
+      const html = amlEmailHtml(m, {
+        headline: spec.headline,
+        support: spec.support(m),
+        ctaLabel: spec.cta,
+        ctaPath: spec.path,
+        secondary: spec.secondary?.(m),
+        kind: spec.kind,
+      });
+      await service.updateEmailTemplates({
+        id: rows[0].id,
+        html_content: html,
+        text_content: `${spec.headline}\n\n${spec.support(m)}\n\n${spec.cta}: ${m.domain}${spec.path}\n\n${m.ship}\n${m.domain}`,
+        preview_text: preview,
+        subject: spec.subject,
+        _publish: true,
+      });
+      updated.push(`${m.label}:${name}:${rows[0].id}`);
+
+      const ctx: Record<string, unknown> = {
+        first_name: "Alex",
+        unsubscribe_url: `${m.domain}/account`,
+        store_url: m.domain,
+        store_name: m.brand,
+        email_logo_url: m.logoUrl,
+        currency: m.currencyNote,
+        checkout_url: `${m.domain}/cart`,
+        items: m.sampleItems,
+      };
+      const rendered = renderHandlebarsTemplate(html, ctx);
+      const slug = `${m.label}-${spec.nameSuffix.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+      const wrapped = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${name}</title>
+<style>body{margin:0;background:#f0f0f0;font-family:Arial,Helvetica,sans-serif}.meta{padding:12px 16px;background:#111;color:#fff;font-size:13px}.frame{max-width:640px;margin:16px auto}</style>
+</head><body>
+<div class="meta"><strong>${name}</strong> · ${rows[0].id}<br>Subject: ${spec.subject}<br>Preview: ${preview}</div>
+<div class="frame">${rendered}</div>
+</body></html>`;
+      fs.writeFileSync(path.join(OUT, `${slug}.html`), wrapped);
+    }
+  }
+
+  // index
+  const pngNames = SPECS.flatMap((s) =>
+    markets.map((m) => {
+      const slug = `${m.label}-${s.nameSuffix.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+      return slug;
+    }),
+  );
+  const cards = pngNames
+    .map(
+      (slug) => `<figure>
+  <figcaption><a href="${slug}.png">${slug}.png</a> · <a href="${slug}.html">${slug}.html</a></figcaption>
+  <a href="${slug}.png"><img src="${slug}.png" alt="${slug}" loading="lazy"></a>
+</figure>`,
+    )
+    .join("\n");
+  fs.writeFileSync(
+    path.join(OUT, "index.html"),
+    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AML Lifecycle Email Previews</title>
+<style>
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f3f3f3;color:#111}
+header{padding:20px 24px;background:#111;color:#fff}
+header p{opacity:.75;margin:.4rem 0 0;font-size:14px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px;padding:20px}
+figure{margin:0;background:#fff;border:1px solid #ddd;padding:10px}
+figcaption{font-size:12px;margin-bottom:8px;word-break:break-all}
+img{width:100%;height:auto;display:block;border:1px solid #eee}
+</style></head><body>
+<header><h1>AML Lifecycle Email Previews</h1>
+<p>Logo + product rows · draft only · no send · ${new Date().toISOString()}</p></header>
+<main>${cards}</main></body></html>`,
+  );
+
+  const { rows: delivery } = await pool.query(
+    `SELECT name, delivery_enabled FROM ermes_store WHERE id = ANY($1)`,
+    [[NZ, AU]],
+  );
+  const { rows: checks } = await pool.query(`
+    SELECT CASE WHEN store_id='${NZ}' THEN 'NZ' ELSE 'AU' END m, name,
+      (html_content LIKE '%Alphamens_Lab__logo_2%') has_logo,
+      (html_content LIKE '%{{#each items}}%') has_items,
+      (html_content LIKE '%Best Seller%') has_featured,
+      (html_content LIKE '%alphamenslab.co.nz%' AND html_content LIKE '%alphamenslab.com.au%') mixed_domain
+    FROM email_template
+    WHERE deleted_at IS NULL AND store_id IN ('${NZ}','${AU}')
+      AND name ~ '^(NZ|AU) · (Welcome|Abandoned cart|Abandoned checkout|Win-back)'
+    ORDER BY 1, name`);
+
+  console.log(
+    JSON.stringify({ updated: updated.length, delivery, checks }, null, 2),
+  );
+  await pool.end?.();
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -19,6 +19,14 @@ type Market = {
   ship: string;
   stock: string;
   currencyNote: string;
+  logoUrl: string;
+  featured: {
+    title: string;
+    benefit: string;
+    priceLabel: string;
+    imageUrl: string;
+    path: string;
+  };
 };
 
 const markets: Market[] = [
@@ -32,6 +40,16 @@ const markets: Market[] = [
     ship: "Free shipping NZ$99+",
     stock: "NZ stock · Fast local delivery",
     currencyNote: "NZD",
+    logoUrl:
+      "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
+    featured: {
+      title: "Magtein® Magnesium L-Threonate",
+      benefit: "Daily support for focus, calm and recovery.",
+      priceLabel: "From NZ$68.95",
+      imageUrl:
+        "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/01-magtein-main.webp?v=1795855140",
+      path: "/products/magnesium",
+    },
   },
   {
     storeId: AU,
@@ -43,11 +61,74 @@ const markets: Market[] = [
     ship: "Free shipping A$99+",
     stock: "AU stock · Fast local delivery",
     currencyNote: "AUD",
+    logoUrl:
+      "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
+    featured: {
+      title: "Magtein® Magnesium L-Threonate",
+      benefit: "Daily support for focus, calm and recovery.",
+      priceLabel: "From A$54.95",
+      imageUrl:
+        "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-magtein-main.webp?v=1796035481",
+      path: "/products/magnesium",
+    },
   },
 ];
 
+type AmlHtmlKind = "welcome" | "cart" | "checkout" | "winback";
+
 function sid(prefix: string) {
   return `${prefix}_${randomBytes(12).toString("hex")}`;
+}
+
+function logoHeader(m: Market) {
+  return `<tr><td align="center" style="padding:28px 32px 20px 32px;border-bottom:1px solid #D9D4CD;background:#FFFFFF;">
+    <a href="${m.domain}" style="text-decoration:none;">
+      <img src="${m.logoUrl}" width="180" alt="${escapeHtml(m.brand)}" style="display:block;width:180px;max-width:70%;height:auto;border:0;margin:0 auto;" />
+    </a>
+  </td></tr>`;
+}
+
+function itemsBlock() {
+  // Recovery / commerce payload fields after enrichItems + lineItems mapping.
+  return `<tr><td style="padding:0 32px 8px 32px;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+    {{#each items}}
+    <tr>
+      <td width="96" valign="top" style="padding:16px 12px 16px 0;border-top:1px solid #D9D4CD;width:96px;">
+        {{#if thumbnail}}<a href="{{#if product_url}}{{product_url}}{{else}}{{../checkout_url}}{{/if}}"><img src="{{thumbnail}}" width="96" alt="{{#if image_alt}}{{image_alt}}{{else}}{{title}}{{/if}}" style="display:block;width:96px;height:auto;border:0;background:#F7F7F7;" /></a>{{/if}}
+      </td>
+      <td valign="top" style="padding:16px 8px;border-top:1px solid #D9D4CD;">
+        <p style="margin:0 0 6px 0;font-size:15px;line-height:1.4;color:#111111;font-weight:700;">{{title}}</p>
+        {{#if variant_title}}<p style="margin:0 0 6px 0;font-size:12px;line-height:1.4;color:#3A3A3A;">{{variant_title}}</p>{{/if}}
+        <p style="margin:0;font-size:12px;line-height:1.4;color:#3A3A3A;">Qty {{quantity}}</p>
+      </td>
+      <td align="right" valign="top" style="padding:16px 0;border-top:1px solid #D9D4CD;white-space:nowrap;">
+        <p style="margin:0;font-size:14px;line-height:1.4;color:#111111;font-weight:700;">{{formatCurrency line_price ../currency}}</p>
+      </td>
+    </tr>
+    {{/each}}
+  </table>
+  </td></tr>`;
+}
+
+function featuredProductBlock(m: Market) {
+  const url = `${m.domain}${m.featured.path}`;
+  return `<tr><td style="padding:8px 32px 24px 32px;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #D9D4CD;background:#F7F7F7;">
+      <tr>
+        <td width="160" valign="top" style="padding:16px;width:160px;">
+          <a href="${url}"><img src="${m.featured.imageUrl}" width="128" alt="${escapeHtml(m.featured.title)}" style="display:block;width:128px;height:auto;border:0;" /></a>
+        </td>
+        <td valign="middle" style="padding:16px 16px 16px 0;">
+          <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#A69058;margin-bottom:8px;">Best Seller</div>
+          <p style="margin:0 0 6px 0;font-size:16px;line-height:1.35;color:#111111;font-weight:700;">${escapeHtml(m.featured.title)}</p>
+          <p style="margin:0 0 8px 0;font-size:13px;line-height:1.45;color:#3A3A3A;">${escapeHtml(m.featured.benefit)}</p>
+          <p style="margin:0 0 14px 0;font-size:14px;color:#111111;font-weight:700;">${escapeHtml(m.featured.priceLabel)}</p>
+          <a href="${url}" style="display:inline-block;padding:10px 18px;background:#111111;color:#FFFFFF;text-decoration:none;font-size:12px;font-weight:700;letter-spacing:0.04em;">VIEW PRODUCT</a>
+        </td>
+      </tr>
+    </table>
+  </td></tr>`;
 }
 
 function amlEmailHtml(
@@ -59,10 +140,17 @@ function amlEmailHtml(
     ctaLabel: string;
     ctaPath: string;
     secondary?: string;
+    kind: AmlHtmlKind;
   },
 ) {
-  const ctaUrl = `${m.domain}${input.ctaPath.startsWith("/") ? input.ctaPath : `/${input.ctaPath}`}`;
+  const fallbackCta = `${m.domain}${input.ctaPath.startsWith("/") ? input.ctaPath : `/${input.ctaPath}`}`;
+  const ctaHref =
+    input.kind === "cart" || input.kind === "checkout"
+      ? `{{#if checkout_url}}{{checkout_url}}{{else}}${fallbackCta}{{/if}}`
+      : fallbackCta;
   const unsub = `{{unsubscribe_url}}`;
+  const showItems = input.kind === "cart" || input.kind === "checkout";
+  const showFeatured = input.kind === "welcome" || input.kind === "winback";
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -71,14 +159,18 @@ function amlEmailHtml(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F7F7;">
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;background:#FFFFFF;border:1px solid #D9D4CD;">
-  <tr><td style="padding:32px 32px 12px 32px;font-family:Arial,Helvetica,sans-serif;">
-    <div style="font-size:11px;letter-spacing:0.14em;color:#3A3A3A;text-transform:uppercase;">ALPHAMENS LAB</div>
-    ${input.eyebrow ? `<div style="margin-top:10px;font-size:12px;color:#A69058;font-family:Arial,Helvetica,sans-serif;">${escapeHtml(input.eyebrow)}</div>` : ""}
-    <h1 style="margin:14px 0 12px 0;font-size:28px;line-height:1.25;color:#111111;font-weight:700;">${escapeHtml(input.headline)}</h1>
+  ${logoHeader(m)}
+  <tr><td style="padding:28px 32px 12px 32px;font-family:Arial,Helvetica,sans-serif;">
+    ${input.eyebrow ? `<div style="margin:0 0 10px 0;font-size:12px;color:#A69058;font-family:Arial,Helvetica,sans-serif;">${escapeHtml(input.eyebrow)}</div>` : ""}
+    <h1 style="margin:0 0 12px 0;font-size:28px;line-height:1.25;color:#111111;font-weight:700;">${escapeHtml(input.headline)}</h1>
     <p style="margin:0 0 20px 0;font-size:16px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.support)}</p>
+  </td></tr>
+  ${showItems ? itemsBlock() : ""}
+  ${showFeatured ? featuredProductBlock(m) : ""}
+  <tr><td style="padding:8px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;">
     <table role="presentation" cellpadding="0" cellspacing="0"><tr>
       <td style="background:#111111;border-radius:4px;">
-        <a href="${ctaUrl}" style="display:inline-block;padding:14px 28px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;letter-spacing:0.04em;">${escapeHtml(input.ctaLabel)}</a>
+        <a href="${ctaHref}" style="display:inline-block;padding:14px 28px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;letter-spacing:0.04em;">${escapeHtml(input.ctaLabel)}</a>
       </td>
     </tr></table>
   </td></tr>
@@ -218,6 +310,7 @@ async function main() {
           "Thanks for joining AlphaMens Lab. Explore science-led formulas for energy, focus and recovery — built for simple daily routines.",
         cta: "EXPLORE BEST SELLERS",
         path: "/collections/all",
+        kind: "welcome" as const,
         secondary:
           "Start with one clear routine. Premium formulas. Clear labels. No fluff.",
       },
@@ -231,6 +324,7 @@ async function main() {
           "Not sure where to begin? Our best sellers are a clean place to start — one benefit line, clear purchase options, and trust cues you already see on the site.",
         cta: "VIEW BEST SELLERS",
         path: "/collections/all",
+        kind: "welcome" as const,
       },
       {
         key: "cart1",
@@ -242,6 +336,7 @@ async function main() {
           "You left something in your bag. Finish when you’re ready — your selections are still saved.",
         cta: "RETURN TO CART",
         path: "/cart",
+        kind: "cart" as const,
       },
       {
         key: "cart2",
@@ -252,6 +347,7 @@ async function main() {
         support: `Complete your order with confidence. ${m.ship}. ${m.stock}.`,
         cta: "COMPLETE CHECKOUT",
         path: "/cart",
+        kind: "cart" as const,
       },
       {
         key: "checkout1",
@@ -263,6 +359,7 @@ async function main() {
           "Your checkout is still open. Complete it to lock in your routine essentials.",
         cta: "COMPLETE ORDER",
         path: "/checkout",
+        kind: "checkout" as const,
       },
       {
         key: "checkout2",
@@ -273,6 +370,7 @@ async function main() {
         support: `We saved your progress. ${m.ship}. Premium science-led formulas, ready to ship.`,
         cta: "RETURN TO CHECKOUT",
         path: "/checkout",
+        kind: "checkout" as const,
       },
       {
         key: "wb1",
@@ -284,6 +382,7 @@ async function main() {
           "It’s been a while. Whenever you’re ready, the same clean, science-led formulas are here for your routine.",
         cta: "SHOP NOW",
         path: "/collections/all",
+        kind: "winback" as const,
       },
       {
         key: "wb2",
@@ -295,6 +394,7 @@ async function main() {
           "Revisit best sellers with clear labels and straightforward benefits — no noise, just the routine.",
         cta: "EXPLORE BEST SELLERS",
         path: "/collections/all",
+        kind: "winback" as const,
       },
     ] as const;
 
@@ -312,7 +412,8 @@ async function main() {
             support: spec.support,
             ctaLabel: spec.cta,
             ctaPath: spec.path,
-            secondary: "secondary" in spec ? spec.secondary : undefined,
+            secondary: "secondary" in spec ? (spec as { secondary?: string }).secondary : undefined,
+            kind: spec.kind,
           }),
           text_content: `${spec.headline}\n\n${spec.support}\n\n${spec.cta}: ${m.domain}${spec.path}\n\n${m.ship}\n${m.domain}`,
           _publish: true,
