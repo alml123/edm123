@@ -109,7 +109,10 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
   await requireConnector(shop);
   await validateForm(shop, p);
   const settings = await installationRow();
-  const storeId = await resolveStoreId({ shopDomain: shop });
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    fallbackToPrimary: false,
+  });
   return transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
       `shopify-subscriber:${storeId}:${p.email}`,
