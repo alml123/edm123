@@ -400,20 +400,21 @@ const SPECS: Array<{
   },
   {
     nameSuffix: "Abandoned cart #1",
-    subject: "Your cart is saved",
-    preview: "Pick up where you left off.",
-    headline: "Your cart is waiting",
+    // Dynamic via {{itemStackLabel items}} — items[].title from enrichItems/lineItems
+    subject: "Your {{itemStackLabel items}} stack is saved",
+    preview: "Science-led formulas. Ready when you are.",
+    headline: "Your {{itemStackLabel items}} stack is saved",
     support: () =>
-      "You left something in your bag. Finish when you’re ready — your selections are still saved.",
-    cta: "RETURN TO CART",
+      "These science-led formulas are still in your bag — clear labels for everyday routines. Continue when you’re ready.",
+    cta: "CONTINUE TO CART",
     path: "/cart",
     kind: "cart",
   },
   {
     nameSuffix: "Abandoned cart #2",
-    subject: "Still thinking it over?",
+    subject: "Still thinking about {{itemStackLabel items}}?",
     preview: "__SHIP__.",
-    headline: "Ready when you are",
+    headline: "{{itemStackLabel items}} — ready when you are",
     support: (m) =>
       `Complete your order with confidence. ${m.ship}. ${m.stock}.`,
     cta: "COMPLETE CHECKOUT",
@@ -422,9 +423,9 @@ const SPECS: Array<{
   },
   {
     nameSuffix: "Abandoned checkout #1",
-    subject: "Your checkout is almost done",
+    subject: "Your {{itemStackLabel items}} checkout is open",
     preview: "One step left.",
-    headline: "You’re nearly there",
+    headline: "Your {{itemStackLabel items}} checkout is open",
     support: () =>
       "Your checkout is still open. Complete it to lock in your routine essentials.",
     cta: "COMPLETE ORDER",
@@ -433,9 +434,9 @@ const SPECS: Array<{
   },
   {
     nameSuffix: "Abandoned checkout #2",
-    subject: "Finish your AlphaMens Lab order",
+    subject: "Finish your {{itemStackLabel items}} order",
     preview: "__SHIP__",
-    headline: "Finish your order",
+    headline: "Finish your {{itemStackLabel items}} order",
     support: (m) =>
       `We saved your progress. ${m.ship}. Premium science-led formulas, ready to ship.`,
     cta: "RETURN TO CHECKOUT",

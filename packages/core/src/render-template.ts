@@ -43,6 +43,28 @@ export function ensureHandlebarsHelpers(): void {
     (value: string) => value?.toLowerCase() || "",
   );
 
+  /**
+   * Abandoned cart/checkout headline fragment from items[].title
+   * (enrichItems → lineItems maps product_title → title).
+   * 1 item → title; 2 → "A + B"; 3+ → "A & more".
+   */
+  Handlebars.registerHelper("itemStackLabel", (items: unknown) => {
+    if (!Array.isArray(items) || items.length === 0) return "selection";
+    const titles = items
+      .map((item) => {
+        if (!item || typeof item !== "object") return "";
+        const row = item as { title?: unknown; product_title?: unknown };
+        const raw = row.title ?? row.product_title ?? "";
+        return String(raw).trim();
+      })
+      .filter(Boolean);
+    if (titles.length === 0) return "selection";
+    if (titles.length === 1) return titles[0];
+    if (titles.length === 2) return `${titles[0]} + ${titles[1]}`;
+    // Prefer "and more" (not "&") so subject lines stay clean after HTML escaping
+    return `${titles[0]} and more`;
+  });
+
   helpersRegistered = true;
 }
 
