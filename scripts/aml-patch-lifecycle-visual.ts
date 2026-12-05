@@ -296,6 +296,26 @@ function featuredProductBlock(m: Market) {
   </tr>`;
 }
 
+function offerCodeBlock(offer: {
+  code: string;
+  percentLabel: string;
+  detail: string;
+}) {
+  return `<tr>
+    <td align="center" style="background:${C.ivory};padding:20px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
+      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.navy};background:${C.white};">
+        <tr>
+          <td align="center" style="padding:22px 24px;text-align:center;">
+            <div style="margin:0 0 10px 0;font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${C.gold};font-weight:700;">Your code · ${escapeHtml(offer.percentLabel)}</div>
+            <p style="margin:0 0 10px 0;font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:1.2;letter-spacing:0.04em;color:${C.navy};font-weight:400;">${escapeHtml(offer.code)}</p>
+            <p style="margin:0;font-size:13px;line-height:1.45;color:${C.muted};">${escapeHtml(offer.detail)}</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>`;
+}
+
 function primaryCta(label: string, href: string, shipLine: string) {
   return `<tr>
     <td align="center" style="background:${C.ivory};padding:28px 32px 12px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
@@ -373,6 +393,7 @@ function amlEmailHtml(
     ctaPath: string;
     secondary?: string;
     kind: Kind;
+    offer?: { code: string; percentLabel: string; detail: string };
   },
 ) {
   const fallbackCta = `${m.domain}${input.ctaPath.startsWith("/") ? input.ctaPath : `/${input.ctaPath}`}`;
@@ -403,6 +424,7 @@ function amlEmailHtml(
       ? `<tr><td align="center" style="background:${C.ivory};padding:8px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${C.muted};text-align:center;">${escapeHtml(input.secondary)}</td></tr>`
       : ""
   }
+  ${input.offer ? offerCodeBlock(input.offer) : ""}
   ${primaryCta(ctaLabel, ctaHref, m.ship)}
   ${promptFooter(m)}
 </table>
@@ -419,6 +441,8 @@ const SPECS: Array<{
   path: string;
   kind: Kind;
   secondary?: (m: Market) => string;
+  /** NZ-only evergreen codes — never invent; verify Admin ACTIVE before writing */
+  offerNz?: { code: string; percentLabel: string; detail: string };
 }> = [
   {
     nameSuffix: "Welcome #1",
@@ -459,12 +483,17 @@ const SPECS: Array<{
   {
     nameSuffix: "Abandoned cart #2",
     subject: "Still thinking about {{itemStackLabel items}}?",
-    preview: "__SHIP__",
+    preview: "Use code CART10 for 10% off.",
     headline: "Your cart is still here.",
-    support: () => "Complete your order when you’re ready.",
+    support: () => "Complete your order when you’re ready — use code CART10.",
     cta: "Return to cart",
     path: "/cart",
     kind: "cart",
+    offerNz: {
+      code: "CART10",
+      percentLabel: "10% off",
+      detail: "10% off one-time purchase products · Use code at checkout",
+    },
   },
   {
     nameSuffix: "Abandoned checkout #1",
@@ -500,13 +529,18 @@ const SPECS: Array<{
   {
     nameSuffix: "Win-back #2",
     subject: "A calm nudge back to your stack",
-    preview: "Best sellers, clear labels.",
+    preview: "20% off with WELCOMEBACK-EPX-JKX.",
     headline: "Come back to what works.",
     support: () =>
-      "Revisit best sellers with clear labels and straightforward benefits.",
+      "Revisit best sellers with clear labels — and 20% off with your return code.",
     cta: "Explore the range",
     path: "/collections/all",
     kind: "winback",
+    offerNz: {
+      code: "WELCOMEBACK-EPX-JKX",
+      percentLabel: "20% off",
+      detail: "20% off one-time purchase products · One use per customer",
+    },
   },
 ];
 
@@ -539,6 +573,7 @@ async function main() {
       );
       if (!rows[0]) throw new Error(`Missing template ${name}`);
       const preview = spec.preview.replaceAll("__SHIP__", m.ship);
+      const offer = m.label === "NZ" ? spec.offerNz : undefined;
       const html = amlEmailHtml(m, {
         headline: spec.headline,
         support: spec.support(m),
@@ -546,12 +581,20 @@ async function main() {
         ctaPath: spec.path,
         secondary: spec.secondary?.(m),
         kind: spec.kind,
+        offer,
       });
       const text = [
         spec.headline,
         "",
         spec.support(m),
         "",
+        ...(offer
+          ? [
+              `Use code ${offer.code} · ${offer.percentLabel}`,
+              offer.detail,
+              "",
+            ]
+          : []),
         `${spec.cta}: ${m.domain}${spec.path}`,
         m.ship,
         "",
@@ -646,6 +689,8 @@ img{width:100%;height:auto;display:block;border:1px solid #eee}
       (html_content LIKE '%{{unsubscribe_url}}%') has_unsub,
       (html_content LIKE '%Unsubscribe</a>%' AND html_content LIKE '%border:1px solid #17263B%') has_unsub_btn,
       (html_content LIKE '%Non-rural%') has_non_rural,
+      (html_content LIKE '%CART10%') has_cart10,
+      (html_content LIKE '%WELCOMEBACK-EPX-JKX%') has_welcomeback_epx,
       (html_content LIKE '%Quay Street%' OR html_content LIKE '%Chifley Square%') has_address,
       (html_content LIKE '%AlphaMens Lab NZ%' OR html_content LIKE '%AlphaMens Lab AU%') has_market_suffix,
       (html_content LIKE '%alphamenslab.co.nz%' AND html_content LIKE '%alphamenslab.com.au%') mixed_domain
