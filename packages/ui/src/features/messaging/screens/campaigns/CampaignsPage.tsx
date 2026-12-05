@@ -79,6 +79,8 @@ import { useMessagingCompatibility } from "../../contract";
 import { useStoreScope } from "../../store-scope";
 import {
   useAdminCreate,
+  useCampaignAnalytics,
+  useCampaignDeliveryHistory,
   useDuplicateResource,
   useEmailCampaigns,
   useEmailLists,
@@ -136,6 +138,7 @@ const copy = {
     name: "活动",
     status: "状态",
     sendDate: "发送时间",
+    sent: "发送",
     openRate: "打开率",
     clickRate: "点击率",
     placedOrder: "下单收入",
@@ -147,6 +150,13 @@ const copy = {
     actions: "操作",
     unscheduled: "未排期",
     test: "测试",
+    history: "历史",
+    recipientHistory: "收件历史",
+    recipientHistoryHint: "谁收到了、是否打开/点击。",
+    noRecipientHistory: "尚无收件记录。",
+    subscriber: "订阅者",
+    openedAt: "打开时间",
+    clickedAt: "点击时间",
     reviewSchedule: "审核排期",
     reviewRetry: "审核重试",
     reviewSend: "审核发送",
@@ -239,6 +249,7 @@ const copy = {
     name: "Campaign",
     status: "Status",
     sendDate: "Send date",
+    sent: "Sent",
     openRate: "Open rate",
     clickRate: "Click rate",
     placedOrder: "Placed Order",
@@ -251,6 +262,13 @@ const copy = {
     actions: "Actions",
     unscheduled: "Unscheduled",
     test: "Test",
+    history: "History",
+    recipientHistory: "Recipient history",
+    recipientHistoryHint: "Who was sent to, and whether they opened or clicked.",
+    noRecipientHistory: "No recipient history yet.",
+    subscriber: "Subscriber",
+    openedAt: "Opened",
+    clickedAt: "Clicked",
     reviewSchedule: "Review schedule",
     reviewRetry: "Review retry",
     reviewSend: "Review send",
@@ -445,6 +463,13 @@ export default function CampaignsPage() {
   const [testCampaign, setTestCampaign] = useState<EmailCampaign | null>(null);
   const [testEmail, setTestEmail] = useState("");
   const [composeOpen, setComposeOpen] = useState(false);
+  const [historyCampaign, setHistoryCampaign] = useState<EmailCampaign | null>(
+    null,
+  );
+  const historyAnalytics = useCampaignAnalytics(historyCampaign?.id);
+  const historyRecipients = useCampaignDeliveryHistory(historyCampaign?.id, {
+    limit: 100,
+  });
 
   const sendCampaign = useMutation({
     mutationFn: (id: string) =>
@@ -809,6 +834,7 @@ export default function CampaignsPage() {
                     <TableHead>{t.name}</TableHead>
                     <TableHead>{t.status}</TableHead>
                     <TableHead>{t.sendDate}</TableHead>
+                    <TableHead className="text-right">{t.sent}</TableHead>
                     <TableHead className="text-right">{t.openRate}</TableHead>
                     <TableHead className="text-right">{t.clickRate}</TableHead>
                     <TableHead className="text-right">{t.placedOrder}</TableHead>
@@ -862,6 +888,11 @@ export default function CampaignsPage() {
                                 : t.unscheduled}
                           </span>
                         </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {performance.isPending
+                            ? "…"
+                            : (stats?.sent ?? campaign.sent_count ?? 0).toLocaleString()}
+                        </TableCell>
                         <TableCell className="text-right">
                           <MetricStack
                             loading={performance.isPending}
@@ -900,6 +931,14 @@ export default function CampaignsPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setHistoryCampaign(campaign)}
+                            >
+                              <Users className="size-4" />
+                              {t.history}
+                            </Button>
                             <Button
                               disabled={
                                 !compatibility.canEdit ||
@@ -968,6 +1007,119 @@ export default function CampaignsPage() {
           </CardContent>
         </Card>
       </section>
+
+      <Sheet
+        onOpenChange={(open) => {
+          if (!open) setHistoryCampaign(null);
+        }}
+        open={Boolean(historyCampaign)}
+      >
+        <SheetContent
+          className="w-full gap-0 overflow-y-auto sm:max-w-2xl"
+          side="right"
+        >
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle>{t.recipientHistory}</SheetTitle>
+            <SheetDescription>
+              {historyCampaign
+                ? `${historyCampaign.name} · ${t.recipientHistoryHint}`
+                : t.recipientHistoryHint}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="grid gap-4 p-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.sent}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {historyAnalytics.isPending
+                    ? "…"
+                    : (historyAnalytics.data?.sent ?? 0).toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.openRate}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {historyAnalytics.isPending
+                    ? "…"
+                    : formatRate(historyAnalytics.data?.open_rate ?? 0)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t.metricCount(historyAnalytics.data?.opened ?? 0)}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.clickRate}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {historyAnalytics.isPending
+                    ? "…"
+                    : formatRate(historyAnalytics.data?.click_rate ?? 0)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t.metricCount(historyAnalytics.data?.clicked ?? 0)}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.recipients}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {historyRecipients.isPending
+                    ? "…"
+                    : (historyRecipients.data?.total ?? 0).toLocaleString()}
+                </p>
+              </div>
+            </div>
+            {historyRecipients.isPending ? (
+              <LoadingState label={t.loadingCampaigns} />
+            ) : historyRecipients.error ? (
+              <ErrorState error={historyRecipients.error} />
+            ) : (historyRecipients.data?.recipients.length ?? 0) === 0 ? (
+              <EmptyState message={t.noRecipientHistory} />
+            ) : (
+              <div className="max-h-[70vh] overflow-auto rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t.subscriber}</TableHead>
+                      <TableHead>{t.status}</TableHead>
+                      <TableHead>{t.sent}</TableHead>
+                      <TableHead>{t.openedAt}</TableHead>
+                      <TableHead>{t.clickedAt}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {historyRecipients.data?.recipients.map((row) => (
+                      <TableRow
+                        key={`${row.subscriber_email}:${row.delivery_key ?? row.sent_at}`}
+                      >
+                        <TableCell className="max-w-[14rem] truncate text-xs">
+                          {row.subscriber_email}
+                        </TableCell>
+                        <TableCell className="text-xs capitalize">
+                          {row.status}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                          {row.sent_at
+                            ? format(new Date(row.sent_at), "MMM d, HH:mm")
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                          {row.opened_at
+                            ? format(new Date(row.opened_at), "MMM d, HH:mm")
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                          {row.clicked_at
+                            ? format(new Date(row.clicked_at), "MMM d, HH:mm")
+                            : "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <Sheet onOpenChange={setComposeOpen} open={composeOpen}>
         <SheetContent

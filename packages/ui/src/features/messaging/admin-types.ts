@@ -236,6 +236,7 @@ export interface FlowStepMetrics {
   delivered: number;
   opened: number;
   clicked: number;
+  skipped?: number;
   open_rate: number;
   click_rate: number;
 }
@@ -244,6 +245,26 @@ export interface FlowAnalytics {
   attributed_orders?: number;
   attributed_revenue?: number;
   step_metrics: Record<string, FlowStepMetrics>;
+}
+
+export interface DeliveryHistoryRow {
+  bounced?: boolean;
+  clicked_at: string | null;
+  delivered_at: string | null;
+  delivery_key?: string | null;
+  last_error?: string | null;
+  opened_at: string | null;
+  recipient_state?: string | null;
+  sent_at: string | null;
+  skipped?: boolean;
+  status: string;
+  subscriber_email: string;
+  template_id?: string | null;
+}
+
+export interface DeliveryHistoryPage {
+  recipients: DeliveryHistoryRow[];
+  total: number;
 }
 
 export interface CampaignUtmSettings {

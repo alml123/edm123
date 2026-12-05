@@ -252,10 +252,41 @@ export async function dispatchAdminGET(
       return NextResponse.json(await service.getFlowAnalytics(path[1]));
     }
 
+    if (
+      path[0] === "email-flows" &&
+      path[1] &&
+      path[2] === "recipients" &&
+      path.length === 3
+    ) {
+      const params = request.nextUrl.searchParams;
+      return NextResponse.json(
+        await service.listFlowDeliveryHistory(path[1], {
+          limit: Number(params.get("limit") || 100),
+          offset: Number(params.get("offset") || 0),
+          templateId: params.get("template_id") ?? undefined,
+        }),
+      );
+    }
+
     if (path[0] === "email-campaigns" && path[1] && path[2] === "analytics") {
       return NextResponse.json({
         analytics: await service.getCampaignAnalytics(path[1]),
       });
+    }
+
+    if (
+      path[0] === "email-campaigns" &&
+      path[1] &&
+      path[2] === "recipients" &&
+      path.length === 3
+    ) {
+      const params = request.nextUrl.searchParams;
+      return NextResponse.json(
+        await service.listCampaignDeliveryHistory(path[1], {
+          limit: Number(params.get("limit") || 100),
+          offset: Number(params.get("offset") || 0),
+        }),
+      );
     }
 
     if (path[0] === "email-subscribers" && path[1] === "tags") {

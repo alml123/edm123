@@ -19,7 +19,16 @@ import { Switch } from "../../../../../../components/ui/switch";
 import { adminFetch, jsonBody } from "../../../../admin-api";
 import type { TemplatePreview } from "../../../../admin-types";
 import { HtmlPreview } from "../../../../components/admin/html-preview";
+import { useFlowDeliveryHistory } from "../../../../use-admin";
 import { useStoreScope } from "../../../../store-scope";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../../../../../../components/ui/table";
 
 type EmailVariant = {
   template_id: string;
@@ -123,6 +132,10 @@ export function EmailDetailPanel({
     analyticsResult.templateId === data.template_id
       ? analyticsResult.analytics
       : null;
+  const deliveryHistory = useFlowDeliveryHistory(flowId, {
+    limit: 50,
+    templateId: data.template_id || undefined,
+  });
   const conversion =
     analyticsResult && analyticsResult.flowId === flowId
       ? analyticsResult.conversion
@@ -473,11 +486,18 @@ export function EmailDetailPanel({
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div>
+            <p className="text-xs text-muted-foreground">Sent</p>
+            <p className="text-sm font-medium">{analytics?.sent ?? "—"}</p>
+          </div>
+          <div>
             <p className="text-xs text-muted-foreground">Open rate</p>
             <p className="text-sm font-medium">
               {analytics && analytics.sent > 0
                 ? `${analytics.open_rate}%`
                 : "—"}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {analytics ? `${analytics.opened} opened` : ""}
             </p>
           </div>
           <div>
@@ -486,6 +506,9 @@ export function EmailDetailPanel({
               {analytics && analytics.sent > 0
                 ? `${analytics.click_rate}%`
                 : "—"}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {analytics ? `${analytics.clicked} clicked` : ""}
             </p>
           </div>
           <div>
@@ -519,6 +542,72 @@ export function EmailDetailPanel({
             </p>
           </div>
         </div>
+      </div>
+
+      {/* Recipient delivery history */}
+      <div className="space-y-3 p-4">
+        <div>
+          <Label className="text-sm font-medium">Recipient history</Label>
+          <p className="text-xs text-muted-foreground">
+            {deliveryHistory.isPending
+              ? "Loading recipients…"
+              : deliveryHistory.data
+                ? `${deliveryHistory.data.total.toLocaleString()} recipient${deliveryHistory.data.total === 1 ? "" : "s"}`
+                : "No recipient history yet"}
+          </p>
+        </div>
+        {deliveryHistory.isPending ? (
+          <p className="text-xs text-muted-foreground">Loading…</p>
+        ) : deliveryHistory.error ? (
+          <p className="text-xs text-destructive">Could not load recipients</p>
+        ) : (deliveryHistory.data?.recipients.length ?? 0) === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No sends recorded for this step yet.
+          </p>
+        ) : (
+          <div className="max-h-72 overflow-auto rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Subscriber</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Sent</TableHead>
+                  <TableHead>Opened</TableHead>
+                  <TableHead>Clicked</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {deliveryHistory.data?.recipients.map((row) => (
+                  <TableRow
+                    key={`${row.subscriber_email}:${row.delivery_key ?? row.sent_at}`}
+                  >
+                    <TableCell className="max-w-[12rem] truncate text-xs">
+                      {row.subscriber_email}
+                    </TableCell>
+                    <TableCell className="text-xs capitalize">
+                      {row.status}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                      {row.sent_at
+                        ? new Date(row.sent_at).toLocaleString()
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                      {row.opened_at
+                        ? new Date(row.opened_at).toLocaleString()
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                      {row.clicked_at
+                        ? new Date(row.clicked_at).toLocaleString()
+                        : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
       </div>
 
       {/* Subject and Sender */}

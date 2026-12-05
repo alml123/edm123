@@ -3493,7 +3493,10 @@ export class MessagingService {
       .from(emailEvents)
       .where(
         and(
-          sql`${emailEvents.metadata}->>'campaign_id' = ${campaignId}`,
+          sql`(
+            ${emailEvents.campaignId} = ${campaignId}
+            or ${emailEvents.metadata}->>'campaign_id' = ${campaignId}
+          )`,
           isNull(emailEvents.deletedAt),
         ),
       )
@@ -3543,7 +3546,10 @@ export class MessagingService {
       from email_event
       where deleted_at is null
         and attributed_order_id is not null
-        and metadata->>'campaign_id' = ${campaignId}
+        and (
+          campaign_id = ${campaignId}
+          or metadata->>'campaign_id' = ${campaignId}
+        )
     `);
     const attrRows = rowsFromExecute<{ orders: number; revenue: number }>(
       attributed,
@@ -3552,6 +3558,223 @@ export class MessagingService {
     analytics.attributed_revenue = Number(attrRows[0]?.revenue ?? 0);
 
     return analytics;
+  }
+
+  /**
+   * Per-recipient send/open/click history for a flow (optionally one template step).
+   */
+  async listFlowDeliveryHistory(
+    flowId: string,
+    options: { limit?: number; offset?: number; templateId?: string } = {},
+  ) {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const offset = Math.max(options.offset ?? 0, 0);
+    const templateFilter = options.templateId
+      ? sql`and e.template_id = ${options.templateId}`
+      : sql``;
+
+    const result = await this.db.execute(sql`
+      with deliveries as (
+        select
+          e.subscriber_email,
+          e.template_id,
+          coalesce(e.message_id, e.metadata->>'idempotency_key', e.id) as delivery_key,
+          min(e.created_at) filter (where e.event_type = 'sent') as sent_at,
+          min(e.created_at) filter (where e.event_type = 'delivered') as delivered_at,
+          min(e.created_at) filter (where e.event_type = 'opened') as opened_at,
+          min(e.created_at) filter (where e.event_type = 'clicked') as clicked_at,
+          bool_or(e.event_type = 'bounced') as bounced,
+          bool_or(e.event_type = 'skipped') as skipped
+        from email_event e
+        inner join email_flow_run r on r.id = e.flow_run_id
+        where e.deleted_at is null
+          and r.deleted_at is null
+          and r.flow_id = ${flowId}
+          ${templateFilter}
+        group by 1, 2, 3
+      )
+      select
+        subscriber_email,
+        template_id,
+        delivery_key,
+        sent_at,
+        delivered_at,
+        opened_at,
+        clicked_at,
+        bounced,
+        skipped,
+        case
+          when clicked_at is not null then 'clicked'
+          when opened_at is not null then 'opened'
+          when bounced then 'bounced'
+          when skipped and sent_at is null then 'skipped'
+          when delivered_at is not null then 'delivered'
+          when sent_at is not null then 'sent'
+          else 'unknown'
+        end as status,
+        count(*) over()::int as total
+      from deliveries
+      order by coalesce(sent_at, delivered_at, opened_at) desc nulls last
+      limit ${limit}
+      offset ${offset}
+    `);
+
+    const rows = rowsFromExecute<{
+      bounced: boolean;
+      clicked_at: Date | string | null;
+      delivered_at: Date | string | null;
+      delivery_key: string;
+      opened_at: Date | string | null;
+      sent_at: Date | string | null;
+      skipped: boolean;
+      status: string;
+      subscriber_email: string;
+      template_id: string | null;
+      total: number;
+    }>(result);
+
+    return {
+      recipients: rows.map((row) => ({
+        bounced: Boolean(row.bounced),
+        clicked_at: row.clicked_at ? new Date(row.clicked_at).toISOString() : null,
+        delivered_at: row.delivered_at
+          ? new Date(row.delivered_at).toISOString()
+          : null,
+        delivery_key: row.delivery_key,
+        opened_at: row.opened_at ? new Date(row.opened_at).toISOString() : null,
+        sent_at: row.sent_at ? new Date(row.sent_at).toISOString() : null,
+        skipped: Boolean(row.skipped),
+        status: row.status,
+        subscriber_email: row.subscriber_email,
+        template_id: row.template_id,
+      })),
+      total: Number(rows[0]?.total ?? 0),
+    };
+  }
+
+  /**
+   * Per-recipient send/open/click history for a campaign.
+   * Prefers email_event engagement; falls back to campaign_recipient queue rows
+   * that have not produced events yet.
+   */
+  async listCampaignDeliveryHistory(
+    campaignId: string,
+    options: { limit?: number; offset?: number } = {},
+  ) {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const offset = Math.max(options.offset ?? 0, 0);
+
+    const result = await this.db.execute(sql`
+      with event_rows as (
+        select
+          lower(e.subscriber_email) as email,
+          max(e.subscriber_email) as subscriber_email,
+          coalesce(
+            max(e.message_id),
+            max(e.metadata->>'idempotency_key'),
+            min(e.id)
+          ) as delivery_key,
+          min(e.created_at) filter (where e.event_type = 'sent') as sent_at,
+          min(e.created_at) filter (where e.event_type = 'delivered') as delivered_at,
+          min(e.created_at) filter (where e.event_type = 'opened') as opened_at,
+          min(e.created_at) filter (where e.event_type = 'clicked') as clicked_at,
+          bool_or(e.event_type = 'bounced') as bounced,
+          bool_or(e.event_type = 'skipped') as skipped,
+          null::text as recipient_state,
+          null::text as last_error
+        from email_event e
+        where e.deleted_at is null
+          and (
+            e.campaign_id = ${campaignId}
+            or e.metadata->>'campaign_id' = ${campaignId}
+          )
+        group by 1
+      ),
+      recipient_only as (
+        select
+          lower(r.email) as email,
+          r.email as subscriber_email,
+          r.delivery_key,
+          null::timestamptz as sent_at,
+          null::timestamptz as delivered_at,
+          null::timestamptz as opened_at,
+          null::timestamptz as clicked_at,
+          false as bounced,
+          false as skipped,
+          r.state as recipient_state,
+          r.last_error
+        from email_campaign_recipient r
+        where r.campaign_id = ${campaignId}
+          and not exists (
+            select 1 from event_rows e where e.email = lower(r.email)
+          )
+      ),
+      merged as (
+        select * from event_rows
+        union all
+        select * from recipient_only
+      )
+      select
+        subscriber_email,
+        delivery_key,
+        sent_at,
+        delivered_at,
+        opened_at,
+        clicked_at,
+        bounced,
+        skipped,
+        recipient_state,
+        last_error,
+        case
+          when clicked_at is not null then 'clicked'
+          when opened_at is not null then 'opened'
+          when bounced then 'bounced'
+          when skipped and sent_at is null then 'skipped'
+          when delivered_at is not null then 'delivered'
+          when sent_at is not null then 'sent'
+          when recipient_state is not null then recipient_state
+          else 'unknown'
+        end as status,
+        count(*) over()::int as total
+      from merged
+      order by coalesce(sent_at, delivered_at, opened_at) desc nulls last
+      limit ${limit}
+      offset ${offset}
+    `);
+
+    const rows = rowsFromExecute<{
+      bounced: boolean;
+      clicked_at: Date | string | null;
+      delivered_at: Date | string | null;
+      delivery_key: string | null;
+      last_error: string | null;
+      opened_at: Date | string | null;
+      recipient_state: string | null;
+      sent_at: Date | string | null;
+      skipped: boolean;
+      status: string;
+      subscriber_email: string;
+      total: number;
+    }>(result);
+
+    return {
+      recipients: rows.map((row) => ({
+        bounced: Boolean(row.bounced),
+        clicked_at: row.clicked_at ? new Date(row.clicked_at).toISOString() : null,
+        delivered_at: row.delivered_at
+          ? new Date(row.delivered_at).toISOString()
+          : null,
+        delivery_key: row.delivery_key,
+        last_error: row.last_error,
+        opened_at: row.opened_at ? new Date(row.opened_at).toISOString() : null,
+        recipient_state: row.recipient_state,
+        sent_at: row.sent_at ? new Date(row.sent_at).toISOString() : null,
+        skipped: Boolean(row.skipped),
+        status: row.status,
+        subscriber_email: row.subscriber_email,
+      })),
+      total: Number(rows[0]?.total ?? 0),
+    };
   }
 
   /**
@@ -4239,17 +4462,25 @@ export class MessagingService {
       sent: number;
     }>(sql`
       select
-        e.metadata->>'campaign_id' as id,
+        coalesce(
+          nullif(e.campaign_id, ''),
+          nullif(e.metadata->>'campaign_id', '')
+        ) as id,
         count(*) filter (where e.event_type = 'sent')::int as sent,
         count(*) filter (where e.event_type = 'opened')::int as opened,
         count(*) filter (where e.event_type = 'clicked')::int as clicked
       from email_event e
       inner join email_campaign c
-        on c.id = e.metadata->>'campaign_id'
-        and c.deleted_at is null
+        on c.deleted_at is null
+        and (
+          c.id = e.campaign_id
+          or c.id = e.metadata->>'campaign_id'
+        )
       where e.deleted_at is null
-        and e.metadata ? 'campaign_id'
-        and coalesce(e.metadata->>'campaign_id', '') <> ''
+        and (
+          coalesce(e.campaign_id, '') <> ''
+          or coalesce(e.metadata->>'campaign_id', '') <> ''
+        )
         and e.created_at >= ${input.from.toISOString()}
         and e.created_at < ${input.to.toISOString()}
         ${storeId ? sql`and c.store_id = ${storeId}` : sql`and false`}

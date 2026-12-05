@@ -10,6 +10,7 @@ import type {
   CampaignAnalytics,
   DashboardStats,
   DeliverabilityAnalytics,
+  DeliveryHistoryPage,
   PerformanceSummary,
   SalesAnalytics,
   EmailCampaign,
@@ -259,6 +260,63 @@ export function useCampaignAnalytics(campaignId?: string) {
         `email-campaigns/${campaignId}/analytics`,
       ).then((data) => data.analytics),
     queryKey: ["messaging", "email-campaigns", campaignId, "analytics"],
+  });
+}
+
+export function useFlowDeliveryHistory(
+  flowId?: string,
+  options?: { limit?: number; offset?: number; templateId?: string },
+) {
+  const limit = options?.limit ?? 100;
+  const offset = options?.offset ?? 0;
+  const templateId = options?.templateId;
+  return useQuery({
+    enabled: Boolean(flowId),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("limit", String(limit));
+      params.set("offset", String(offset));
+      if (templateId) params.set("template_id", templateId);
+      return adminFetch<DeliveryHistoryPage>(
+        `email-flows/${flowId}/recipients?${params.toString()}`,
+      );
+    },
+    queryKey: [
+      "messaging",
+      "email-flows",
+      flowId,
+      "recipients",
+      limit,
+      offset,
+      templateId ?? null,
+    ],
+  });
+}
+
+export function useCampaignDeliveryHistory(
+  campaignId?: string,
+  options?: { limit?: number; offset?: number },
+) {
+  const limit = options?.limit ?? 100;
+  const offset = options?.offset ?? 0;
+  return useQuery({
+    enabled: Boolean(campaignId),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("limit", String(limit));
+      params.set("offset", String(offset));
+      return adminFetch<DeliveryHistoryPage>(
+        `email-campaigns/${campaignId}/recipients?${params.toString()}`,
+      );
+    },
+    queryKey: [
+      "messaging",
+      "email-campaigns",
+      campaignId,
+      "recipients",
+      limit,
+      offset,
+    ],
   });
 }
 
