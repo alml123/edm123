@@ -18,6 +18,9 @@ type Market = {
   supportEmail: string;
   addressLines: string[];
   slogan: string;
+  mapUrl: string;
+  navLinks: Array<{ label: string; path: string }>;
+  socialLinks: Array<{ label: string; url: string }>;
   domain: string;
   senderName: string;
   senderEmail: string;
@@ -44,6 +47,13 @@ const markets: Market[] = [
     supportEmail: "info@alphamenslab.co.nz",
     addressLines: ["Level 26, HSBC Tower", "188 Quay Street", "Auckland CBD, New Zealand"],
     slogan: "Feel better. Perform better.",
+    mapUrl: "https://maps.google.com/?q=Level+26,+HSBC+Tower,+188+Quay+Street,+Auckland+CBD,+New+Zealand",
+    navLinks: [
+      { label: "OUR PRODUCTS", path: "/collections/all" },
+      { label: "DISCOVER", path: "/pages/about" },
+      { label: "LEARN", path: "/blogs/news" },
+    ],
+    socialLinks: [],
     domain: "https://alphamenslab.co.nz",
     senderName: "AlphaMens Lab NZ",
     senderEmail: "info@alphamenslab.co.nz",
@@ -70,6 +80,13 @@ const markets: Market[] = [
     supportEmail: "info@alphamenslab.com.au",
     addressLines: ["Level 19, Chifley Tower", "2 Chifley Square", "NSW 2000 Australia"],
     slogan: "Feel better. Perform better.",
+    mapUrl: "https://maps.google.com/?q=Level+19,+Chifley+Tower,+2+Chifley+Square,+NSW+2000+Australia",
+    navLinks: [
+      { label: "OUR PRODUCTS", path: "/collections/all" },
+      { label: "DISCOVER", path: "/pages/about" },
+      { label: "LEARN", path: "/blogs/news" },
+    ],
+    socialLinks: [],
     domain: "https://alphamenslab.com.au",
     senderName: "AlphaMens Lab AU",
     senderEmail: "info@alphamenslab.com.au",
@@ -155,38 +172,48 @@ function escapeHtml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-function whyReceived(kind: AmlHtmlKind, m: Market): string {
-  switch (kind) {
-    case "welcome":
-      return `You received this email because you subscribed to ${m.brand} updates at ${m.domain.replace("https://", "")}.`;
-    case "cart":
-      return `You received this email because you left items in your cart on ${m.domain.replace("https://", "")}.`;
-    case "checkout":
-      return `You received this email because you started checkout on ${m.domain.replace("https://", "")} and did not finish your order.`;
-    case "winback":
-      return `You received this email because you are a past customer of ${m.companyName}.`;
-  }
+function outlineButton(label: string, href: string) {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 10px auto;"><tr>
+    <td align="center" style="border:1px solid #111111;border-radius:2px;">
+      <a href="${href}" style="display:inline-block;padding:12px 28px;min-width:200px;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#111111;text-decoration:none;text-align:center;">${escapeHtml(label)}</a>
+    </td>
+  </tr></table>`;
 }
 
-function complianceFooter(m: Market, kind: AmlHtmlKind) {
-  const year = new Date().getFullYear();
-  const addressHtml = m.addressLines.map((line) => escapeHtml(line)).join("<br/>");
+function waterdropFooter(m: Market) {
   const host = m.domain.replace("https://", "");
-  return `<tr><td style="padding:28px 32px 32px 32px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.55;color:#3A3A3A;border-top:1px solid #D9D4CD;background:#FFFFFF;">
-    <p style="margin:0 0 14px 0;font-size:14px;line-height:1.4;color:#111111;font-weight:700;">${escapeHtml(m.slogan)}</p>
-    <p style="margin:0 0 4px 0;color:#111111;font-weight:700;">${escapeHtml(m.companyName)}</p>
-    <p style="margin:0 0 14px 0;">${addressHtml}</p>
-    <p style="margin:0 0 14px 0;">${escapeHtml(whyReceived(kind, m))}</p>
-    <p style="margin:0 0 14px 0;">
-      <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
-      &nbsp;·&nbsp;
-      <a href="{{preferences_url}}" style="color:#111111;text-decoration:underline;">Manage preferences</a>
+  const nav = m.navLinks
+    .map((n) => outlineButton(n.label, `${m.domain}${n.path}`))
+    .join("");
+  // Social icons only when real market URLs exist (site currently has hidden href="#")
+  const social =
+    m.socialLinks.length === 0
+      ? ""
+      : `<p style="margin:0 0 18px 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#111111;">${m.socialLinks
+          .map(
+            (s) =>
+              `<a href="${escapeHtml(s.url)}" style="color:#111111;text-decoration:none;margin:0 10px;">${escapeHtml(s.label)}</a>`,
+          )
+          .join("")}</p>`;
+  const streetBlock = m.addressLines.slice(0, -1).join(", ");
+  const cityLine = m.addressLines[m.addressLines.length - 1] || "";
+  return `<tr><td align="center" style="padding:36px 32px 40px 32px;font-family:Arial,Helvetica,sans-serif;border-top:1px solid #D9D4CD;background:#FFFFFF;">
+    ${nav}
+    <p style="margin:28px 0 22px 0;font-size:26px;line-height:1.25;font-weight:700;color:#111111;">${escapeHtml(m.slogan)}</p>
+    ${social}
+    <p style="margin:0 0 16px 0;font-size:14px;line-height:1.4;">
+      <a href="${m.domain}" style="color:#111111;text-decoration:underline;">${escapeHtml(host)}</a>
     </p>
-    <p style="margin:0 0 6px 0;">Questions? <a href="mailto:${escapeHtml(m.supportEmail)}" style="color:#111111;text-decoration:underline;">${escapeHtml(m.supportEmail)}</a></p>
-    <p style="margin:0;">© ${year} ${escapeHtml(m.copyrightName)} · <a href="${m.domain}" style="color:#111111;text-decoration:underline;">${escapeHtml(host)}</a></p>
+    <p style="margin:0 0 18px 0;font-size:13px;line-height:1.5;color:#3A3A3A;">
+      Don't want to receive updates from ${escapeHtml(m.brand)} anymore?
+      <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
+    </p>
+    <p style="margin:0;font-size:12px;line-height:1.55;color:#111111;">
+      ${escapeHtml(m.brand)}&nbsp;|&nbsp;<a href="${escapeHtml(m.mapUrl)}" style="color:#3A3A3A;text-decoration:underline;">${escapeHtml(streetBlock)}</a><br/>
+      <a href="${escapeHtml(m.mapUrl)}" style="color:#3A3A3A;text-decoration:underline;">${escapeHtml(cityLine)}</a>
+    </p>
   </td></tr>`;
 }
-
 
 function amlEmailHtml(
   m: Market,
@@ -239,7 +266,7 @@ function amlEmailHtml(
       ? `<tr><td style="padding:24px 32px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.secondary)}</td></tr>`
       : ""
   }
-  ${complianceFooter(m, input.kind)}
+  ${waterdropFooter(m)}
 </table>
 </td></tr></table>
 </body></html>`;

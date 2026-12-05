@@ -17,15 +17,22 @@ type Market = {
   storeId: string;
   label: "NZ" | "AU";
   brand: string;
-  /** Operating / storefront name from Ermes merchant settings */
+  /** Operating / storefront name from Ermes merchant settings (internal) */
   companyName: string;
-  /** Copyright line as shown on live site policies footer */
-  copyrightName: string;
   domain: string;
   supportEmail: string;
   /** Physical mailing address from live /pages/contact */
   addressLines: string[];
+  /** Google Maps URL for address */
+  mapUrl: string;
   slogan: string;
+  /** Outline nav buttons: label + path on this market domain */
+  navLinks: Array<{ label: string; path: string }>;
+  /**
+   * Real social profile URLs scraped from this market's site footer.
+   * Empty when site only has placeholder # links (do not invent).
+   */
+  socialLinks: Array<{ label: string; url: string }>;
   ship: string;
   stock: string;
   currencyNote: string;
@@ -57,7 +64,6 @@ const markets: Market[] = [
     label: "NZ",
     brand: "AlphaMens Lab",
     companyName: "AlphaMens Lab NZ",
-    copyrightName: "AlphaMensLab NZ",
     domain: "https://alphamenslab.co.nz",
     supportEmail: "info@alphamenslab.co.nz",
     addressLines: [
@@ -65,7 +71,15 @@ const markets: Market[] = [
       "188 Quay Street",
       "Auckland CBD, New Zealand",
     ],
+    mapUrl:
+      "https://maps.google.com/?q=Level+26,+HSBC+Tower,+188+Quay+Street,+Auckland+CBD,+New+Zealand",
     slogan: "Feel better. Perform better.",
+    navLinks: [
+      { label: "OUR PRODUCTS", path: "/collections/all" },
+      { label: "DISCOVER", path: "/pages/about" },
+      { label: "LEARN", path: "/blogs/news" },
+    ],
+    socialLinks: [],
     ship: "Free shipping NZ$99+",
     stock: "NZ stock · Fast local delivery",
     currencyNote: "NZD",
@@ -108,7 +122,6 @@ const markets: Market[] = [
     label: "AU",
     brand: "AlphaMens Lab",
     companyName: "AlphaMens Lab AU",
-    copyrightName: "AlphaMens Lab",
     domain: "https://alphamenslab.com.au",
     supportEmail: "info@alphamenslab.com.au",
     addressLines: [
@@ -116,7 +129,15 @@ const markets: Market[] = [
       "2 Chifley Square",
       "NSW 2000 Australia",
     ],
+    mapUrl:
+      "https://maps.google.com/?q=Level+19,+Chifley+Tower,+2+Chifley+Square,+NSW+2000+Australia",
     slogan: "Feel better. Perform better.",
+    navLinks: [
+      { label: "OUR PRODUCTS", path: "/collections/all" },
+      { label: "DISCOVER", path: "/pages/about" },
+      { label: "LEARN", path: "/blogs/news" },
+    ],
+    socialLinks: [],
     ship: "Free shipping A$99+",
     stock: "AU stock · Fast local delivery",
     currencyNote: "AUD",
@@ -214,40 +235,49 @@ function featuredProductBlock(m: Market) {
   </td></tr>`;
 }
 
-function whyReceived(kind: Kind, m: Market): string {
-  switch (kind) {
-    case "welcome":
-      return `You received this email because you subscribed to ${m.brand} updates at ${m.domain.replace("https://", "")}.`;
-    case "cart":
-      return `You received this email because you left items in your cart on ${m.domain.replace("https://", "")}.`;
-    case "checkout":
-      return `You received this email because you started checkout on ${m.domain.replace("https://", "")} and did not finish your order.`;
-    case "winback":
-      return `You received this email because you are a past customer of ${m.companyName}.`;
-  }
+function outlineButton(label: string, href: string) {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 10px auto;"><tr>
+    <td align="center" style="border:1px solid #111111;border-radius:2px;">
+      <a href="${href}" style="display:inline-block;padding:12px 28px;min-width:200px;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#111111;text-decoration:none;text-align:center;">${escapeHtml(label)}</a>
+    </td>
+  </tr></table>`;
 }
 
-function complianceFooter(m: Market, kind: Kind) {
-  const year = new Date().getFullYear();
-  const addressHtml = m.addressLines
-    .map((line) => escapeHtml(line))
-    .join("<br/>");
+/** Waterdrop-style centered footer (case: media/aml-edm-system/footer-case-waterdrop-ref.png) */
+function waterdropFooter(m: Market) {
   const host = m.domain.replace("https://", "");
-  return `<tr><td style="padding:28px 32px 32px 32px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.55;color:#3A3A3A;border-top:1px solid #D9D4CD;background:#FFFFFF;">
-    <p style="margin:0 0 14px 0;font-size:14px;line-height:1.4;color:#111111;font-weight:700;">${escapeHtml(m.slogan)}</p>
-    <p style="margin:0 0 4px 0;color:#111111;font-weight:700;">${escapeHtml(m.companyName)}</p>
-    <p style="margin:0 0 14px 0;">${addressHtml}</p>
-    <p style="margin:0 0 14px 0;">${escapeHtml(whyReceived(kind, m))}</p>
-    <p style="margin:0 0 14px 0;">
-      <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
-      &nbsp;·&nbsp;
-      <a href="{{preferences_url}}" style="color:#111111;text-decoration:underline;">Manage preferences</a>
+  const nav = m.navLinks
+    .map((n) => outlineButton(n.label, `${m.domain}${n.path}`))
+    .join("");
+  // Social icons only when real market URLs exist (site currently has hidden href="#")
+  const social =
+    m.socialLinks.length === 0
+      ? ""
+      : `<p style="margin:0 0 18px 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#111111;">${m.socialLinks
+          .map(
+            (s) =>
+              `<a href="${escapeHtml(s.url)}" style="color:#111111;text-decoration:none;margin:0 10px;">${escapeHtml(s.label)}</a>`,
+          )
+          .join("")}</p>`;
+  const streetBlock = m.addressLines.slice(0, -1).join(", ");
+  const cityLine = m.addressLines[m.addressLines.length - 1] || "";
+  return `<tr><td align="center" style="padding:36px 32px 40px 32px;font-family:Arial,Helvetica,sans-serif;border-top:1px solid #D9D4CD;background:#FFFFFF;">
+    ${nav}
+    <p style="margin:28px 0 22px 0;font-size:26px;line-height:1.25;font-weight:700;color:#111111;">${escapeHtml(m.slogan)}</p>
+    ${social}
+    <p style="margin:0 0 16px 0;font-size:14px;line-height:1.4;">
+      <a href="${m.domain}" style="color:#111111;text-decoration:underline;">${escapeHtml(host)}</a>
     </p>
-    <p style="margin:0 0 6px 0;">Questions? <a href="mailto:${escapeHtml(m.supportEmail)}" style="color:#111111;text-decoration:underline;">${escapeHtml(m.supportEmail)}</a></p>
-    <p style="margin:0;">© ${year} ${escapeHtml(m.copyrightName)} · <a href="${m.domain}" style="color:#111111;text-decoration:underline;">${escapeHtml(host)}</a></p>
+    <p style="margin:0 0 18px 0;font-size:13px;line-height:1.5;color:#3A3A3A;">
+      Don't want to receive updates from ${escapeHtml(m.brand)} anymore?
+      <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
+    </p>
+    <p style="margin:0;font-size:12px;line-height:1.55;color:#111111;">
+      ${escapeHtml(m.brand)}&nbsp;|&nbsp;<a href="${escapeHtml(m.mapUrl)}" style="color:#3A3A3A;text-decoration:underline;">${escapeHtml(streetBlock)}</a><br/>
+      <a href="${escapeHtml(m.mapUrl)}" style="color:#3A3A3A;text-decoration:underline;">${escapeHtml(cityLine)}</a>
+    </p>
   </td></tr>`;
 }
-
 function amlEmailHtml(
   m: Market,
   input: {
@@ -297,7 +327,7 @@ function amlEmailHtml(
       ? `<tr><td style="padding:24px 32px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.secondary)}</td></tr>`
       : ""
   }
-  ${complianceFooter(m, input.kind)}
+  ${waterdropFooter(m)}
 </table>
 </td></tr></table>
 </body></html>`;
@@ -444,14 +474,11 @@ async function main() {
         "",
         `${spec.cta}: ${m.domain}${spec.path}`,
         "",
+        ...m.navLinks.map((n) => `${n.label}: ${m.domain}${n.path}`),
         m.slogan,
-        m.companyName,
-        ...m.addressLines,
-        whyReceived(spec.kind, m),
-        `Unsubscribe: {{unsubscribe_url}}`,
-        `Preferences: {{preferences_url}}`,
-        m.supportEmail,
-        `© ${new Date().getFullYear()} ${m.copyrightName} · ${m.domain.replace("https://", "")}`,
+        m.domain.replace("https://", ""),
+        `Don't want to receive updates from ${m.brand} anymore? Unsubscribe: {{unsubscribe_url}}`,
+        `${m.brand} | ${m.addressLines.join(", ")}`,
       ].join("\n");
       await service.updateEmailTemplates({
         id: rows[0].id,
@@ -528,11 +555,12 @@ img{width:100%;height:auto;display:block;border:1px solid #eee}
     `
     SELECT CASE WHEN store_id=$1 THEN 'NZ' ELSE 'AU' END m, name,
       (html_content LIKE '%Alphamens_Lab__logo_2%') has_logo,
-      (html_content LIKE '%{{unsubscribe_url}}%') has_unsub,
-      (html_content LIKE '%{{preferences_url}}%') has_prefs,
+      (html_content LIKE '%OUR PRODUCTS%') has_nav,
       (html_content LIKE '%Feel better. Perform better.%') has_slogan,
+      (html_content LIKE '%Don''t want to receive updates%') has_unsub_phrase,
+      (html_content LIKE '%{{unsubscribe_url}}%') has_unsub,
       (html_content LIKE '%Quay Street%' OR html_content LIKE '%Chifley Square%') has_address,
-      (html_content LIKE '%You received this email because%') has_why,
+      (html_content LIKE '%AlphaMens Lab NZ%' OR html_content LIKE '%AlphaMens Lab AU%') has_market_suffix,
       (html_content LIKE '%alphamenslab.co.nz%' AND html_content LIKE '%alphamenslab.com.au%') mixed_domain
     FROM email_template
     WHERE deleted_at IS NULL AND store_id = ANY($2)
