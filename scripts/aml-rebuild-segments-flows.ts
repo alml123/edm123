@@ -1,0 +1,629 @@
+/**
+ * AML NZ+AU: soft-delete old segments/flows and rebuild core lifecycle
+ * (draft only; does not enable delivery or activate flows).
+ */
+import { randomBytes } from "node:crypto";
+import { getMessagingService } from "../packages/db/src/service.ts";
+
+const NZ = "store_legacy_primary";
+const AU = "store_9ed8cf180f344320b8366d1f5a4dfb46";
+const MATCHA_GUARD = "store_56"; // prefix guard — never touch
+
+type Market = {
+  storeId: string;
+  label: "NZ" | "AU";
+  brand: string;
+  domain: string;
+  senderName: string;
+  senderEmail: string;
+  ship: string;
+  stock: string;
+  currencyNote: string;
+};
+
+const markets: Market[] = [
+  {
+    storeId: NZ,
+    label: "NZ",
+    brand: "AlphaMens Lab",
+    domain: "https://alphamenslab.co.nz",
+    senderName: "AlphaMens Lab NZ",
+    senderEmail: "info@alphamenslab.co.nz",
+    ship: "Free shipping NZ$99+",
+    stock: "NZ stock · Fast local delivery",
+    currencyNote: "NZD",
+  },
+  {
+    storeId: AU,
+    label: "AU",
+    brand: "AlphaMens Lab",
+    domain: "https://alphamenslab.com.au",
+    senderName: "AlphaMens Lab AU",
+    senderEmail: "info@alphamenslab.com.au",
+    ship: "Free shipping A$99+",
+    stock: "AU stock · Fast local delivery",
+    currencyNote: "AUD",
+  },
+];
+
+function sid(prefix: string) {
+  return `${prefix}_${randomBytes(12).toString("hex")}`;
+}
+
+function amlEmailHtml(
+  m: Market,
+  input: {
+    eyebrow?: string;
+    headline: string;
+    support: string;
+    ctaLabel: string;
+    ctaPath: string;
+    secondary?: string;
+  },
+) {
+  const ctaUrl = `${m.domain}${input.ctaPath.startsWith("/") ? input.ctaPath : `/${input.ctaPath}`}`;
+  const unsub = `{{unsubscribe_url}}`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${escapeHtml(input.headline)}</title></head>
+<body style="margin:0;padding:0;background:#F7F7F7;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F7F7;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;background:#FFFFFF;border:1px solid #D9D4CD;">
+  <tr><td style="padding:32px 32px 12px 32px;font-family:Arial,Helvetica,sans-serif;">
+    <div style="font-size:11px;letter-spacing:0.14em;color:#3A3A3A;text-transform:uppercase;">ALPHAMENS LAB</div>
+    ${input.eyebrow ? `<div style="margin-top:10px;font-size:12px;color:#A69058;font-family:Arial,Helvetica,sans-serif;">${escapeHtml(input.eyebrow)}</div>` : ""}
+    <h1 style="margin:14px 0 12px 0;font-size:28px;line-height:1.25;color:#111111;font-weight:700;">${escapeHtml(input.headline)}</h1>
+    <p style="margin:0 0 20px 0;font-size:16px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.support)}</p>
+    <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+      <td style="background:#111111;border-radius:4px;">
+        <a href="${ctaUrl}" style="display:inline-block;padding:14px 28px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;letter-spacing:0.04em;">${escapeHtml(input.ctaLabel)}</a>
+      </td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:16px 32px;background:#EDE6DE;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#3A3A3A;">
+    <strong style="color:#111111;">Feel better. Perform better.</strong><br/>
+    ${escapeHtml(m.ship)} · ${escapeHtml(m.stock)} · Premium science-led formula
+  </td></tr>
+  ${
+    input.secondary
+      ? `<tr><td style="padding:24px 32px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.secondary)}</td></tr>`
+      : ""
+  }
+  <tr><td style="padding:20px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#3A3A3A;border-top:1px solid #D9D4CD;">
+    ${escapeHtml(m.brand)} · <a href="${m.domain}" style="color:#111111;">${m.domain.replace("https://", "")}</a><br/>
+    <a href="${unsub}" style="color:#3A3A3A;">Unsubscribe</a>
+  </td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function emailStep(opts: {
+  stepId: string;
+  name: string;
+  templateId: string;
+  subject: string;
+  preview: string;
+  market: Market;
+  skip?: string[];
+}) {
+  return {
+    type: "email" as const,
+    step_id: opts.stepId,
+    name: opts.name,
+    step_status: "live" as const,
+    template_id: opts.templateId,
+    subject_override: opts.subject,
+    preview_text_override: opts.preview,
+    sender_name_override: opts.market.senderName,
+    sender_email_override: opts.market.senderEmail,
+    skip_recently_emailed: true,
+    skip_recently_emailed_hours: 16,
+    ...(opts.skip?.length
+      ? { skip_if_event_types_since_start: opts.skip }
+      : {}),
+    enable_utm: true,
+    utm_source: "email",
+    utm_medium: "flow",
+  };
+}
+
+function delay(stepId: string, duration: number, unit: "hours" | "days") {
+  return { type: "delay" as const, step_id: stepId, duration, unit };
+}
+
+function orderedCondition(
+  stepId: string,
+  falseBranch: unknown[],
+) {
+  return {
+    type: "condition" as const,
+    step_id: stepId,
+    name: "Has placed order? (commerce or last_order_at)",
+    check_event_types_since_start: ["order.placed"],
+    exclude_trigger_order: true,
+    true_branch: [],
+    false_branch: falseBranch,
+  };
+}
+
+async function main() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
+  const service = getMessagingService();
+
+  // 1) Soft-delete old NZ/AU segments + flows only
+  const oldSegs = await service.listEmailSegments();
+  const oldFlows = await service.listEmailFlows();
+  const segIds = oldSegs
+    .filter(
+      (s) =>
+        (s.store_id === NZ || s.store_id === AU) &&
+        !String(s.store_id).startsWith(MATCHA_GUARD),
+    )
+    .map((s) => String(s.id));
+  const flowIds = oldFlows
+    .filter(
+      (f) =>
+        (f.store_id === NZ || f.store_id === AU) &&
+        !String(f.store_id).startsWith(MATCHA_GUARD),
+    )
+    .map((f) => String(f.id));
+
+  console.log(
+    JSON.stringify({
+      delete_segments: segIds.length,
+      delete_flows: flowIds.length,
+    }),
+  );
+  if (segIds.length) await service.deleteEmailSegments(segIds);
+  if (flowIds.length) await service.deleteEmailFlows(flowIds);
+
+  // Guard: Matchá still has live flows
+  const afterFlows = await service.listEmailFlows({
+    store_id: undefined as never,
+  });
+  const matchaLeft = (await service.listEmailFlows()).filter(
+    (f) => f.store_id !== NZ && f.store_id !== AU && !f.deleted_at,
+  );
+  console.log(
+    "non_aml_flows_remaining",
+    matchaLeft.length,
+    afterFlows.length,
+  );
+
+  const created: Record<string, unknown> = { NZ: {}, AU: {} };
+
+  for (const m of markets) {
+    const bag: Record<string, string> = {};
+
+    // --- Templates ---
+    const tplSpecs = [
+      {
+        key: "welcome1",
+        name: `${m.label} · Welcome #1`,
+        subject: "Welcome to AlphaMens Lab",
+        preview: "Feel better. Perform better.",
+        headline: "Feel better. Perform better.",
+        support:
+          "Thanks for joining AlphaMens Lab. Explore science-led formulas for energy, focus and recovery — built for simple daily routines.",
+        cta: "EXPLORE BEST SELLERS",
+        path: "/collections/all",
+        secondary:
+          "Start with one clear routine. Premium formulas. Clear labels. No fluff.",
+      },
+      {
+        key: "welcome2",
+        name: `${m.label} · Welcome #2`,
+        subject: "Simple routines. Premium formulas.",
+        preview: "A calm next step for your stack.",
+        headline: "Simple routines. Premium formulas.",
+        support:
+          "Not sure where to begin? Our best sellers are a clean place to start — one benefit line, clear purchase options, and trust cues you already see on the site.",
+        cta: "VIEW BEST SELLERS",
+        path: "/collections/all",
+      },
+      {
+        key: "cart1",
+        name: `${m.label} · Abandoned cart #1`,
+        subject: "Your cart is saved",
+        preview: "Pick up where you left off.",
+        headline: "Your cart is waiting",
+        support:
+          "You left something in your bag. Finish when you’re ready — your selections are still saved.",
+        cta: "RETURN TO CART",
+        path: "/cart",
+      },
+      {
+        key: "cart2",
+        name: `${m.label} · Abandoned cart #2`,
+        subject: "Still thinking it over?",
+        preview: `${m.ship}.`,
+        headline: "Ready when you are",
+        support: `Complete your order with confidence. ${m.ship}. ${m.stock}.`,
+        cta: "COMPLETE CHECKOUT",
+        path: "/cart",
+      },
+      {
+        key: "checkout1",
+        name: `${m.label} · Abandoned checkout #1`,
+        subject: "Your checkout is almost done",
+        preview: "One step left.",
+        headline: "You’re nearly there",
+        support:
+          "Your checkout is still open. Complete it to lock in your routine essentials.",
+        cta: "COMPLETE ORDER",
+        path: "/checkout",
+      },
+      {
+        key: "checkout2",
+        name: `${m.label} · Abandoned checkout #2`,
+        subject: "Finish your AlphaMens Lab order",
+        preview: m.ship,
+        headline: "Finish your order",
+        support: `We saved your progress. ${m.ship}. Premium science-led formulas, ready to ship.`,
+        cta: "RETURN TO CHECKOUT",
+        path: "/checkout",
+      },
+      {
+        key: "wb1",
+        name: `${m.label} · Win-back #1`,
+        subject: "Your routine is ready when you are",
+        preview: "Daily support for focus and recovery.",
+        headline: "Daily support for better focus and recovery",
+        support:
+          "It’s been a while. Whenever you’re ready, the same clean, science-led formulas are here for your routine.",
+        cta: "SHOP NOW",
+        path: "/collections/all",
+      },
+      {
+        key: "wb2",
+        name: `${m.label} · Win-back #2`,
+        subject: "A calm nudge back to your stack",
+        preview: "Best sellers, clear labels.",
+        headline: "Come back to what works",
+        support:
+          "Revisit best sellers with clear labels and straightforward benefits — no noise, just the routine.",
+        cta: "EXPLORE BEST SELLERS",
+        path: "/collections/all",
+      },
+    ] as const;
+
+    for (const spec of tplSpecs) {
+      const [tpl] = await service.createEmailTemplates([
+        {
+          store_id: m.storeId,
+          name: spec.name,
+          subject: spec.subject,
+          preview_text: spec.preview,
+          category: "lifecycle",
+          is_active: true,
+          html_content: amlEmailHtml(m, {
+            headline: spec.headline,
+            support: spec.support,
+            ctaLabel: spec.cta,
+            ctaPath: spec.path,
+            secondary: "secondary" in spec ? spec.secondary : undefined,
+          }),
+          text_content: `${spec.headline}\n\n${spec.support}\n\n${spec.cta}: ${m.domain}${spec.path}\n\n${m.ship}\n${m.domain}`,
+          _publish: true,
+        },
+      ]);
+      bag[spec.key] = String(tpl.id);
+    }
+
+    // --- Segments (native rules, not klaviyo tags) ---
+    const segDefs = [
+      {
+        key: "all_sub",
+        name: `${m.label} · All subscribed`,
+        description: "Subscribed profiles for this store",
+        rules: {
+          match: "all",
+          conditions: [
+            { field: "subscribed", operator: "equals", value: true },
+          ],
+        },
+      },
+      {
+        key: "buyers_90",
+        name: `${m.label} · Buyers · ordered in last 90 days`,
+        description: "Native last_order_at within 90 days + order_count > 0",
+        rules: {
+          match: "all",
+          conditions: [
+            { field: "subscribed", operator: "equals", value: true },
+            {
+              field: "properties.order_count",
+              operator: "greater_than",
+              value: 0,
+            },
+            {
+              field: "properties.last_order_at",
+              operator: "within_days",
+              value: 90,
+            },
+          ],
+        },
+      },
+      {
+        key: "lapsed_90",
+        name: `${m.label} · Buyers · lapsed 90d+`,
+        description: "Campaign audience for win-back; last_order older than 90d",
+        rules: {
+          match: "all",
+          conditions: [
+            { field: "subscribed", operator: "equals", value: true },
+            {
+              field: "properties.order_count",
+              operator: "greater_than",
+              value: 0,
+            },
+            {
+              field: "properties.last_order_at",
+              operator: "older_than_days",
+              value: 90,
+            },
+          ],
+        },
+      },
+      {
+        key: "non_buyers",
+        name: `${m.label} · Non-buyers (subscribed)`,
+        description: "Subscribed with order_count = 0",
+        rules: {
+          match: "all",
+          conditions: [
+            { field: "subscribed", operator: "equals", value: true },
+            {
+              field: "properties.order_count",
+              operator: "equals",
+              value: 0,
+            },
+          ],
+        },
+      },
+    ] as const;
+
+    for (const seg of segDefs) {
+      const [row] = await service.createEmailSegments([
+        {
+          store_id: m.storeId,
+          name: seg.name,
+          description: seg.description,
+          status: "active",
+          rules: seg.rules,
+        },
+      ]);
+      bag[seg.key] = String(row.id);
+    }
+
+    // --- Flows (all draft) ---
+    const welcomeSteps = [
+      emailStep({
+        stepId: "email_welcome_1",
+        name: "Welcome #1",
+        templateId: bag.welcome1,
+        subject: "Welcome to AlphaMens Lab",
+        preview: "Feel better. Perform better.",
+        market: m,
+      }),
+      delay("delay_welcome_2", 2, "days"),
+      emailStep({
+        stepId: "email_welcome_2",
+        name: "Welcome #2",
+        templateId: bag.welcome2,
+        subject: "Simple routines. Premium formulas.",
+        preview: "A calm next step for your stack.",
+        market: m,
+      }),
+    ];
+
+    const cartSteps = [
+      emailStep({
+        stepId: "email_cart_1",
+        name: "Cart #1",
+        templateId: bag.cart1,
+        subject: "Your cart is saved",
+        preview: "Pick up where you left off.",
+        market: m,
+        skip: ["order.placed", "checkout.abandoned"],
+      }),
+      delay("delay_cart_2", 24, "hours"),
+      orderedCondition("cond_cart_ordered", [
+        emailStep({
+          stepId: "email_cart_2",
+          name: "Cart #2",
+          templateId: bag.cart2,
+          subject: "Still thinking it over?",
+          preview: m.ship,
+          market: m,
+          skip: ["order.placed", "checkout.abandoned"],
+        }),
+      ]),
+    ];
+
+    const checkoutSteps = [
+      emailStep({
+        stepId: "email_checkout_1",
+        name: "Checkout #1",
+        templateId: bag.checkout1,
+        subject: "Your checkout is almost done",
+        preview: "One step left.",
+        market: m,
+        skip: ["order.placed"],
+      }),
+      delay("delay_checkout_2", 24, "hours"),
+      orderedCondition("cond_checkout_ordered", [
+        emailStep({
+          stepId: "email_checkout_2",
+          name: "Checkout #2",
+          templateId: bag.checkout2,
+          subject: "Finish your AlphaMens Lab order",
+          preview: m.ship,
+          market: m,
+          skip: ["order.placed"],
+        }),
+      ]),
+    ];
+
+    const winbackSteps = [
+      emailStep({
+        stepId: "email_wb_1",
+        name: "Win-back #1",
+        templateId: bag.wb1,
+        subject: "Your routine is ready when you are",
+        preview: "Daily support for focus and recovery.",
+        market: m,
+        skip: ["order.placed"],
+      }),
+      delay("delay_wb_2", 7, "days"),
+      orderedCondition("cond_wb_ordered", [
+        emailStep({
+          stepId: "email_wb_2",
+          name: "Win-back #2",
+          templateId: bag.wb2,
+          subject: "A calm nudge back to your stack",
+          preview: "Best sellers, clear labels.",
+          market: m,
+          skip: ["order.placed"],
+        }),
+      ]),
+    ];
+
+    const flowDefs = [
+      {
+        key: "welcome",
+        name: `${m.label} · Welcome · new subscribers`,
+        trigger: "newsletter.subscribed",
+        steps: welcomeSteps,
+        reentry_mode: "never",
+        trigger_delay_hours: 0,
+        tags: ["aml", "lifecycle", "welcome"],
+      },
+      {
+        key: "cart",
+        name: `${m.label} · Abandoned cart · recover`,
+        trigger: "cart.abandoned",
+        steps: cartSteps,
+        reentry_mode: "after_duration",
+        reentry_duration: 7,
+        reentry_unit: "days",
+        trigger_delay_hours: 1,
+        tags: ["aml", "lifecycle", "abandon", "cart"],
+      },
+      {
+        key: "checkout",
+        name: `${m.label} · Abandoned checkout · recover`,
+        trigger: "checkout.abandoned",
+        steps: checkoutSteps,
+        reentry_mode: "after_duration",
+        reentry_duration: 7,
+        reentry_unit: "days",
+        trigger_delay_hours: 1,
+        tags: ["aml", "lifecycle", "abandon", "checkout"],
+      },
+      {
+        key: "winback",
+        name: `${m.label} · Win-back · inactive buyers (90d+)`,
+        trigger: "customer.inactive",
+        steps: winbackSteps,
+        reentry_mode: "after_duration",
+        reentry_duration: 90,
+        reentry_unit: "days",
+        trigger_delay_hours: 0,
+        tags: ["aml", "lifecycle", "winback"],
+      },
+    ] as const;
+
+    for (const f of flowDefs) {
+      const [row] = await service.createEmailFlows([
+        {
+          store_id: m.storeId,
+          name: f.name,
+          description: `AML lifecycle · ${f.key} · draft · style-guide light system`,
+          status: "draft",
+          message_kind: "marketing",
+          trigger_event: f.trigger,
+          trigger_conditions: [],
+          trigger_delay_hours: f.trigger_delay_hours,
+          reentry_mode: f.reentry_mode,
+          reentry_duration: "reentry_duration" in f ? f.reentry_duration : null,
+          reentry_unit: "reentry_unit" in f ? f.reentry_unit : null,
+          steps: f.steps,
+          tags: f.tags,
+        },
+      ]);
+      bag[f.key] = String(row.id);
+    }
+
+    created[m.label] = bag;
+    console.log("market_done", m.label, bag);
+  }
+
+  // Verify delivery still off + Matchá untouched active count
+  const { getPool } = await import("../packages/db/src/client.ts");
+  const pool = getPool();
+  const delivery = await pool.query(
+    `SELECT id, name, delivery_enabled FROM ermes_store WHERE id = ANY($1)`,
+    [markets.map((m) => m.storeId)],
+  );
+  const counts = await pool.query(`
+    SELECT 'seg' AS t, store_id, count(*) FILTER (WHERE deleted_at IS NULL) AS live,
+           count(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted
+    FROM email_segment
+    WHERE store_id = ANY($1)
+    GROUP BY store_id
+    UNION ALL
+    SELECT 'flow', store_id, count(*) FILTER (WHERE deleted_at IS NULL),
+           count(*) FILTER (WHERE deleted_at IS NOT NULL)
+    FROM email_flow
+    WHERE store_id = ANY($1)
+    GROUP BY store_id
+    ORDER BY 1,2
+  `, [markets.map((m) => m.storeId)]);
+  const matchaActive = await pool.query(`
+    SELECT count(*)::int AS n FROM email_flow
+    WHERE deleted_at IS NULL AND status = 'active'
+      AND store_id NOT IN ('store_legacy_primary','store_9ed8cf180f344320b8366d1f5a4dfb46')
+  `);
+  const skipCheck = await pool.query(`
+    SELECT store_id, name,
+      (steps::text LIKE '%skip_if_event_types_since_start%') AS has_skip,
+      (steps::text LIKE '%check_event_types_since_start%') AS has_cond,
+      status::text
+    FROM email_flow
+    WHERE deleted_at IS NULL
+      AND store_id = ANY($1)
+    ORDER BY store_id, name
+  `, [markets.map((m) => m.storeId)]);
+
+  console.log(
+    JSON.stringify(
+      {
+        created,
+        delivery: delivery.rows,
+        counts: counts.rows,
+        matcha_active_flows: matchaActive.rows[0]?.n,
+        skip_check: skipCheck.rows,
+      },
+      null,
+      2,
+    ),
+  );
+  await pool.end();
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
