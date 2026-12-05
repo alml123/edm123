@@ -154,6 +154,14 @@ export const TRIGGER_CATALOG: TriggerDefinition[] = [
     messageKind: "marketing",
   },
   {
+    value: "customer.sunset",
+    label: "Customer Sunset",
+    description:
+      "When a long-lapsed subscriber should get a preference / last-chance check.",
+    source: "customer",
+    messageKind: "marketing",
+  },
+  {
     value: "referral.invitation_ready",
     label: "Referral Invitation Ready",
     description:
