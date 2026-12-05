@@ -2,7 +2,7 @@
  * Patch NZ/AU lifecycle email templates to Prompt v4 visual system
  * (deep-blue hero #17263B / ivory #F8F5EF / gold #E1C795, white masthead,
  * centered 600px, horizontal footer nav, visible Unsubscribe button).
- * Draft only; no delivery. Prefer --market=NZ until AU is approved.
+ * Does not flip delivery/flow status. Use --market=NZ|AU.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -443,8 +443,9 @@ const SPECS: Array<{
   path: string;
   kind: Kind;
   secondary?: (m: Market) => string;
-  /** NZ-only evergreen codes — never invent; verify Admin ACTIVE before writing */
+  /** Evergreen codes — never invent; verify Admin ACTIVE per store before writing */
   offerNz?: { code: string; percentLabel: string; detail: string };
+  offerAu?: { code: string; percentLabel: string; detail: string };
 }> = [
   {
     nameSuffix: "Welcome #1",
@@ -496,6 +497,11 @@ const SPECS: Array<{
       percentLabel: "10% off",
       detail: "10% off one-time purchase products · Use code at checkout",
     },
+    offerAu: {
+      code: "CART10",
+      percentLabel: "10% off",
+      detail: "10% off one-time purchase products · Use code at checkout",
+    },
   },
   {
     nameSuffix: "Abandoned checkout #1",
@@ -531,10 +537,12 @@ const SPECS: Array<{
   {
     nameSuffix: "Win-back #2",
     subject: "A calm nudge back to your stack",
-    preview: "20% off with WELCOMEBACK-EPX-JKX.",
+    preview: "A return code is waiting when you’re ready.",
     headline: "Come back to what works.",
-    support: () =>
-      "Revisit best sellers with clear labels — and 20% off with your return code.",
+    support: (m) =>
+      m.label === "AU"
+        ? "Revisit best sellers with clear labels — and 10% off with your return code."
+        : "Revisit best sellers with clear labels — and 20% off with your return code.",
     cta: "Explore the range",
     path: "/collections/all",
     kind: "winback",
@@ -542,6 +550,12 @@ const SPECS: Array<{
       code: "WELCOMEBACK-EPX-JKX",
       percentLabel: "20% off",
       detail: "20% off one-time purchase products · One use per customer",
+    },
+    /** AU Admin ACTIVE · 10% one-use — not the NZ premade 20% string */
+    offerAu: {
+      code: "WELCOMEBACK",
+      percentLabel: "10% off",
+      detail: "10% off one-time purchase products · One use per customer",
     },
   },
 ];
@@ -583,8 +597,17 @@ async function main() {
         [m.storeId, name],
       );
       if (!rows[0]) throw new Error(`Missing template ${name}`);
-      const preview = spec.preview.replaceAll("__SHIP__", m.ship);
-      const offer = m.label === "NZ" ? spec.offerNz : undefined;
+      const offer =
+        m.label === "NZ"
+          ? spec.offerNz
+          : m.label === "AU"
+            ? spec.offerAu
+            : undefined;
+      const preview = (
+        offer
+          ? `Use code ${offer.code} for ${offer.percentLabel}.`
+          : spec.preview
+      ).replaceAll("__SHIP__", m.ship);
       const html = amlEmailHtml(m, {
         headline: spec.headline,
         support: spec.support(m),
