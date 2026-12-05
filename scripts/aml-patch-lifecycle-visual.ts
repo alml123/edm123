@@ -293,8 +293,8 @@ function waterdropFooter(m: Market) {
     </td>`;
           })
           .join("")}</tr></table>`;
-  const streetBlock = m.addressLines.slice(0, -1).join(", ");
-  const cityLine = m.addressLines[m.addressLines.length - 1] || "";
+  // Single centered line: Brand | full address — plain text only (no map link)
+  const fullAddress = m.addressLines.join(", ");
   return `<tr><td align="center" style="padding:36px 32px 40px 32px;font-family:Arial,Helvetica,sans-serif;border-top:1px solid #D9D4CD;background:#FFFFFF;">
     ${nav}
     <p style="margin:28px 0 22px 0;font-size:26px;line-height:1.25;font-weight:700;color:#111111;">${escapeHtml(m.slogan)}</p>
@@ -306,10 +306,7 @@ function waterdropFooter(m: Market) {
       Don't want to receive updates from ${escapeHtml(m.brand)} anymore?
       <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
     </p>
-    <p style="margin:0;font-size:12px;line-height:1.55;color:#111111;">
-      ${escapeHtml(m.brand)}&nbsp;|&nbsp;<a href="${escapeHtml(m.mapUrl)}" style="color:#3A3A3A;text-decoration:underline;">${escapeHtml(streetBlock)}</a><br/>
-      <a href="${escapeHtml(m.mapUrl)}" style="color:#3A3A3A;text-decoration:underline;">${escapeHtml(cityLine)}</a>
-    </p>
+    <p style="margin:0;font-size:12px;line-height:1.55;color:#111111;text-align:center;">${escapeHtml(m.brand)}&nbsp;|&nbsp;${escapeHtml(fullAddress)}</p>
   </td></tr>`;
 }
 function amlEmailHtml(
