@@ -17,7 +17,15 @@ type Market = {
   storeId: string;
   label: "NZ" | "AU";
   brand: string;
+  /** Operating / storefront name from Ermes merchant settings */
+  companyName: string;
+  /** Copyright line as shown on live site policies footer */
+  copyrightName: string;
   domain: string;
+  supportEmail: string;
+  /** Physical mailing address from live /pages/contact */
+  addressLines: string[];
+  slogan: string;
   ship: string;
   stock: string;
   currencyNote: string;
@@ -48,7 +56,16 @@ const markets: Market[] = [
     storeId: NZ,
     label: "NZ",
     brand: "AlphaMens Lab",
+    companyName: "AlphaMens Lab NZ",
+    copyrightName: "AlphaMensLab NZ",
     domain: "https://alphamenslab.co.nz",
+    supportEmail: "info@alphamenslab.co.nz",
+    addressLines: [
+      "Level 26, HSBC Tower",
+      "188 Quay Street",
+      "Auckland CBD, New Zealand",
+    ],
+    slogan: "Feel better. Perform better.",
     ship: "Free shipping NZ$99+",
     stock: "NZ stock · Fast local delivery",
     currencyNote: "NZD",
@@ -90,7 +107,16 @@ const markets: Market[] = [
     storeId: AU,
     label: "AU",
     brand: "AlphaMens Lab",
+    companyName: "AlphaMens Lab AU",
+    copyrightName: "AlphaMens Lab",
     domain: "https://alphamenslab.com.au",
+    supportEmail: "info@alphamenslab.com.au",
+    addressLines: [
+      "Level 19, Chifley Tower",
+      "2 Chifley Square",
+      "NSW 2000 Australia",
+    ],
+    slogan: "Feel better. Perform better.",
     ship: "Free shipping A$99+",
     stock: "AU stock · Fast local delivery",
     currencyNote: "AUD",
@@ -188,6 +214,40 @@ function featuredProductBlock(m: Market) {
   </td></tr>`;
 }
 
+function whyReceived(kind: Kind, m: Market): string {
+  switch (kind) {
+    case "welcome":
+      return `You received this email because you subscribed to ${m.brand} updates at ${m.domain.replace("https://", "")}.`;
+    case "cart":
+      return `You received this email because you left items in your cart on ${m.domain.replace("https://", "")}.`;
+    case "checkout":
+      return `You received this email because you started checkout on ${m.domain.replace("https://", "")} and did not finish your order.`;
+    case "winback":
+      return `You received this email because you are a past customer of ${m.companyName}.`;
+  }
+}
+
+function complianceFooter(m: Market, kind: Kind) {
+  const year = new Date().getFullYear();
+  const addressHtml = m.addressLines
+    .map((line) => escapeHtml(line))
+    .join("<br/>");
+  const host = m.domain.replace("https://", "");
+  return `<tr><td style="padding:28px 32px 32px 32px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.55;color:#3A3A3A;border-top:1px solid #D9D4CD;background:#FFFFFF;">
+    <p style="margin:0 0 14px 0;font-size:14px;line-height:1.4;color:#111111;font-weight:700;">${escapeHtml(m.slogan)}</p>
+    <p style="margin:0 0 4px 0;color:#111111;font-weight:700;">${escapeHtml(m.companyName)}</p>
+    <p style="margin:0 0 14px 0;">${addressHtml}</p>
+    <p style="margin:0 0 14px 0;">${escapeHtml(whyReceived(kind, m))}</p>
+    <p style="margin:0 0 14px 0;">
+      <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
+      &nbsp;·&nbsp;
+      <a href="{{preferences_url}}" style="color:#111111;text-decoration:underline;">Manage preferences</a>
+    </p>
+    <p style="margin:0 0 6px 0;">Questions? <a href="mailto:${escapeHtml(m.supportEmail)}" style="color:#111111;text-decoration:underline;">${escapeHtml(m.supportEmail)}</a></p>
+    <p style="margin:0;">© ${year} ${escapeHtml(m.copyrightName)} · <a href="${m.domain}" style="color:#111111;text-decoration:underline;">${escapeHtml(host)}</a></p>
+  </td></tr>`;
+}
+
 function amlEmailHtml(
   m: Market,
   input: {
@@ -229,7 +289,7 @@ function amlEmailHtml(
     </tr></table>
   </td></tr>
   <tr><td style="padding:16px 32px;background:#EDE6DE;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#3A3A3A;">
-    <strong style="color:#111111;">Feel better. Perform better.</strong><br/>
+    <strong style="color:#111111;">${escapeHtml(m.slogan)}</strong><br/>
     ${escapeHtml(m.ship)} · ${escapeHtml(m.stock)} · Premium science-led formula
   </td></tr>
   ${
@@ -237,15 +297,11 @@ function amlEmailHtml(
       ? `<tr><td style="padding:24px 32px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.secondary)}</td></tr>`
       : ""
   }
-  <tr><td style="padding:20px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#3A3A3A;border-top:1px solid #D9D4CD;">
-    ${escapeHtml(m.brand)} · <a href="${m.domain}" style="color:#111111;">${m.domain.replace("https://", "")}</a><br/>
-    <a href="{{unsubscribe_url}}" style="color:#3A3A3A;">Unsubscribe</a>
-  </td></tr>
+  ${complianceFooter(m, input.kind)}
 </table>
 </td></tr></table>
 </body></html>`;
 }
-
 const SPECS: Array<{
   nameSuffix: string;
   subject: string;
@@ -351,12 +407,18 @@ const SPECS: Array<{
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
+  const marketArg = process.argv.find((a) => a.startsWith("--market="))?.split("=")[1]?.toUpperCase();
+  const selected = marketArg
+    ? markets.filter((m) => m.label === marketArg)
+    : markets;
+  if (!selected.length) throw new Error(`Unknown --market=${marketArg}`);
+
   fs.mkdirSync(OUT, { recursive: true });
   const service = getMessagingService();
   const pool = getPool();
   const updated: string[] = [];
 
-  for (const m of markets) {
+  for (const m of selected) {
     for (const spec of SPECS) {
       const name = `${m.label} · ${spec.nameSuffix}`;
       const { rows } = await pool.query(
@@ -375,10 +437,26 @@ async function main() {
         secondary: spec.secondary?.(m),
         kind: spec.kind,
       });
+      const text = [
+        spec.headline,
+        "",
+        spec.support(m),
+        "",
+        `${spec.cta}: ${m.domain}${spec.path}`,
+        "",
+        m.slogan,
+        m.companyName,
+        ...m.addressLines,
+        whyReceived(spec.kind, m),
+        `Unsubscribe: {{unsubscribe_url}}`,
+        `Preferences: {{preferences_url}}`,
+        m.supportEmail,
+        `© ${new Date().getFullYear()} ${m.copyrightName} · ${m.domain.replace("https://", "")}`,
+      ].join("\n");
       await service.updateEmailTemplates({
         id: rows[0].id,
         html_content: html,
-        text_content: `${spec.headline}\n\n${spec.support(m)}\n\n${spec.cta}: ${m.domain}${spec.path}\n\n${m.ship}\n${m.domain}`,
+        text_content: text,
         preview_text: preview,
         subject: spec.subject,
         _publish: true,
@@ -388,6 +466,7 @@ async function main() {
       const ctx: Record<string, unknown> = {
         first_name: "Alex",
         unsubscribe_url: `${m.domain}/account`,
+        preferences_url: `${m.domain}/account`,
         store_url: m.domain,
         store_name: m.brand,
         email_logo_url: m.logoUrl,
@@ -407,7 +486,7 @@ async function main() {
     }
   }
 
-  // index
+  // index covers all markets always (existing PNG/HTML for unselected markets remain)
   const pngNames = SPECS.flatMap((s) =>
     markets.map((m) => {
       const slug = `${m.label}-${s.nameSuffix.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
@@ -436,31 +515,37 @@ figcaption{font-size:12px;margin-bottom:8px;word-break:break-all}
 img{width:100%;height:auto;display:block;border:1px solid #eee}
 </style></head><body>
 <header><h1>AML Lifecycle Email Previews</h1>
-<p>Logo + product rows · draft only · no send · ${new Date().toISOString()}</p></header>
+<p>Logo · products · compliance footer · draft only · no send · ${new Date().toISOString()}</p></header>
 <main>${cards}</main></body></html>`,
   );
 
+  const storeIds = selected.map((m) => m.storeId);
   const { rows: delivery } = await pool.query(
     `SELECT name, delivery_enabled FROM ermes_store WHERE id = ANY($1)`,
-    [[NZ, AU]],
+    [storeIds],
   );
-  const { rows: checks } = await pool.query(`
-    SELECT CASE WHEN store_id='${NZ}' THEN 'NZ' ELSE 'AU' END m, name,
+  const { rows: checks } = await pool.query(
+    `
+    SELECT CASE WHEN store_id=$1 THEN 'NZ' ELSE 'AU' END m, name,
       (html_content LIKE '%Alphamens_Lab__logo_2%') has_logo,
-      (html_content LIKE '%{{#each items}}%') has_items,
-      (html_content LIKE '%Best Seller%') has_featured,
+      (html_content LIKE '%{{unsubscribe_url}}%') has_unsub,
+      (html_content LIKE '%{{preferences_url}}%') has_prefs,
+      (html_content LIKE '%Feel better. Perform better.%') has_slogan,
+      (html_content LIKE '%Quay Street%' OR html_content LIKE '%Chifley Square%') has_address,
+      (html_content LIKE '%You received this email because%') has_why,
       (html_content LIKE '%alphamenslab.co.nz%' AND html_content LIKE '%alphamenslab.com.au%') mixed_domain
     FROM email_template
-    WHERE deleted_at IS NULL AND store_id IN ('${NZ}','${AU}')
+    WHERE deleted_at IS NULL AND store_id = ANY($2)
       AND name ~ '^(NZ|AU) · (Welcome|Abandoned cart|Abandoned checkout|Win-back)'
-    ORDER BY 1, name`);
+    ORDER BY 1, name`,
+    [NZ, storeIds],
+  );
 
   console.log(
-    JSON.stringify({ updated: updated.length, delivery, checks }, null, 2),
+    JSON.stringify({ updated: updated.length, markets: selected.map((m) => m.label), delivery, checks }, null, 2),
   );
   await pool.end?.();
 }
-
 main().catch((e) => {
   console.error(e);
   process.exit(1);

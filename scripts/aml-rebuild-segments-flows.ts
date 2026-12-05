@@ -13,6 +13,11 @@ type Market = {
   storeId: string;
   label: "NZ" | "AU";
   brand: string;
+  companyName: string;
+  copyrightName: string;
+  supportEmail: string;
+  addressLines: string[];
+  slogan: string;
   domain: string;
   senderName: string;
   senderEmail: string;
@@ -34,6 +39,11 @@ const markets: Market[] = [
     storeId: NZ,
     label: "NZ",
     brand: "AlphaMens Lab",
+    companyName: "AlphaMens Lab NZ",
+    copyrightName: "AlphaMensLab NZ",
+    supportEmail: "info@alphamenslab.co.nz",
+    addressLines: ["Level 26, HSBC Tower", "188 Quay Street", "Auckland CBD, New Zealand"],
+    slogan: "Feel better. Perform better.",
     domain: "https://alphamenslab.co.nz",
     senderName: "AlphaMens Lab NZ",
     senderEmail: "info@alphamenslab.co.nz",
@@ -55,6 +65,11 @@ const markets: Market[] = [
     storeId: AU,
     label: "AU",
     brand: "AlphaMens Lab",
+    companyName: "AlphaMens Lab AU",
+    copyrightName: "AlphaMens Lab",
+    supportEmail: "info@alphamenslab.com.au",
+    addressLines: ["Level 19, Chifley Tower", "2 Chifley Square", "NSW 2000 Australia"],
+    slogan: "Feel better. Perform better.",
     domain: "https://alphamenslab.com.au",
     senderName: "AlphaMens Lab AU",
     senderEmail: "info@alphamenslab.com.au",
@@ -131,6 +146,48 @@ function featuredProductBlock(m: Market) {
   </td></tr>`;
 }
 
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function whyReceived(kind: AmlHtmlKind, m: Market): string {
+  switch (kind) {
+    case "welcome":
+      return `You received this email because you subscribed to ${m.brand} updates at ${m.domain.replace("https://", "")}.`;
+    case "cart":
+      return `You received this email because you left items in your cart on ${m.domain.replace("https://", "")}.`;
+    case "checkout":
+      return `You received this email because you started checkout on ${m.domain.replace("https://", "")} and did not finish your order.`;
+    case "winback":
+      return `You received this email because you are a past customer of ${m.companyName}.`;
+  }
+}
+
+function complianceFooter(m: Market, kind: AmlHtmlKind) {
+  const year = new Date().getFullYear();
+  const addressHtml = m.addressLines.map((line) => escapeHtml(line)).join("<br/>");
+  const host = m.domain.replace("https://", "");
+  return `<tr><td style="padding:28px 32px 32px 32px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.55;color:#3A3A3A;border-top:1px solid #D9D4CD;background:#FFFFFF;">
+    <p style="margin:0 0 14px 0;font-size:14px;line-height:1.4;color:#111111;font-weight:700;">${escapeHtml(m.slogan)}</p>
+    <p style="margin:0 0 4px 0;color:#111111;font-weight:700;">${escapeHtml(m.companyName)}</p>
+    <p style="margin:0 0 14px 0;">${addressHtml}</p>
+    <p style="margin:0 0 14px 0;">${escapeHtml(whyReceived(kind, m))}</p>
+    <p style="margin:0 0 14px 0;">
+      <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
+      &nbsp;·&nbsp;
+      <a href="{{preferences_url}}" style="color:#111111;text-decoration:underline;">Manage preferences</a>
+    </p>
+    <p style="margin:0 0 6px 0;">Questions? <a href="mailto:${escapeHtml(m.supportEmail)}" style="color:#111111;text-decoration:underline;">${escapeHtml(m.supportEmail)}</a></p>
+    <p style="margin:0;">© ${year} ${escapeHtml(m.copyrightName)} · <a href="${m.domain}" style="color:#111111;text-decoration:underline;">${escapeHtml(host)}</a></p>
+  </td></tr>`;
+}
+
+
 function amlEmailHtml(
   m: Market,
   input: {
@@ -148,7 +205,6 @@ function amlEmailHtml(
     input.kind === "cart" || input.kind === "checkout"
       ? `{{#if checkout_url}}{{checkout_url}}{{else}}${fallbackCta}{{/if}}`
       : fallbackCta;
-  const unsub = `{{unsubscribe_url}}`;
   const showItems = input.kind === "cart" || input.kind === "checkout";
   const showFeatured = input.kind === "welcome" || input.kind === "winback";
   return `<!DOCTYPE html>
@@ -175,7 +231,7 @@ function amlEmailHtml(
     </tr></table>
   </td></tr>
   <tr><td style="padding:16px 32px;background:#EDE6DE;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#3A3A3A;">
-    <strong style="color:#111111;">Feel better. Perform better.</strong><br/>
+    <strong style="color:#111111;">${escapeHtml(m.slogan)}</strong><br/>
     ${escapeHtml(m.ship)} · ${escapeHtml(m.stock)} · Premium science-led formula
   </td></tr>
   ${
@@ -183,22 +239,12 @@ function amlEmailHtml(
       ? `<tr><td style="padding:24px 32px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.secondary)}</td></tr>`
       : ""
   }
-  <tr><td style="padding:20px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#3A3A3A;border-top:1px solid #D9D4CD;">
-    ${escapeHtml(m.brand)} · <a href="${m.domain}" style="color:#111111;">${m.domain.replace("https://", "")}</a><br/>
-    <a href="${unsub}" style="color:#3A3A3A;">Unsubscribe</a>
-  </td></tr>
+  ${complianceFooter(m, input.kind)}
 </table>
 </td></tr></table>
 </body></html>`;
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 
 function emailStep(opts: {
   stepId: string;
