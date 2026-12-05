@@ -513,10 +513,15 @@ const SPECS: Array<{
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
   const marketArg = process.argv.find((a) => a.startsWith("--market="))?.split("=")[1]?.toUpperCase();
+  const onlyArg = process.argv.find((a) => a.startsWith("--only="))?.split("=")[1]?.toLowerCase();
   const selected = marketArg
     ? markets.filter((m) => m.label === marketArg)
     : markets;
   if (!selected.length) throw new Error(`Unknown --market=${marketArg}`);
+  const specs = onlyArg
+    ? SPECS.filter((s) => s.kind === onlyArg || s.nameSuffix.toLowerCase().includes(onlyArg))
+    : SPECS;
+  if (!specs.length) throw new Error(`No SPECS matched --only=${onlyArg}`);
 
   fs.mkdirSync(OUT, { recursive: true });
   const service = getMessagingService();
@@ -524,7 +529,7 @@ async function main() {
   const updated: string[] = [];
 
   for (const m of selected) {
-    for (const spec of SPECS) {
+    for (const spec of specs) {
       const name = `${m.label} · ${spec.nameSuffix}`;
       const { rows } = await pool.query(
         `SELECT id, name FROM email_template
