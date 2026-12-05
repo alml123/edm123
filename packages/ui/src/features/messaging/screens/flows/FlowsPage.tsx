@@ -2,6 +2,7 @@
 
 import { format } from "date-fns";
 import {
+  BarChart3,
   ChevronRight,
   Copy,
   ListFilter,
@@ -17,7 +18,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { triggerLabel } from "../../trigger-catalog";
 
 import {
@@ -54,6 +55,13 @@ import {
   SelectValue,
 } from "../../../../components/ui/select";
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "../../../../components/ui/sheet";
+import {
   Table,
   TableBody,
   TableCell,
@@ -71,6 +79,7 @@ import { adminFetch, jsonBody } from "../../admin-api";
 import type {
   EmailFlow,
   EmailTemplate,
+  FlowAnalytics,
   PerformanceRow,
 } from "../../admin-types";
 import {
@@ -78,6 +87,7 @@ import {
   useEmailFlowRuns,
   useEmailFlows,
   useEmailTemplates,
+  useFlowDeliveryHistory,
   usePerformanceSummary,
 } from "../../use-admin";
 import { useMessagingCompatibility } from "../../contract";
@@ -151,6 +161,14 @@ const copy = {
     duplicate: "复制",
     duplicated: "流程已复制为草稿",
     duplicateFailed: "复制流程失败",
+    performance: "表现",
+    performanceDetail: "流程表现",
+    performanceHint: "发送量、打开/点击，以及发给谁、是否打开。",
+    recipientHistory: "收件历史",
+    noRecipientHistory: "尚无收件记录。",
+    openedAt: "打开时间",
+    clickedAt: "点击时间",
+    openEditor: "打开编辑器",
   },
   en: {
     title: "Flows",
@@ -216,6 +234,15 @@ const copy = {
     duplicate: "Duplicate",
     duplicated: "Flow duplicated as draft",
     duplicateFailed: "Could not duplicate flow",
+    performance: "Performance",
+    performanceDetail: "Flow performance",
+    performanceHint:
+      "Sent volume, opens/clicks, and who was sent to — opened or not.",
+    recipientHistory: "Recipient history",
+    noRecipientHistory: "No recipient history yet.",
+    openedAt: "Opened",
+    clickedAt: "Clicked",
+    openEditor: "Open editor",
   },
 } as const;
 
@@ -301,6 +328,9 @@ export default function FlowsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [testFlowId, setTestFlowId] = useState<string>("");
   const [testEmail, setTestEmail] = useState("");
+  const [performanceFlow, setPerformanceFlow] = useState<EmailFlow | null>(
+    null,
+  );
   const performance = usePerformanceSummary(rangeDays);
 
   const performanceByFlow = useMemo(() => {
@@ -310,6 +340,33 @@ export default function FlowsPage() {
   }, [performance.data]);
 
   const currency = performance.data?.currency ?? "NZD";
+  const flowDetailAnalytics = useQuery({
+    enabled: Boolean(performanceFlow?.id),
+    queryFn: () =>
+      adminFetch<FlowAnalytics>(
+        `email-flows/${performanceFlow!.id}/analytics`,
+      ),
+    queryKey: ["messaging", "email-flows", performanceFlow?.id, "analytics"],
+  });
+  const flowRecipients = useFlowDeliveryHistory(performanceFlow?.id, {
+    limit: 100,
+  });
+  const performanceFlowStats = performanceFlow
+    ? performanceByFlow.get(performanceFlow.id)
+    : undefined;
+  const flowStepTotals = useMemo(() => {
+    const steps = flowDetailAnalytics.data?.step_metrics ?? {};
+    return Object.values(steps).reduce(
+      (acc, step) => {
+        acc.sent += step.sent ?? 0;
+        acc.opened += step.opened ?? 0;
+        acc.clicked += step.clicked ?? 0;
+        acc.delivered += step.delivered ?? 0;
+        return acc;
+      },
+      { clicked: 0, delivered: 0, opened: 0, sent: 0 },
+    );
+  }, [flowDetailAnalytics.data]);
 
   const flowNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -738,6 +795,17 @@ export default function FlowsPage() {
                             <TableCell className="text-right">
                               <div className="flex items-center justify-end gap-1">
                                 <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setPerformanceFlow(flow);
+                                  }}
+                                >
+                                  <BarChart3 className="size-4" />
+                                  {t.performance}
+                                </Button>
+                                <Button
                                   disabled={
                                     !compatibility.canEdit ||
                                     duplicateFlow.isPending
@@ -862,6 +930,152 @@ export default function FlowsPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      <Sheet
+        onOpenChange={(open) => {
+          if (!open) setPerformanceFlow(null);
+        }}
+        open={Boolean(performanceFlow)}
+      >
+        <SheetContent
+          className="w-full gap-0 overflow-y-auto sm:max-w-2xl"
+          side="right"
+        >
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle>{t.performanceDetail}</SheetTitle>
+            <SheetDescription>
+              {performanceFlow
+                ? `${performanceFlow.name} · ${t.performanceHint}`
+                : t.performanceHint}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="grid gap-4 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-muted-foreground">
+                {triggerLabel(performanceFlow?.trigger_event ?? "")}
+              </p>
+              {performanceFlow ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    router.push(`/messaging/flows/${performanceFlow.id}`)
+                  }
+                >
+                  {t.openEditor}
+                  <ChevronRight className="size-4" />
+                </Button>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.sent}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending || flowDetailAnalytics.isPending
+                    ? "…"
+                    : (
+                        performanceFlowStats?.sent ?? flowStepTotals.sent
+                      ).toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.openRate}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(performanceFlowStats?.open_rate ?? 0)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t.recipients(
+                    performanceFlowStats?.opened ?? flowStepTotals.opened,
+                  )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.clickRate}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(performanceFlowStats?.click_rate ?? 0)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t.recipients(
+                    performanceFlowStats?.clicked ?? flowStepTotals.clicked,
+                  )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.revenue}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatMoney(
+                        performanceFlowStats?.attributed_revenue ??
+                          flowDetailAnalytics.data?.attributed_revenue ??
+                          0,
+                        currency,
+                        locale,
+                      )}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm font-medium">{t.recipientHistory}</p>
+              {flowRecipients.isPending ? (
+                <LoadingState label={t.loadingFlows} />
+              ) : flowRecipients.error ? (
+                <ErrorState error={flowRecipients.error} />
+              ) : (flowRecipients.data?.recipients.length ?? 0) === 0 ? (
+                <EmptyState message={t.noRecipientHistory} />
+              ) : (
+                <div className="max-h-[60vh] overflow-auto rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t.subscriber}</TableHead>
+                        <TableHead>{t.status}</TableHead>
+                        <TableHead>{t.sent}</TableHead>
+                        <TableHead>{t.openedAt}</TableHead>
+                        <TableHead>{t.clickedAt}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {flowRecipients.data?.recipients.map((row) => (
+                        <TableRow
+                          key={`${row.subscriber_email}:${row.delivery_key ?? row.sent_at}`}
+                        >
+                          <TableCell className="max-w-[14rem] truncate text-xs">
+                            {row.subscriber_email}
+                          </TableCell>
+                          <TableCell className="text-xs capitalize">
+                            {row.status}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                            {row.sent_at
+                              ? format(new Date(row.sent_at), "MMM d, HH:mm")
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                            {row.opened_at
+                              ? format(new Date(row.opened_at), "MMM d, HH:mm")
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                            {row.clicked_at
+                              ? format(new Date(row.clicked_at), "MMM d, HH:mm")
+                              : "—"}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

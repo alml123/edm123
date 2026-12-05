@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { format } from "date-fns";
 import {
+  BarChart3,
   CalendarClock,
   Copy,
   DollarSign,
@@ -150,10 +151,11 @@ const copy = {
     actions: "操作",
     unscheduled: "未排期",
     test: "测试",
-    history: "历史",
+    history: "表现",
     recipientHistory: "收件历史",
-    recipientHistoryHint: "谁收到了、是否打开/点击。",
+    recipientHistoryHint: "发送量、打开/点击，以及发给谁、是否打开。",
     noRecipientHistory: "尚无收件记录。",
+    performanceDetail: "活动表现",
     subscriber: "订阅者",
     openedAt: "打开时间",
     clickedAt: "点击时间",
@@ -262,10 +264,12 @@ const copy = {
     actions: "Actions",
     unscheduled: "Unscheduled",
     test: "Test",
-    history: "History",
+    history: "Performance",
     recipientHistory: "Recipient history",
-    recipientHistoryHint: "Who was sent to, and whether they opened or clicked.",
+    recipientHistoryHint:
+      "Sent volume, opens/clicks, and who was sent to — opened or not.",
     noRecipientHistory: "No recipient history yet.",
+    performanceDetail: "Campaign performance",
     subscriber: "Subscriber",
     openedAt: "Opened",
     clickedAt: "Clicked",
@@ -936,7 +940,7 @@ export default function CampaignsPage() {
                               variant="ghost"
                               onClick={() => setHistoryCampaign(campaign)}
                             >
-                              <Users className="size-4" />
+                              <BarChart3 className="size-4" />
                               {t.history}
                             </Button>
                             <Button
@@ -1019,7 +1023,7 @@ export default function CampaignsPage() {
           side="right"
         >
           <SheetHeader className="border-b pr-12">
-            <SheetTitle>{t.recipientHistory}</SheetTitle>
+            <SheetTitle>{t.performanceDetail}</SheetTitle>
             <SheetDescription>
               {historyCampaign
                 ? `${historyCampaign.name} · ${t.recipientHistoryHint}`
