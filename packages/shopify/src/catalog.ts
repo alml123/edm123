@@ -29,7 +29,7 @@ export function money(value: unknown): bigint {
   );
 }
 
-/** Merge purchase facts without letting a weaker Shopify snapshot wipe stronger local values. */
+/** Merge purchase facts. Authoritative Shopify customer snapshots replace store-local purchase fields. */
 export function mergePurchaseProperties(
   prior: Record<string, unknown>,
   patch: {
@@ -38,25 +38,39 @@ export function mergePurchaseProperties(
     order_count?: number;
     total_spent?: number;
     last_order_at?: string | null;
+    currency?: string | null;
+    /** When true (live customer payload with numberOfOrders), trust Shopify over Klaviyo leftovers. */
+    authoritative?: boolean;
   },
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...prior };
   if (patch.shopify_customer_id) next.shopify_customer_id = patch.shopify_customer_id;
   if (patch.shopify_shop) next.shopify_shop = patch.shopify_shop;
-  const priorCount = Number(prior.order_count ?? 0);
+  if (patch.currency) next.currency = patch.currency;
+
   const incomingCount = Number(patch.order_count ?? 0);
+  const incomingSpent = Number(patch.total_spent ?? 0);
+  const incomingAt = date(patch.last_order_at);
+
+  if (patch.authoritative) {
+    if (Number.isFinite(incomingCount)) next.order_count = Math.max(0, incomingCount);
+    if (Number.isFinite(incomingSpent)) next.total_spent = Math.max(0, incomingSpent);
+    if (incomingAt) next.last_order_at = incomingAt.toISOString();
+    else if (Number(next.order_count ?? 0) === 0) delete next.last_order_at;
+    return next;
+  }
+
+  const priorCount = Number(prior.order_count ?? 0);
   if (Number.isFinite(incomingCount) && incomingCount > priorCount) {
     next.order_count = incomingCount;
   } else if (!("order_count" in next) && Number.isFinite(incomingCount)) {
     next.order_count = Math.max(0, incomingCount);
   }
   const priorSpent = Number(prior.total_spent ?? 0);
-  const incomingSpent = Number(patch.total_spent ?? 0);
   if (Number.isFinite(incomingSpent) && incomingSpent > priorSpent) {
     next.total_spent = incomingSpent;
   }
   const priorAt = date(prior.last_order_at as string | Date | null | undefined);
-  const incomingAt = date(patch.last_order_at);
   if (incomingAt && (!priorAt || +incomingAt > +priorAt)) {
     next.last_order_at = incomingAt.toISOString();
   }
@@ -223,8 +237,19 @@ export async function applyOrderPurchaseToSubscriber(shop: string, order: Json) 
 }
 
 export async function syncCustomer(shop: string, customer: Json) {
+  const incoming = customer;
   const saved = await saveObject(shop, "customer", customer);
+  // Reuse prior object only for non-purchase fields; always prefer live purchase facts.
   if (!saved.changed && saved.previous) customer = saved.previous;
+  if (incoming.numberOfOrders !== undefined && incoming.numberOfOrders !== null) {
+    customer = {
+      ...customer,
+      numberOfOrders: incoming.numberOfOrders,
+      amountSpent: incoming.amountSpent ?? customer.amountSpent,
+      lastOrder:
+        incoming.lastOrder !== undefined ? incoming.lastOrder : customer.lastOrder,
+    };
+  }
   const email = emailOf(customer.defaultEmailAddress?.emailAddress);
   if (!email) return;
   const storeId = await resolveStoreId({ shopDomain: shop });
@@ -246,12 +271,16 @@ export async function syncCustomer(shop: string, customer: Json) {
       existing?.properties && typeof existing.properties === "object"
         ? (existing.properties as Record<string, unknown>)
         : {};
+    const hasPurchaseFields =
+      customer.numberOfOrders !== undefined && customer.numberOfOrders !== null;
     const properties = mergePurchaseProperties(prior, {
       shopify_customer_id: customer.id,
       shopify_shop: shop,
       order_count: Number(customer.numberOfOrders ?? 0),
       total_spent: Number(customer.amountSpent?.amount ?? 0),
       last_order_at: customer.lastOrder?.createdAt ?? null,
+      currency: customer.amountSpent?.currencyCode ?? null,
+      authoritative: hasPurchaseFields,
     });
     if (!existing) {
       const inserted = await db.query(
@@ -300,6 +329,7 @@ export async function syncCustomer(shop: string, customer: Json) {
       email,
       "unsubscribe",
       "shopify-sync",
+      storeId,
     );
 }
 export async function syncProduct(
