@@ -3012,7 +3012,9 @@ export class MessagingService {
 
     if (messageId) {
       const existing = await this.listEmailEvents({ message_id: messageId });
-      const hit = existing[0];
+      const hit =
+        existing.find((row) => typeof row.template_id === "string") ??
+        existing[0];
       if (hit) {
         return {
           campaign_id:
@@ -3393,22 +3395,47 @@ export class MessagingService {
   }
 
   async getFlowAnalytics(flowId: string) {
-    const rows = await this.db
-      .select({
-        count: sql<number>`count(*)::int`,
-        eventType: emailEvents.eventType,
-        templateId: emailEvents.templateId,
-      })
-      .from(emailEvents)
-      .innerJoin(emailFlowRuns, eq(emailEvents.flowRunId, emailFlowRuns.id))
-      .where(
-        and(
-          eq(emailFlowRuns.flowId, flowId),
-          isNull(emailFlowRuns.deletedAt),
-          isNull(emailEvents.deletedAt),
-        ),
+    // Coalesce null template_id on open/click from sibling sent/delivered rows
+    // on the same flow_run — otherwise step_metrics drop those engagement events.
+    const analyticsRows = await this.db.execute<{
+      count: number;
+      event_type: string;
+      template_id: string | null;
+    }>(sql`
+      with enriched as (
+        select
+          e.event_type,
+          coalesce(
+            e.template_id,
+            (
+              select s.template_id
+              from email_event s
+              where s.deleted_at is null
+                and s.flow_run_id = e.flow_run_id
+                and s.template_id is not null
+                and (
+                  s.message_id is not distinct from e.message_id
+                  or e.message_id is null
+                )
+              order by case when s.event_type = 'sent' then 0 else 1 end,
+                s.created_at asc
+              limit 1
+            )
+          ) as template_id
+        from email_event e
+        inner join email_flow_run r on r.id = e.flow_run_id
+        where e.deleted_at is null
+          and r.deleted_at is null
+          and r.flow_id = ${flowId}
       )
-      .groupBy(emailEvents.templateId, emailEvents.eventType);
+      select
+        template_id,
+        event_type,
+        count(*)::int as count
+      from enriched
+      where template_id is not null
+      group by template_id, event_type
+    `);
 
     const stepMetrics: Record<
       string,
@@ -3423,9 +3450,13 @@ export class MessagingService {
       }
     > = {};
 
-    for (const row of rows) {
-      if (!row.templateId) continue;
-      const metrics = stepMetrics[row.templateId] ?? {
+    for (const row of rowsFromExecute<{
+      count: number;
+      event_type: string;
+      template_id: string | null;
+    }>(analyticsRows)) {
+      if (!row.template_id) continue;
+      const metrics = stepMetrics[row.template_id] ?? {
         clicked: 0,
         click_rate: 0,
         delivered: 0,
@@ -3436,16 +3467,23 @@ export class MessagingService {
       };
 
       if (
-        row.eventType === "sent" ||
-        row.eventType === "delivered" ||
-        row.eventType === "opened" ||
-        row.eventType === "clicked" ||
-        row.eventType === "skipped"
+        row.event_type === "sent" ||
+        row.event_type === "delivered" ||
+        row.event_type === "opened" ||
+        row.event_type === "clicked" ||
+        row.event_type === "skipped"
       ) {
-        metrics[row.eventType] = Number(row.count ?? 0);
+        metrics[
+          row.event_type as
+            | "sent"
+            | "delivered"
+            | "opened"
+            | "clicked"
+            | "skipped"
+        ] = Number(row.count ?? 0);
       }
 
-      stepMetrics[row.templateId] = metrics;
+      stepMetrics[row.template_id] = metrics;
     }
 
     for (const metrics of Object.values(stepMetrics)) {
@@ -3569,28 +3607,51 @@ export class MessagingService {
   ) {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
     const offset = Math.max(options.offset ?? 0, 0);
-    const templateFilter = options.templateId
-      ? sql`and e.template_id = ${options.templateId}`
-      : sql``;
 
     const result = await this.db.execute(sql`
-      with deliveries as (
+      with enriched as (
         select
           e.subscriber_email,
-          e.template_id,
+          coalesce(
+            e.template_id,
+            (
+              select s.template_id
+              from email_event s
+              where s.deleted_at is null
+                and s.flow_run_id = e.flow_run_id
+                and s.template_id is not null
+              order by case when s.event_type = 'sent' then 0 else 1 end,
+                s.created_at asc
+              limit 1
+            )
+          ) as template_id,
           coalesce(e.message_id, e.metadata->>'idempotency_key', e.id) as delivery_key,
-          min(e.created_at) filter (where e.event_type = 'sent') as sent_at,
-          min(e.created_at) filter (where e.event_type = 'delivered') as delivered_at,
-          min(e.created_at) filter (where e.event_type = 'opened') as opened_at,
-          min(e.created_at) filter (where e.event_type = 'clicked') as clicked_at,
-          bool_or(e.event_type = 'bounced') as bounced,
-          bool_or(e.event_type = 'skipped') as skipped
+          e.event_type,
+          e.created_at
         from email_event e
         inner join email_flow_run r on r.id = e.flow_run_id
         where e.deleted_at is null
           and r.deleted_at is null
           and r.flow_id = ${flowId}
-          ${templateFilter}
+      ),
+      deliveries as (
+        select
+          subscriber_email,
+          template_id,
+          delivery_key,
+          min(created_at) filter (where event_type = 'sent') as sent_at,
+          min(created_at) filter (where event_type = 'delivered') as delivered_at,
+          min(created_at) filter (where event_type = 'opened') as opened_at,
+          min(created_at) filter (where event_type = 'clicked') as clicked_at,
+          bool_or(event_type = 'bounced') as bounced,
+          bool_or(event_type = 'skipped') as skipped
+        from enriched
+        where true
+          ${
+            options.templateId
+              ? sql`and template_id = ${options.templateId}`
+              : sql``
+          }
         group by 1, 2, 3
       )
       select
