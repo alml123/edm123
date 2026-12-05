@@ -30,7 +30,7 @@ export const commerceEventEnvelopeSchema = z.object({
   eventId: z.string().min(1),
   occurredAt: z.string().datetime({ offset: true }),
   payload: z.record(z.string(), z.unknown()),
-  source: z.enum(["shopify", "medusa"]).default("medusa"),
+  source: z.enum(["shopify", "medusa", "ermes"]).default("medusa"),
   type: commerceEventTypeSchema,
 });
 
