@@ -332,7 +332,9 @@ function promptFooter(m: Market) {
             (s) =>
               `<a href="${escapeHtml(s.url)}" style="color:${C.ink};text-decoration:none;">${escapeHtml(s.label)}</a>`,
           )
-          .join(" &nbsp;·&nbsp; ")} &nbsp;·&nbsp; <a href="${m.domain}" style="color:${C.ink};text-decoration:none;">${escapeHtml(host)}</a></p>`;
+          .join(
+            " &nbsp;·&nbsp; ",
+          )} &nbsp;·&nbsp; <a href="${m.domain}" style="color:${C.ink};text-decoration:none;">${escapeHtml(host)}</a></p>`;
   const fullAddress = m.addressLines.join(", ");
   return `<tr>
     <td align="center" style="background:${C.ivory};padding:36px 28px 40px 28px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
@@ -551,7 +553,9 @@ async function upsertSegment(
     rules: unknown;
   },
 ) {
-  const existing = (await service.listEmailSegments({ store_id: input.storeId }))
+  const existing = (
+    await service.listEmailSegments({ store_id: input.storeId })
+  )
     .filter((s) => !s.deleted_at)
     .find((s) => String(s.name) === input.name);
   if (existing) {
@@ -607,9 +611,7 @@ async function upsertTemplate(
     `${m.brand} | ${m.addressLines.join(", ")}`,
   ].join("\n");
 
-  const existing = (
-    await service.listEmailTemplates({ store_id: m.storeId })
-  )
+  const existing = (await service.listEmailTemplates({ store_id: m.storeId }))
     .filter((t) => !t.deleted_at)
     .find((t) => String(t.name) === name);
 
@@ -655,7 +657,10 @@ async function upsertFlow(
     .filter((f) => !f.deleted_at)
     .find((f) => String(f.name) === input.name);
   if (dryRun) {
-    return { id: existing ? String(existing.id) : sid("emflow"), name: input.name };
+    return {
+      id: existing ? String(existing.id) : sid("emflow"),
+      name: input.name,
+    };
   }
   if (existing) {
     await service.updateEmailFlows({
@@ -674,7 +679,12 @@ async function upsertFlow(
   return { id: String(created.id), name: String(created.name) };
 }
 
-function writePreview(m: Market, spec: TplSpec, templateId: string, html: string) {
+function writePreview(
+  m: Market,
+  spec: TplSpec,
+  templateId: string,
+  html: string,
+) {
   fs.mkdirSync(OUT, { recursive: true });
   const ctx: Record<string, unknown> = {
     first_name: "Alex",
@@ -888,8 +898,7 @@ async function main() {
     const fp = await upsertFlow(service, {
       store_id: m.storeId,
       name: `${m.label} · First purchase · nurture`,
-      description:
-        "Post first order education · no discount code · Prompt v4",
+      description: "Post first order education · no discount code · Prompt v4",
       status,
       message_kind: "marketing",
       trigger_event: "order.placed",

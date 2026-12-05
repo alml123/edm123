@@ -45,9 +45,14 @@ const markets: Market[] = [
     companyName: "AlphaMens Lab NZ",
     copyrightName: "AlphaMensLab NZ",
     supportEmail: "info@alphamenslab.co.nz",
-    addressLines: ["Level 26, HSBC Tower", "188 Quay Street", "Auckland CBD, New Zealand"],
+    addressLines: [
+      "Level 26, HSBC Tower",
+      "188 Quay Street",
+      "Auckland CBD, New Zealand",
+    ],
     slogan: "Feel better. Perform better.",
-    mapUrl: "https://maps.google.com/?q=Level+26,+HSBC+Tower,+188+Quay+Street,+Auckland+CBD,+New+Zealand",
+    mapUrl:
+      "https://maps.google.com/?q=Level+26,+HSBC+Tower,+188+Quay+Street,+Auckland+CBD,+New+Zealand",
     navLinks: [
       { label: "OUR PRODUCTS", path: "/collections/all" },
       { label: "DISCOVER", path: "/pages/about" },
@@ -78,9 +83,14 @@ const markets: Market[] = [
     companyName: "AlphaMens Lab AU",
     copyrightName: "AlphaMens Lab",
     supportEmail: "info@alphamenslab.com.au",
-    addressLines: ["Level 19, Chifley Tower", "2 Chifley Square", "NSW 2000 Australia"],
+    addressLines: [
+      "Level 19, Chifley Tower",
+      "2 Chifley Square",
+      "NSW 2000 Australia",
+    ],
     slogan: "Feel better. Perform better.",
-    mapUrl: "https://maps.google.com/?q=Level+19,+Chifley+Tower,+2+Chifley+Square,+NSW+2000+Australia",
+    mapUrl:
+      "https://maps.google.com/?q=Level+19,+Chifley+Tower,+2+Chifley+Square,+NSW+2000+Australia",
     navLinks: [
       { label: "OUR PRODUCTS", path: "/collections/all" },
       { label: "DISCOVER", path: "/pages/about" },
@@ -162,7 +172,6 @@ function featuredProductBlock(m: Market) {
     </table>
   </td></tr>`;
 }
-
 
 function escapeHtml(value: string) {
   return value
@@ -298,7 +307,6 @@ function amlEmailHtml(
 </body></html>`;
 }
 
-
 function emailStep(opts: {
   stepId: string;
   name: string;
@@ -333,10 +341,7 @@ function delay(stepId: string, duration: number, unit: "hours" | "days") {
   return { type: "delay" as const, step_id: stepId, duration, unit };
 }
 
-function orderedCondition(
-  stepId: string,
-  falseBranch: unknown[],
-) {
+function orderedCondition(stepId: string, falseBranch: unknown[]) {
   return {
     type: "condition" as const,
     step_id: stepId,
@@ -386,11 +391,7 @@ async function main() {
   const matchaLeft = (await service.listEmailFlows()).filter(
     (f) => f.store_id !== NZ && f.store_id !== AU && !f.deleted_at,
   );
-  console.log(
-    "non_aml_flows_remaining",
-    matchaLeft.length,
-    afterFlows.length,
-  );
+  console.log("non_aml_flows_remaining", matchaLeft.length, afterFlows.length);
 
   const created: Record<string, unknown> = { NZ: {}, AU: {} };
 
@@ -511,7 +512,10 @@ async function main() {
             support: spec.support,
             ctaLabel: spec.cta,
             ctaPath: spec.path,
-            secondary: "secondary" in spec ? (spec as { secondary?: string }).secondary : undefined,
+            secondary:
+              "secondary" in spec
+                ? (spec as { secondary?: string }).secondary
+                : undefined,
             kind: spec.kind,
           }),
           text_content: `${spec.headline}\n\n${spec.support}\n\n${spec.cta}: ${m.domain}${spec.path}\n\n${m.ship}\n${m.domain}`,
@@ -574,7 +578,8 @@ async function main() {
       {
         key: "lapsed_90",
         name: `${m.label} · Buyers · lapsed 90d+`,
-        description: "Campaign audience for win-back; last_order older than 90d",
+        description:
+          "Campaign audience for win-back; last_order older than 90d",
         rules: {
           match: "all",
           conditions: [
@@ -797,7 +802,8 @@ async function main() {
     `SELECT id, name, delivery_enabled FROM ermes_store WHERE id = ANY($1)`,
     [markets.map((m) => m.storeId)],
   );
-  const counts = await pool.query(`
+  const counts = await pool.query(
+    `
     SELECT 'seg' AS t, store_id, count(*) FILTER (WHERE deleted_at IS NULL) AS live,
            count(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted
     FROM email_segment
@@ -810,13 +816,16 @@ async function main() {
     WHERE store_id = ANY($1)
     GROUP BY store_id
     ORDER BY 1,2
-  `, [markets.map((m) => m.storeId)]);
+  `,
+    [markets.map((m) => m.storeId)],
+  );
   const matchaActive = await pool.query(`
     SELECT count(*)::int AS n FROM email_flow
     WHERE deleted_at IS NULL AND status = 'active'
       AND store_id NOT IN ('store_legacy_primary','store_9ed8cf180f344320b8366d1f5a4dfb46')
   `);
-  const skipCheck = await pool.query(`
+  const skipCheck = await pool.query(
+    `
     SELECT store_id, name,
       (steps::text LIKE '%skip_if_event_types_since_start%') AS has_skip,
       (steps::text LIKE '%check_event_types_since_start%') AS has_cond,
@@ -825,7 +834,9 @@ async function main() {
     WHERE deleted_at IS NULL
       AND store_id = ANY($1)
     ORDER BY store_id, name
-  `, [markets.map((m) => m.storeId)]);
+  `,
+    [markets.map((m) => m.storeId)],
+  );
 
   console.log(
     JSON.stringify(

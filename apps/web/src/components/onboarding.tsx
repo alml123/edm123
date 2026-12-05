@@ -94,7 +94,9 @@ export function Onboarding({
         setNotice(t("storeConnected"));
       } else
         setNotice(
-          name === "merchant-and-sync" ? t("storeSavedSync") : t("settingsSaved"),
+          name === "merchant-and-sync"
+            ? t("storeSavedSync")
+            : t("settingsSaved"),
         );
       return true;
     } catch (error) {
@@ -608,7 +610,8 @@ export function Onboarding({
             <p className="muted">{t("buildDrafts")}</p>
             <div className="checklist">
               <p>
-                <span>{status.merchant ? "✓" : "○"}</span> {t("checkStoreSender")}
+                <span>{status.merchant ? "✓" : "○"}</span>{" "}
+                {t("checkStoreSender")}
               </p>
               <p>
                 <span>{status.credentials.resendApiKey ? "✓" : "○"}</span>{" "}
@@ -641,9 +644,7 @@ export function Onboarding({
             )}
             <div className="info-box">
               <strong>
-                {status.deliveryEnabled
-                  ? t("liveSending")
-                  : t("sendingPaused")}
+                {status.deliveryEnabled ? t("liveSending") : t("sendingPaused")}
               </strong>
               <p>{t("enableAfterVerify")}</p>
               <label className="checkbox-label">

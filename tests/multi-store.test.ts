@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { storeCreateSchema, storeIntegrationSchema } from "../packages/core/dist/stores.js";
+import {
+  storeCreateSchema,
+  storeIntegrationSchema,
+} from "../packages/core/dist/stores.js";
 
 test("store create schema accepts a named store and optional myshopify domain", () => {
   assert.equal(storeCreateSchema.parse({ name: "Auckland" }).name, "Auckland");

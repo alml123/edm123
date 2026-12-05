@@ -102,7 +102,10 @@ async function backfillFromOrders(storeId: string, shop: string) {
   return rowCount ?? 0;
 }
 
-async function backfillFromCustomerNumberOfOrders(storeId: string, shop: string) {
+async function backfillFromCustomerNumberOfOrders(
+  storeId: string,
+  shop: string,
+) {
   const pool = getPool();
   const { rowCount } = await pool.query(
     `

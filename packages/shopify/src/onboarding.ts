@@ -3,11 +3,7 @@ import {
   merchantSettingsSchema,
 } from "@ermes/core/installation";
 import { seal, unseal } from "@ermes/core/secret-box";
-import {
-  installationRow,
-  markStoreShopifyVerified,
-  storeRow,
-} from "@ermes/db";
+import { installationRow, markStoreShopifyVerified, storeRow } from "@ermes/db";
 import { ShopifyClient, type Json } from "./client.js";
 import { CONNECTOR_SCOPES } from "./configuration.js";
 import { transaction } from "./store.js";

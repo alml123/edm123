@@ -70,10 +70,7 @@ import {
   useEmailTemplates,
   useSubscriberTags,
 } from "../../use-admin";
-import {
-  useDocumentLocale,
-  type UiLocale,
-} from "../../use-document-locale";
+import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
 
 const copy = {
   zh: {
@@ -86,8 +83,7 @@ const copy = {
     chooseTemplate: "选择模板",
     publishTemplateFirst: "请先发布此模板，活动才能进入发送队列。",
     scheduleOptional: "排期（可选）",
-    scheduleHint: (tz: string) =>
-      `按 ${tz} 输入。通过审核前活动保持为草稿。`,
+    scheduleHint: (tz: string) => `按 ${tz} 输入。通过审核前活动保持为草稿。`,
     audience: "受众",
     allSubscribers: "全部订阅者",
     byTag: "按标签",
@@ -98,10 +94,8 @@ const copy = {
     noSubscriberTags: "暂无订阅者标签。",
     createSegmentFirst: "请先创建一个分群。",
     estimatingAudience: "正在估算受众…",
-    audienceEstimateUnavailable:
-      "无法获取受众估算。审核加载完成前将无法发送。",
-    estimatedEligible: (count: number) =>
-      `预计 ${count} 位符合条件的订阅者`,
+    audienceEstimateUnavailable: "无法获取受众估算。审核加载完成前将无法发送。",
+    estimatedEligible: (count: number) => `预计 ${count} 位符合条件的订阅者`,
     saveDraft: "保存草稿",
     campaigns: "活动",
     loadingCampaigns: "加载活动",
@@ -142,8 +136,7 @@ const copy = {
     testDryRun: "活动测试已按试运行渲染",
     testSent: "活动测试已发送",
     testSendFailed: "测试发送失败",
-    cancelConfirm:
-      "取消此排期并将活动退回草稿？它将不会被发送。",
+    cancelConfirm: "取消此排期并将活动退回草稿？它将不会被发送。",
     scheduleCancelled: "活动排期已取消",
     cancelFailed: "取消失败",
     allSubscribersLabel: "全部订阅者",
@@ -795,9 +788,7 @@ export default function CampaignsPage() {
                     ? t.estimatingAudience
                     : audienceEstimate.error
                       ? t.audienceEstimateUnavailable
-                      : t.estimatedEligible(
-                          audienceEstimate.data?.count ?? 0,
-                        )}
+                      : t.estimatedEligible(audienceEstimate.data?.count ?? 0)}
                 </div>
               </div>
 
@@ -931,9 +922,7 @@ export default function CampaignsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {reviewIsScheduled
-                ? t.reviewScheduledTitle
-                : t.reviewSendTitle}
+              {reviewIsScheduled ? t.reviewScheduledTitle : t.reviewSendTitle}
             </DialogTitle>
             <DialogDescription>{t.reviewDescription}</DialogDescription>
           </DialogHeader>

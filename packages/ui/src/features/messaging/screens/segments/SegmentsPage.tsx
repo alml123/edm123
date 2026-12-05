@@ -237,9 +237,7 @@ export default function SegmentsPage() {
       );
       setPreview(result);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.previewFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.previewFailed);
     } finally {
       setPreviewing(false);
     }
@@ -276,9 +274,7 @@ export default function SegmentsPage() {
       toast.success(selected ? t.segmentUpdated : t.segmentCreated);
       reset();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.saveFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.saveFailed);
     }
   }
 

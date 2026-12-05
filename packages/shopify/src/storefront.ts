@@ -33,8 +33,7 @@ export async function storefrontForm(shop: string) {
     shopDomain: shop,
     fallbackToPrimary: false,
   });
-  const form =
-    await getMessagingService().getActiveOverlaySignupForm(storeId);
+  const form = await getMessagingService().getActiveOverlaySignupForm(storeId);
   if (!form) return { form: null };
   return {
     form: {
@@ -57,8 +56,7 @@ async function validateForm(shop: string, input: Json) {
     shopDomain: shop,
     fallbackToPrimary: false,
   });
-  const form =
-    await getMessagingService().getActiveOverlaySignupForm(storeId);
+  const form = await getMessagingService().getActiveOverlaySignupForm(storeId);
   if (
     !form ||
     form.id !== input.form_id ||

@@ -350,7 +350,9 @@ function promptFooter(m: Market) {
             (s) =>
               `<a href="${escapeHtml(s.url)}" style="color:${C.ink};text-decoration:none;">${escapeHtml(s.label)}</a>`,
           )
-          .join(" &nbsp;·&nbsp; ")} &nbsp;·&nbsp; <a href="${m.domain}" style="color:${C.ink};text-decoration:none;">${escapeHtml(host)}</a></p>`;
+          .join(
+            " &nbsp;·&nbsp; ",
+          )} &nbsp;·&nbsp; <a href="${m.domain}" style="color:${C.ink};text-decoration:none;">${escapeHtml(host)}</a></p>`;
   const fullAddress = m.addressLines.join(", ");
   return `<tr>
     <td align="center" style="background:${C.ivory};padding:36px 28px 40px 28px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
@@ -546,14 +548,23 @@ const SPECS: Array<{
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
-  const marketArg = process.argv.find((a) => a.startsWith("--market="))?.split("=")[1]?.toUpperCase();
-  const onlyArg = process.argv.find((a) => a.startsWith("--only="))?.split("=")[1]?.toLowerCase();
+  const marketArg = process.argv
+    .find((a) => a.startsWith("--market="))
+    ?.split("=")[1]
+    ?.toUpperCase();
+  const onlyArg = process.argv
+    .find((a) => a.startsWith("--only="))
+    ?.split("=")[1]
+    ?.toLowerCase();
   const selected = marketArg
     ? markets.filter((m) => m.label === marketArg)
     : markets;
   if (!selected.length) throw new Error(`Unknown --market=${marketArg}`);
   const specs = onlyArg
-    ? SPECS.filter((s) => s.kind === onlyArg || s.nameSuffix.toLowerCase().includes(onlyArg))
+    ? SPECS.filter(
+        (s) =>
+          s.kind === onlyArg || s.nameSuffix.toLowerCase().includes(onlyArg),
+      )
     : SPECS;
   if (!specs.length) throw new Error(`No SPECS matched --only=${onlyArg}`);
 
@@ -589,11 +600,7 @@ async function main() {
         spec.support(m),
         "",
         ...(offer
-          ? [
-              `Use code ${offer.code} · ${offer.percentLabel}`,
-              offer.detail,
-              "",
-            ]
+          ? [`Use code ${offer.code} · ${offer.percentLabel}`, offer.detail, ""]
           : []),
         `${spec.cta}: ${m.domain}${spec.path}`,
         m.ship,
@@ -702,7 +709,16 @@ img{width:100%;height:auto;display:block;border:1px solid #eee}
   );
 
   console.log(
-    JSON.stringify({ updated: updated.length, markets: selected.map((m) => m.label), delivery, checks }, null, 2),
+    JSON.stringify(
+      {
+        updated: updated.length,
+        markets: selected.map((m) => m.label),
+        delivery,
+        checks,
+      },
+      null,
+      2,
+    ),
   );
   await pool.end?.();
 }

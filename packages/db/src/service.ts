@@ -2246,10 +2246,7 @@ export class MessagingService {
 
   // The single published form of a given type that the storefront should render.
   // Most-recently published wins if more than one is somehow live.
-  async getActiveSignupForm(
-    type: SignupFormType = "popup",
-    storeId?: string,
-  ) {
+  async getActiveSignupForm(type: SignupFormType = "popup", storeId?: string) {
     const rows = await listRows(this.db, tableConfigs.signupForms.table, {
       type,
       status: "published",
@@ -2556,9 +2553,8 @@ export class MessagingService {
     }
     const installation = await installationRow();
     if (!installation.delivery_enabled) {
-      const { EmailDeliveryDisabledError } = await import(
-        "@ermes/core/installation"
-      );
+      const { EmailDeliveryDisabledError } =
+        await import("@ermes/core/installation");
       throw new EmailDeliveryDisabledError();
     }
     const { unseal } = await import("@ermes/core/secret-box");
