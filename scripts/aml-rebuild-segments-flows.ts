@@ -432,16 +432,20 @@ async function main() {
         subject: "Welcome to AlphaMens Lab",
         preview: "Feel better. Perform better.",
         market: m,
+        skip: ["order.placed"],
       }),
       delay("delay_welcome_2", 2, "days"),
-      emailStep({
-        stepId: "email_welcome_2",
-        name: "Welcome #2",
-        templateId: bag.welcome2,
-        subject: "Simple routines. Premium formulas.",
-        preview: "A calm next step for your stack.",
-        market: m,
-      }),
+      orderedCondition("cond_welcome_ordered", [
+        emailStep({
+          stepId: "email_welcome_2",
+          name: "Welcome #2",
+          templateId: bag.welcome2,
+          subject: "Simple routines. Premium formulas.",
+          preview: "A calm next step for your stack.",
+          market: m,
+          skip: ["order.placed"],
+        }),
+      ]),
     ];
 
     const cartSteps = [
