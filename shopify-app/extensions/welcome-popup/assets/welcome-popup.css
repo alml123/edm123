@@ -87,8 +87,9 @@
 
 .ermes-welcome__image {
   height: 100%;
-  max-height: 42rem;
+  max-height: 26rem;
   object-fit: cover;
+  object-position: center;
   width: 100%;
 }
 
@@ -183,7 +184,8 @@
 
 @media (min-width: 750px) {
   .ermes-welcome__dialog:has(.ermes-welcome__image:not([hidden])) {
-    grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+    /* Match compact lifestyle popups (≈50/50 image / form). */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
