@@ -117,6 +117,15 @@ import { createCartRecovery } from "./cart-recovery.mjs";
     }
   };
 
+  // NZ store calendar day — soft-dismiss suppresses auto-open until tomorrow.
+  const calendarDayInTimeZone = (timeZone = "Pacific/Auckland") =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+
   const storedFlag = (key) => {
     try {
       return window.localStorage.getItem(key) === "true";
@@ -573,12 +582,34 @@ import { createCartRecovery } from "./cart-recovery.mjs";
     }`;
     const closedUntilKey = `${storageKey}:closed-until`;
     const submittedKey = `${storageKey}:submitted`;
+    const softDismissDayKey = `${storageKey}:soft-dismiss-day`;
     const popupSession = createPopupSessionState();
     const isPersistentlySuppressed = () =>
       !isolatedPreview &&
       ((targeting.hide_after_submit !== false && storedFlag(submittedKey)) ||
         Math.max(storedUntil(storageKey), storedUntil(closedUntilKey)) >
           Date.now());
+    const isSoftDismissedToday = () => {
+      if (isolatedPreview) return false;
+      try {
+        return (
+          window.localStorage.getItem(softDismissDayKey) ===
+          calendarDayInTimeZone("Pacific/Auckland")
+        );
+      } catch {
+        return false;
+      }
+    };
+    const markSoftDismissedToday = () => {
+      try {
+        window.localStorage.setItem(
+          softDismissDayKey,
+          calendarDayInTimeZone("Pacific/Auckland"),
+        );
+      } catch {
+        /* private mode */
+      }
+    };
     if (!popupSession.canOpen(isPersistentlySuppressed())) {
       return;
     }
@@ -713,8 +744,13 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       void track("clicked", clickEventId);
     };
 
-    const open = () => {
+    const open = ({ fromTeaser = false } = {}) => {
       if (!root.hidden || !popupSession.canOpen(isPersistentlySuppressed())) {
+        return;
+      }
+      // Soft-dismiss: same Auckland calendar day → no auto-open; teaser may reopen.
+      if (!fromTeaser && isSoftDismissedToday()) {
+        showTeaser();
         return;
       }
       previousFocus = document.activeElement;
@@ -744,6 +780,7 @@ import { createCartRecovery } from "./cart-recovery.mjs";
         keepTeaser && hasTeaser && !submissionComplete && !isolatedPreview;
       if (softTeaser) {
         popupSession.allowReopen();
+        markSoftDismissedToday();
         showTeaser();
       } else {
         popupSession.dismiss();
@@ -768,7 +805,7 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       );
     }
     if (teaserOpen instanceof HTMLButtonElement) {
-      teaserOpen.addEventListener("click", open);
+      teaserOpen.addEventListener("click", () => open({ fromTeaser: true }));
     }
     if (teaser instanceof HTMLElement) {
       teaser.addEventListener("click", (event) => {
