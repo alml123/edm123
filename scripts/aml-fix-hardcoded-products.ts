@@ -1,11 +1,13 @@
 /**
- * Fix Magtein-only hardcoded product cards in NZ+AU lifecycle templates.
+ * Align NZ+AU lifecycle product blocks with mature ecommerce rules:
  *
- * P0: First purchase #2 + Replenishment #1/#2 → {{#each items}} (no featured)
- * P1: Welcome #1/#2 + Win-back #1/#2 → multi-SKU featured set (Berberine / Creatine / Magtein)
+ * - Cart / checkout / first purchase / replenishment: {{#each items}} only
+ * - Welcome: brand + collections/all CTA — no product cards / pinned SKUs
+ * - Win-back: {{#each items}} when last-order items exist; else CTA only
+ * - Sunset: no product block (generic shop CTA only)
  *
- * Does NOT flip delivery/flow status. Does NOT change discount codes.
- * Prompt v4 colours + store isolation preserved.
+ * Never hardcodes /products/{handle}. Does not flip delivery/flow status.
+ * Does not change discount codes. Prompt v4 colours + store isolation preserved.
  *
  * Usage:
  *   DATABASE_URL=… ERMES_ENCRYPTION_KEY=… npx tsx scripts/aml-fix-hardcoded-products.ts
@@ -37,20 +39,11 @@ const C = {
   navFill: "#F8F5EF",
 };
 
-type Product = {
-  title: string;
-  benefit: string;
-  priceLabel: string;
-  imageUrl: string;
-  path: string;
-};
-
 type Market = {
   storeId: string;
   label: "NZ" | "AU";
   brand: string;
   domain: string;
-  supportEmail: string;
   addressLines: string[];
   slogan: string;
   navLinks: Array<{ label: string; path: string }>;
@@ -58,7 +51,6 @@ type Market = {
   ship: string;
   currencyNote: string;
   logoUrl: string;
-  featuredSet: Product[];
   sampleItems: Array<{
     title: string;
     variant_title?: string;
@@ -85,7 +77,6 @@ const markets: Market[] = [
     label: "NZ",
     brand: "AlphaMens Lab",
     domain: "https://alphamenslab.co.nz",
-    supportEmail: "info@alphamenslab.co.nz",
     addressLines: [
       "Level 26, HSBC Tower",
       "188 Quay Street",
@@ -102,53 +93,17 @@ const markets: Market[] = [
     currencyNote: "NZD",
     logoUrl:
       "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
-    featuredSet: [
-      {
-        title: "Berberine",
-        benefit: "Enteric sustained-release support for metabolic routines.",
-        priceLabel: "From NZ$49.95",
-        imageUrl:
-          "https://alphamenslab.co.nz/cdn/shop/files/01-berberine-main.webp?v=1795945404&width=800",
-        path: "/products/berberine",
-      },
-      {
-        title: "Creatine Monohydrate",
-        benefit: "A simple performance staple — clear label, clear dose.",
-        priceLabel: "From NZ$24.95",
-        imageUrl:
-          "https://alphamenslab.co.nz/cdn/shop/files/creatine.png?v=1751849590&width=800",
-        path: "/products/creatine",
-      },
-      {
-        title: "Magtein® Magnesium L-Threonate",
-        benefit: "Daily support for focus, calm and recovery.",
-        priceLabel: "From NZ$68.95",
-        imageUrl:
-          "https://alphamenslab.co.nz/cdn/shop/files/01-magtein-main.webp?v=1795855140&width=800",
-        path: "/products/magnesium",
-      },
-    ],
     sampleItems: [
       {
-        title: "Berberine",
+        title: "Sample product",
         variant_title: "One-time",
         quantity: 1,
         thumbnail:
           "https://alphamenslab.co.nz/cdn/shop/files/01-berberine-main.webp?v=1795945404&width=200",
-        image_alt: "Berberine",
-        product_url: "https://alphamenslab.co.nz/products/berberine",
+        image_alt: "Sample product",
+        product_url: "https://alphamenslab.co.nz/collections/all",
         unit_price: "49.95",
         line_price: "49.95",
-      },
-      {
-        title: "Creatine Monohydrate",
-        quantity: 1,
-        thumbnail:
-          "https://alphamenslab.co.nz/cdn/shop/files/creatine.png?v=1751849590&width=200",
-        image_alt: "Creatine Monohydrate",
-        product_url: "https://alphamenslab.co.nz/products/creatine",
-        unit_price: "24.95",
-        line_price: "24.95",
       },
     ],
   },
@@ -157,7 +112,6 @@ const markets: Market[] = [
     label: "AU",
     brand: "AlphaMens Lab",
     domain: "https://alphamenslab.com.au",
-    supportEmail: "info@alphamenslab.com.au",
     addressLines: [
       "Level 19, Chifley Tower",
       "2 Chifley Square",
@@ -174,53 +128,17 @@ const markets: Market[] = [
     currencyNote: "AUD",
     logoUrl:
       "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
-    featuredSet: [
-      {
-        title: "Berberine",
-        benefit: "Enteric sustained-release support for metabolic routines.",
-        priceLabel: "From A$39.95",
-        imageUrl:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-berberine-main.webp?v=1795945732",
-        path: "/products/berberine",
-      },
-      {
-        title: "Creatine Monohydrate",
-        benefit: "A simple performance staple — clear label, clear dose.",
-        priceLabel: "From A$19.95",
-        imageUrl:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-creatine-main.webp?v=1795855451",
-        path: "/products/creatine",
-      },
-      {
-        title: "Magtein® Magnesium L-Threonate",
-        benefit: "Daily support for focus, calm and recovery.",
-        priceLabel: "From A$54.95",
-        imageUrl:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-magtein-main.webp?v=1796035481",
-        path: "/products/magnesium",
-      },
-    ],
     sampleItems: [
       {
-        title: "Berberine",
+        title: "Sample product",
         variant_title: "One-time",
         quantity: 1,
         thumbnail:
           "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-berberine-main.webp?v=1795945732",
-        image_alt: "Berberine",
-        product_url: "https://alphamenslab.com.au/products/berberine",
+        image_alt: "Sample product",
+        product_url: "https://alphamenslab.com.au/collections/all",
         unit_price: "39.95",
         line_price: "39.95",
-      },
-      {
-        title: "Creatine Monohydrate",
-        quantity: 1,
-        thumbnail:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-creatine-main.webp?v=1795855451",
-        image_alt: "Creatine Monohydrate",
-        product_url: "https://alphamenslab.com.au/products/creatine",
-        unit_price: "19.95",
-        line_price: "19.95",
       },
     ],
   },
@@ -272,40 +190,6 @@ function itemsBlock() {
           </td>
         </tr>
         {{/each}}
-      </table>
-    </td>
-  </tr>`;
-}
-
-function featuredSetBlock(m: Market) {
-  const rows = m.featuredSet
-    .map((p, idx) => {
-      const url = `${m.domain}${p.path}`;
-      const border =
-        idx < m.featuredSet.length - 1
-          ? `border-bottom:1px solid ${C.divider};`
-          : "";
-      return `<tr>
-          <td width="88" valign="middle" align="center" style="padding:16px 12px 16px 16px;width:88px;text-align:center;${border}">
-            <a href="${url}" style="text-decoration:none;"><img src="${p.imageUrl}" width="64" height="64" alt="${escapeHtml(p.title)}" style="display:block;width:64px;height:64px;object-fit:contain;border:0;margin:0 auto;background:${C.white};" /></a>
-          </td>
-          <td valign="middle" align="left" style="padding:16px 16px 16px 0;text-align:left;${border}">
-            <p style="margin:0 0 4px 0;font-size:15px;line-height:1.35;color:${C.navy};font-weight:700;">${escapeHtml(p.title)}</p>
-            <p style="margin:0 0 4px 0;font-size:12px;line-height:1.45;color:${C.muted};">${escapeHtml(p.benefit)}</p>
-            <p style="margin:0;font-size:13px;color:${C.navy};font-weight:700;">${escapeHtml(p.priceLabel)}</p>
-          </td>
-        </tr>`;
-    })
-    .join("");
-  return `<tr>
-    <td align="center" style="background:${C.ivory};padding:12px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
-      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
-        <tr>
-          <td colspan="2" align="left" style="padding:14px 16px 4px 16px;text-align:left;">
-            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;">Popular formulas</div>
-          </td>
-        </tr>
-        ${rows}
       </table>
     </td>
   </tr>`;
@@ -388,7 +272,6 @@ function promptFooter(m: Market) {
 }
 
 type FixSpec = {
-  priority: "P0" | "P1";
   nameSuffix: string;
   subject: string;
   preview: string;
@@ -398,7 +281,7 @@ type FixSpec = {
   secondary?: string;
   cta: string;
   path: string;
-  mode: "items" | "featured";
+  mode: "items" | "none";
   offerNz?: { code: string; percentLabel: string; detail: string };
   offerAu?: { code: string; percentLabel: string; detail: string };
 };
@@ -406,7 +289,6 @@ type FixSpec = {
 function specsFor(m: Market): FixSpec[] {
   return [
     {
-      priority: "P0",
       nameSuffix: "First purchase #2",
       subject: "Building a routine that sticks",
       preview: "Consistency beats complexity.",
@@ -419,7 +301,6 @@ function specsFor(m: Market): FixSpec[] {
       mode: "items",
     },
     {
-      priority: "P0",
       nameSuffix: "Replenishment #1",
       subject: "Time to restock your formula?",
       preview: `${m.ship}.`,
@@ -434,10 +315,9 @@ function specsFor(m: Market): FixSpec[] {
       mode: "items",
     },
     {
-      priority: "P0",
       nameSuffix: "Replenishment #2",
       subject: "Still need a top-up?",
-      preview: "Your product page is ready when you are.",
+      preview: "Your products are ready when you are.",
       eyebrow: "RESTOCK",
       headline: "Still need a top-up?",
       support:
@@ -447,7 +327,6 @@ function specsFor(m: Market): FixSpec[] {
       mode: "items",
     },
     {
-      priority: "P1",
       nameSuffix: "Welcome #1",
       subject: "Welcome to AlphaMens Lab",
       preview: "Find your starting point.",
@@ -457,38 +336,35 @@ function specsFor(m: Market): FixSpec[] {
         "Explore science-led formulas based on what you want to focus on.",
       secondary:
         "Start with one clear routine. Premium formulas. Clear labels.",
-      cta: "Explore by goal",
+      cta: "Explore the range",
       path: "/collections/all",
-      mode: "featured",
+      mode: "none",
     },
     {
-      priority: "P1",
       nameSuffix: "Welcome #2",
       subject: "Simple routines. Premium formulas.",
       preview: "A calm next step for your stack.",
       eyebrow: "WELCOME",
       headline: "Simple routines. Premium formulas.",
       support:
-        "Not sure where to begin? Our best sellers are a clean place to start — one benefit line and clear purchase options.",
-      cta: "View best sellers",
+        "Not sure where to begin? Browse the full range — clear labels, one benefit line, and purchase options that fit your routine.",
+      cta: "Shop all products",
       path: "/collections/all",
-      mode: "featured",
+      mode: "none",
     },
     {
-      priority: "P1",
       nameSuffix: "Win-back #1",
       subject: "Your routine is ready when you are",
-      preview: "Daily support for focus and recovery.",
+      preview: "Pick up where you left off.",
       eyebrow: "COME BACK",
       headline: "Your routine is ready.",
       support:
-        "It’s been a while. Whenever you’re ready, the same science-led formulas are here.",
+        "It’s been a while. Whenever you’re ready, revisit what you ordered — or browse the range again.",
       cta: "Shop your favourites",
       path: "/collections/all",
-      mode: "featured",
+      mode: "items",
     },
     {
-      priority: "P1",
       nameSuffix: "Win-back #2",
       subject: "A calm nudge back to your stack",
       preview: "A return code is waiting when you’re ready.",
@@ -496,11 +372,11 @@ function specsFor(m: Market): FixSpec[] {
       headline: "Come back to what works.",
       support:
         m.label === "AU"
-          ? "Revisit best sellers with clear labels — and 10% off with your return code."
-          : "Revisit best sellers with clear labels — and 20% off with your return code.",
+          ? "Revisit your last order with clear labels — and 10% off with your return code."
+          : "Revisit your last order with clear labels — and 20% off with your return code.",
       cta: "Explore the range",
       path: "/collections/all",
-      mode: "featured",
+      mode: "items",
       offerNz: {
         code: "WELCOMEBACK-EPX-JKX",
         percentLabel: "20% off",
@@ -534,7 +410,6 @@ function buildHtml(m: Market, spec: FixSpec) {
   ${logoHeader(m)}
   ${deepBlueHero(spec.eyebrow, spec.headline, spec.support)}
   ${spec.mode === "items" ? itemsBlock() : ""}
-  ${spec.mode === "featured" ? featuredSetBlock(m) : ""}
   ${
     spec.secondary
       ? `<tr><td align="center" style="background:${C.ivory};padding:8px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${C.muted};text-align:center;">${spec.secondary}</td></tr>`
@@ -570,21 +445,20 @@ function buildText(m: Market, spec: FixSpec) {
 
 function classifyHtml(html: string, m: Market) {
   const hasEach = html.includes("{{#each items}}");
-  const productPaths = [...html.matchAll(/\/products\/([a-z0-9-]+)/gi)].map(
+  const hardcodedHandles = [...html.matchAll(/\/products\/([a-z0-9-]+)/gi)].map(
     (x) => x[1].toLowerCase(),
   );
-  const uniquePaths = [...new Set(productPaths)];
+  const uniquePaths = [...new Set(hardcodedHandles)];
   const hasForeignDomain =
     m.label === "NZ"
       ? /alphamenslab\.com\.au/i.test(html)
       : /alphamenslab\.co\.nz/i.test(html);
-  const magteinOnly =
-    uniquePaths.length === 1 && uniquePaths[0] === "magnesium";
-  const featuredSetOk =
-    uniquePaths.includes("berberine") &&
-    uniquePaths.includes("creatine") &&
-    uniquePaths.includes("magnesium");
-  return { hasEach, uniquePaths, hasForeignDomain, magteinOnly, featuredSetOk };
+  return {
+    hasEach,
+    hardcodedHandles: uniquePaths,
+    hasForeignDomain,
+    hasPinnedSku: uniquePaths.length > 0,
+  };
 }
 
 async function main() {
@@ -614,7 +488,7 @@ async function main() {
     for (const spec of specsFor(m)) {
       const name = `${m.label} · ${spec.nameSuffix}`;
       const { rows } = await pool.query(
-        `SELECT id, name, subject FROM email_template
+        `SELECT id, name FROM email_template
          WHERE deleted_at IS NULL AND store_id=$1 AND name=$2
          ORDER BY updated_at DESC LIMIT 1`,
         [m.storeId, name],
@@ -634,21 +508,19 @@ async function main() {
       const text = buildText(m, spec);
       const check = classifyHtml(html, m);
 
-      if (spec.mode === "items") {
-        if (!check.hasEach || check.uniquePaths.length > 0) {
-          failures.push(
-            `${name}: P0 expected DYNAMIC items only (got paths=${check.uniquePaths.join(",") || "none"} each=${check.hasEach})`,
-          );
-        }
-      } else {
-        if (check.magteinOnly || !check.featuredSetOk) {
-          failures.push(
-            `${name}: P1 expected featured set berberine+creatine+magnesium (got ${check.uniquePaths.join(",")})`,
-          );
-        }
+      if (check.hasPinnedSku) {
+        failures.push(
+          `${name}: hardcoded /products/{handle}=${check.hardcodedHandles.join(",")}`,
+        );
+      }
+      if (spec.mode === "items" && !check.hasEach) {
+        failures.push(`${name}: expected {{#each items}}`);
+      }
+      if (spec.mode === "none" && check.hasEach) {
+        failures.push(`${name}: Welcome must not include items block`);
       }
       if (check.hasForeignDomain) {
-        failures.push(`${name}: store isolation broken (foreign domain)`);
+        failures.push(`${name}: store isolation broken`);
       }
       if (!html.includes("#17263B") || !html.includes("#E1C795")) {
         failures.push(`${name}: Prompt v4 colours missing`);
@@ -681,24 +553,22 @@ async function main() {
       const wrapped = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${name}</title>
 <style>body{margin:0;background:#D8CFC2;font-family:Arial,Helvetica,sans-serif}.meta{padding:12px 16px;background:#111;color:#fff;font-size:13px;line-height:1.45}.frame{width:600px;max-width:600px;margin:16px auto}</style>
 </head><body>
-<div class="meta"><strong>${name}</strong> · ${rows[0].id} · ${spec.priority} fix · Prompt v4<br>Subject: ${spec.subject}<br>Preview: ${preview}<br>Mode: ${spec.mode}</div>
+<div class="meta"><strong>${name}</strong> · ${rows[0].id} · no pinned SKUs · Prompt v4<br>Subject: ${spec.subject}<br>Preview: ${preview}<br>Mode: ${spec.mode}</div>
 <div class="frame" id="email-frame">${rendered}</div>
 </body></html>`;
       fs.writeFileSync(path.join(OUT, `${slug}.html`), wrapped);
 
       updated.push({
-        priority: spec.priority,
         name,
         id: rows[0].id,
         mode: spec.mode,
-        paths: check.uniquePaths,
         hasEach: check.hasEach,
+        hardcodedHandles: check.hardcodedHandles,
         dryRun,
       });
     }
   }
 
-  // Post-write DB audit for all NZ+AU lifecycle templates
   const storeIds = selected.map((m) => m.storeId);
   const { rows: auditRows } = await pool.query(
     `SELECT store_id, name, html_content
@@ -714,28 +584,14 @@ async function main() {
     const m = markets.find((x) => x.label === label)!;
     const html = String(r.html_content ?? "");
     const c = classifyHtml(html, m);
-    const isTarget =
-      /First purchase #2|Replenishment #|Welcome #|Win-back #/.test(
-        String(r.name),
-      );
     let status = "OK";
-    if (
-      /First purchase #2|Replenishment #/.test(String(r.name)) &&
-      (!c.hasEach || c.magteinOnly)
-    ) {
-      status = "FAIL";
-    } else if (
-      /Welcome #|Win-back #/.test(String(r.name)) &&
-      (c.magteinOnly || (isTarget && !c.featuredSetOk && !c.hasEach))
-    ) {
-      status = "FAIL";
-    }
+    if (c.hasPinnedSku) status = "FAIL_PINNED_SKU";
+    if (c.hasForeignDomain) status = "FAIL_ISOLATION";
     return {
       name: r.name,
       status,
       hasEach: c.hasEach,
-      paths: c.uniquePaths,
-      magteinOnly: c.magteinOnly,
+      hardcodedHandles: c.hardcodedHandles,
       foreignDomain: c.hasForeignDomain,
     };
   });
@@ -755,8 +611,11 @@ async function main() {
       return { name: r.name, codes: [...new Set(codes)] };
     });
 
+  const pinnedCount = audit.filter((a) => a.hardcodedHandles.length > 0).length;
   const report = {
     dryRun,
+    design:
+      "No pinned SKUs. Welcome=brand+collections CTA. Win-back/FP/RP/cart=dynamic items. Sunset=no product block.",
     updatedCount: updated.length,
     failures,
     matchaBefore: matchaBefore[0],
@@ -766,11 +625,12 @@ async function main() {
     updated,
     audit,
     codesCheck,
-    failCount: audit.filter((a) => a.status === "FAIL").length,
+    pinnedSkuTemplateCount: pinnedCount,
+    failCount: audit.filter((a) => a.status !== "OK").length,
   };
 
   console.log(JSON.stringify(report, null, 2));
-  if (failures.length || report.failCount > 0) {
+  if (failures.length || report.failCount > 0 || pinnedCount > 0) {
     process.exitCode = 1;
   }
 }

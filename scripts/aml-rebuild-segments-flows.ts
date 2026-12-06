@@ -28,13 +28,6 @@ type Market = {
   stock: string;
   currencyNote: string;
   logoUrl: string;
-  featuredSet: Array<{
-    title: string;
-    benefit: string;
-    priceLabel: string;
-    imageUrl: string;
-    path: string;
-  }>;
 };
 
 const markets: Market[] = [
@@ -67,32 +60,6 @@ const markets: Market[] = [
     currencyNote: "NZD",
     logoUrl:
       "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
-    featuredSet: [
-      {
-        title: "Berberine",
-        benefit: "Enteric sustained-release support for metabolic routines.",
-        priceLabel: "From NZ$49.95",
-        imageUrl:
-          "https://alphamenslab.co.nz/cdn/shop/files/01-berberine-main.webp?v=1795945404&width=800",
-        path: "/products/berberine",
-      },
-      {
-        title: "Creatine Monohydrate",
-        benefit: "A simple performance staple — clear label, clear dose.",
-        priceLabel: "From NZ$24.95",
-        imageUrl:
-          "https://alphamenslab.co.nz/cdn/shop/files/creatine.png?v=1751849590&width=800",
-        path: "/products/creatine",
-      },
-      {
-        title: "Magtein® Magnesium L-Threonate",
-        benefit: "Daily support for focus, calm and recovery.",
-        priceLabel: "From NZ$68.95",
-        imageUrl:
-          "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/01-magtein-main.webp?v=1795855140",
-        path: "/products/magnesium",
-      },
-    ],
   },
   {
     storeId: AU,
@@ -123,32 +90,6 @@ const markets: Market[] = [
     currencyNote: "AUD",
     logoUrl:
       "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
-    featuredSet: [
-      {
-        title: "Berberine",
-        benefit: "Enteric sustained-release support for metabolic routines.",
-        priceLabel: "From A$39.95",
-        imageUrl:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-berberine-main.webp?v=1795945732",
-        path: "/products/berberine",
-      },
-      {
-        title: "Creatine Monohydrate",
-        benefit: "A simple performance staple — clear label, clear dose.",
-        priceLabel: "From A$19.95",
-        imageUrl:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-creatine-main.webp?v=1795855451",
-        path: "/products/creatine",
-      },
-      {
-        title: "Magtein® Magnesium L-Threonate",
-        benefit: "Daily support for focus, calm and recovery.",
-        priceLabel: "From A$54.95",
-        imageUrl:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-magtein-main.webp?v=1796035481",
-        path: "/products/magnesium",
-      },
-    ],
   },
 ];
 
@@ -186,34 +127,6 @@ function itemsBlock() {
     </tr>
     {{/each}}
   </table>
-  </td></tr>`;
-}
-
-function featuredSetBlock(m: Market) {
-  const rows = m.featuredSet
-    .map((p, idx) => {
-      const url = `${m.domain}${p.path}`;
-      const border =
-        idx < m.featuredSet.length - 1
-          ? "border-bottom:1px solid #D9D4CD;"
-          : "";
-      return `<tr>
-        <td width="88" valign="middle" style="padding:14px 10px 14px 14px;width:88px;${border}">
-          <a href="${url}"><img src="${p.imageUrl}" width="64" height="64" alt="${escapeHtml(p.title)}" style="display:block;width:64px;height:64px;object-fit:contain;border:0;background:#FFFFFF;" /></a>
-        </td>
-        <td valign="middle" style="padding:14px 14px 14px 0;${border}">
-          <p style="margin:0 0 4px 0;font-size:15px;line-height:1.35;color:#111111;font-weight:700;">${escapeHtml(p.title)}</p>
-          <p style="margin:0 0 4px 0;font-size:12px;line-height:1.45;color:#3A3A3A;">${escapeHtml(p.benefit)}</p>
-          <p style="margin:0;font-size:13px;color:#111111;font-weight:700;">${escapeHtml(p.priceLabel)}</p>
-        </td>
-      </tr>`;
-    })
-    .join("");
-  return `<tr><td style="padding:8px 32px 24px 32px;font-family:Arial,Helvetica,sans-serif;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #D9D4CD;background:#F7F7F7;">
-      <tr><td colspan="2" style="padding:12px 14px 2px 14px;"><div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#A69058;">Popular formulas</div></td></tr>
-      ${rows}
-    </table>
   </td></tr>`;
 }
 
@@ -311,8 +224,11 @@ function amlEmailHtml(
     input.kind === "cart" || input.kind === "checkout"
       ? `{{#if checkout_url}}{{checkout_url}}{{else}}${fallbackCta}{{/if}}`
       : fallbackCta;
-  const showItems = input.kind === "cart" || input.kind === "checkout";
-  const showFeatured = input.kind === "welcome" || input.kind === "winback";
+  // Cart/checkout + win-back: dynamic items. Welcome: brand + shop CTA only.
+  const showItems =
+    input.kind === "cart" ||
+    input.kind === "checkout" ||
+    input.kind === "winback";
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -328,7 +244,6 @@ function amlEmailHtml(
     <p style="margin:0 0 20px 0;font-size:16px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.support)}</p>
   </td></tr>
   ${showItems ? itemsBlock() : ""}
-  ${showFeatured ? featuredSetBlock(m) : ""}
   <tr><td style="padding:8px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;">
     <table role="presentation" cellpadding="0" cellspacing="0"><tr>
       <td style="background:#111111;border-radius:4px;">
