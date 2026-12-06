@@ -24,7 +24,8 @@ export async function POST(
   context: { params: Promise<{ path: string[] }> },
 ) {
   try {
-    const credentials = await loadShopifyCredentials();
+    const shopParam = request.nextUrl.searchParams.get("shop") || undefined;
+    const credentials = await loadShopifyCredentials(shopParam);
     if (
       !verifyAppProxy(
         request.nextUrl.searchParams,

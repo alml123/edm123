@@ -107,26 +107,98 @@ const TAG_GOAL_RULES: Array<{ pattern: RegExp; handle: string }> = [
     handle: "metabolic-health",
   },
   {
-    pattern: /performance|muscle|creatine|turkesterone|ecdysterone|train/i,
+    pattern:
+      /performance|muscle|creatine|turkesterone|ecdysterone|train|strength/i,
     handle: "performance-muscle",
   },
   {
-    pattern: /longevity|sleep|magnesium|nmn|nac|recovery|focus/i,
+    pattern: /longevity|sleep|magnesium|nmn|nac|recovery|focus|energy/i,
     handle: "longevity-wellness",
   },
   {
     pattern: /vitality|tongkat|fadogia|shilajit|testosterone|hormone/i,
     handle: "mens-vitality",
   },
+  {
+    // NZ popup “Women’s Wellness” — no women-only collection; map to metabolic.
+    pattern: /women'?s?\s*wellness|womens?-wellness/i,
+    handle: "metabolic-health",
+  },
 ];
 
-export function productHandleFromUrl(url: string | null | undefined): string | null {
+/**
+ * AlphaMens Lab NZ popup goal options → collection handles.
+ * Labels match the live Klaviyo popup the Ermes form replaces.
+ */
+export const AML_NZ_POPUP_GOALS = [
+  {
+    label: "Energy & Longevity",
+    value: "longevity-wellness",
+    handle: "longevity-wellness",
+  },
+  {
+    label: "Strength & Performance",
+    value: "performance-muscle",
+    handle: "performance-muscle",
+  },
+  {
+    label: "Men’s Vitality",
+    value: "mens-vitality",
+    handle: "mens-vitality",
+  },
+  {
+    label: "Women’s Wellness",
+    value: "womens-wellness",
+    handle: "metabolic-health",
+  },
+] as const;
+
+export type AmlNzPopupGoal = (typeof AML_NZ_POPUP_GOALS)[number];
+
+/** Normalize a popup select value or free-text label into a goal handle + label. */
+export function normalizePopupGoal(
+  raw: string | null | undefined,
+): { handle: string; label: string; value: string } | null {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  const lowered = trimmed.toLowerCase().replace(/['’]/g, "");
+  for (const goal of AML_NZ_POPUP_GOALS) {
+    const labelKey = goal.label.toLowerCase().replace(/['’]/g, "");
+    if (
+      lowered === goal.value.toLowerCase() ||
+      lowered === goal.handle.toLowerCase() ||
+      lowered === labelKey ||
+      lowered.replace(/\s+/g, "-") === labelKey.replace(/\s+/g, "-") ||
+      lowered.replace(/\s+/g, " & ") === labelKey
+    ) {
+      return {
+        handle: goal.handle,
+        label: goal.label,
+        value: goal.value,
+      };
+    }
+  }
+  // Fall back to tag rules so readable free text still personalizes Welcome.
+  for (const rule of TAG_GOAL_RULES) {
+    if (rule.pattern.test(trimmed)) {
+      return { handle: rule.handle, label: trimmed, value: trimmed };
+    }
+  }
+  return null;
+}
+
+export function productHandleFromUrl(
+  url: string | null | undefined,
+): string | null {
   if (!url) return null;
   const match = String(url).match(/\/products\/([a-z0-9-]+)/i);
   return match?.[1]?.toLowerCase() ?? null;
 }
 
-export function normalizeHandle(value: string | null | undefined): string | null {
+export function normalizeHandle(
+  value: string | null | undefined,
+): string | null {
   if (!value) return null;
   const cleaned = String(value)
     .trim()
@@ -168,7 +240,9 @@ export function signalsFromTags(tags: unknown): string[] {
 }
 
 /** Map readable tags/goals to collection handles. Opaque klaviyo:* tags yield nothing. */
-export function goalHandlesFromSignals(signals: PersonalizationSignals): string[] {
+export function goalHandlesFromSignals(
+  signals: PersonalizationSignals,
+): string[] {
   const scored = new Map<string, number>();
   const bump = (handle: string, weight: number) => {
     scored.set(handle, (scored.get(handle) ?? 0) + weight);

@@ -489,7 +489,7 @@ function specsFor(m: Market): FixSpec[] {
     {
       nameSuffix: "Welcome #1",
       subject: "Welcome to AlphaMens Lab",
-      preview: "Find your starting point by goal.",
+      preview: "Your WELCOME10 code is inside.",
       eyebrow: "WELCOME",
       headline: "Find your starting point.",
       support:
@@ -499,6 +499,12 @@ function specsFor(m: Market): FixSpec[] {
       cta: "Explore all collections",
       path: "/collections/all",
       mode: "welcome_collections",
+      // Popup success copy promises a welcome offer; NZ ACTIVE evergreen code.
+      offerNz: {
+        code: "WELCOME10",
+        percentLabel: "10% off",
+        detail: "10% off one-time purchase products · Welcome offer",
+      },
     },
     {
       nameSuffix: "Welcome #2",
@@ -911,7 +917,7 @@ async function main() {
     .map((r) => {
       const html = String(r.html_content ?? "");
       const codes = [
-        ...html.matchAll(/\b(CART10|WELCOMEBACK(?:-EPX-JKX)?)\b/g),
+        ...html.matchAll(/\b(WELCOME10|CART10|WELCOMEBACK(?:-EPX-JKX)?)\b/g),
       ].map((x) => x[1]);
       return { name: r.name, codes: [...new Set(codes)] };
     });

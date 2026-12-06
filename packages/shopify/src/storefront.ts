@@ -5,6 +5,7 @@ import {
   installationRow,
   resolveStoreId,
 } from "@ermes/db";
+import { normalizePopupGoal } from "@ermes/core/recommendations";
 import { isDisposableEmail, isValidEmail } from "@ermes/core/validation";
 import { opaqueKey } from "./security.js";
 import { bindCart } from "./recovery.js";
@@ -87,6 +88,7 @@ async function validateForm(shop: string, input: Json) {
 const submissionSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(320),
   first_name: z.string().trim().max(100).optional(),
+  goal: z.string().trim().max(120).optional(),
   consent: z.literal(true),
   form_id: z.string().max(100),
   form_version_id: z.string().max(100),
@@ -95,6 +97,34 @@ const submissionSchema = z.object({
   recovery_allowed: z.boolean().optional(),
   recovery_cart_token: z.string().max(1024).optional(),
 });
+
+function subscriberGoalProperties(
+  shop: string,
+  rawGoal?: string,
+  previousProperties?: Record<string, unknown> | null,
+) {
+  const base: Record<string, unknown> = {
+    ...(previousProperties ?? {}),
+    shopify_shop: shop,
+  };
+  const goal = normalizePopupGoal(rawGoal);
+  if (!goal) return base;
+  const previousTags = Array.isArray(previousProperties?.tags)
+    ? previousProperties.tags.map((tag) => String(tag))
+    : [];
+  const nextTags = [
+    ...new Set([...previousTags, `goal:${goal.value}`, goal.label]),
+  ];
+  return {
+    ...base,
+    goal: goal.handle,
+    goal_label: goal.label,
+    goal_value: goal.value,
+    goals: [goal.handle, goal.label],
+    tags: nextTags,
+  };
+}
+
 export async function storefrontSubscribe(shop: string, input: unknown) {
   const parsed = submissionSchema.safeParse(input);
   if (!parsed.success)
@@ -108,6 +138,7 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
   await validateForm(shop, p);
   const settings = await installationRow();
   const storeId = await resolveStoreId({ shopDomain: shop });
+  const goal = normalizePopupGoal(p.goal);
   return transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
       `shopify-subscriber:${storeId}:${p.email}`,
@@ -126,23 +157,22 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
     const now = new Date(),
       id = previous?.id ?? `emsub_${randomUUID().replaceAll("-", "")}`;
     const welcome = !previous?.subscribed;
+    const properties = subscriberGoalProperties(
+      shop,
+      p.goal,
+      (previous?.properties as Record<string, unknown> | null) ?? null,
+    );
     if (!previous)
       await db.query(
         "INSERT INTO email_subscriber(id,store_id,email,first_name,subscribed,subscribed_at,subscription_source,properties) VALUES($1,$2,$3,$4,true,$5,'storefront-form',$6)",
-        [
-          id,
-          storeId,
-          p.email,
-          p.first_name ?? null,
-          now,
-          { shopify_shop: shop },
-        ],
+        [id, storeId, p.email, p.first_name ?? null, now, properties],
       );
-    else
+    else {
       await db.query(
-        "UPDATE email_subscriber SET subscribed=true,subscribed_at=CASE WHEN subscribed THEN subscribed_at ELSE $2 END,unsubscribed_at=NULL,first_name=COALESCE($3,first_name),updated_at=$2 WHERE id=$1",
-        [id, now, p.first_name ?? null],
+        "UPDATE email_subscriber SET subscribed=true,subscribed_at=CASE WHEN subscribed THEN subscribed_at ELSE $2 END,unsubscribed_at=NULL,first_name=COALESCE($3,first_name),properties=$4,updated_at=$2 WHERE id=$1",
+        [id, now, p.first_name ?? null, properties],
       );
+    }
     await db.query(
       "UPDATE message_suppression SET active=false WHERE email=$1 AND reason='unsubscribe' AND channel='email'",
       [p.email],
@@ -152,7 +182,11 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
       [
         p.email,
         now,
-        { form_id: p.form_id, form_version_id: p.form_version_id },
+        {
+          form_id: p.form_id,
+          form_version_id: p.form_version_id,
+          ...(goal ? { goal: goal.handle, goal_label: goal.label } : {}),
+        },
       ],
     );
     if (welcome) {
@@ -161,14 +195,22 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
         type: "newsletter.subscribed",
         eventId: `newsletter.subscribed:${id}:${now.toISOString()}`,
         occurredAt: now.toISOString(),
-        context: { email: p.email },
+        context: { email: p.email, store_id: storeId, shopify_shop: shop },
         payload: {
           subscription_recorded: true,
           email: p.email,
           first_name: p.first_name ?? "",
           subscribed_at: now.toISOString(),
+          store_id: storeId,
           store_name: settings.merchant?.storeName ?? "",
           store_url: settings.merchant?.storefrontUrl ?? `https://${shop}`,
+          ...(goal
+            ? {
+                goal: goal.handle,
+                goal_label: goal.label,
+                goals: [goal.handle, goal.label],
+              }
+            : {}),
         },
       });
     }

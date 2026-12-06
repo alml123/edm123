@@ -7,6 +7,7 @@ import {
   emptySignals,
   excludePurchasedFromCollections,
   goalHandlesFromSignals,
+  normalizePopupGoal,
   recommendWelcomeCollections,
   recommendWinbackCollections,
   type CatalogCollection,
@@ -89,7 +90,10 @@ describe("recommendations rules + affinity", () => {
     const signals = {
       ...emptySignals(),
       purchasedHandles: collectPurchasedHandles([
-        { product_url: "https://alphamenslab.co.nz/products/nac", sku: "ALMLNAC" },
+        {
+          product_url: "https://alphamenslab.co.nz/products/nac",
+          sku: "ALMLNAC",
+        },
       ]),
       purchasedSkus: ["ALMLNAC"],
     };
@@ -127,5 +131,37 @@ describe("recommendations rules + affinity", () => {
       }),
       [],
     );
+  });
+
+  it("maps NZ popup goal labels to collection handles", () => {
+    assert.equal(
+      normalizePopupGoal("Energy & Longevity")?.handle,
+      "longevity-wellness",
+    );
+    assert.equal(
+      normalizePopupGoal("Strength & Performance")?.handle,
+      "performance-muscle",
+    );
+    assert.equal(normalizePopupGoal("Men’s Vitality")?.handle, "mens-vitality");
+    assert.equal(
+      normalizePopupGoal("Women’s Wellness")?.handle,
+      "metabolic-health",
+    );
+    assert.equal(
+      normalizePopupGoal("womens-wellness")?.handle,
+      "metabolic-health",
+    );
+  });
+
+  it("welcome personalizes from popup goal handle", () => {
+    const recs = recommendWelcomeCollections(
+      catalog(),
+      {
+        ...emptySignals(),
+        goals: ["longevity-wellness"],
+      },
+      2,
+    );
+    assert.equal(recs[0]?.handle, "longevity-wellness");
   });
 });
