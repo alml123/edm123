@@ -4,6 +4,7 @@ export * from "./email-document.js";
 export * from "./email-engagement-tracking.js";
 export * from "./email-templates.js";
 export * from "./events.js";
+export * from "./customer-inactive.js";
 export * from "./flow-runtime.js";
 export * from "./flow-recipes.js";
 export * from "./flow-types.js";
