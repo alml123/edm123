@@ -123,8 +123,8 @@ const markets: Market[] = [
     ship: "Free NZ shipping on orders NZ$99+",
     currencyNote: "NZD",
     currencyPrefix: "NZ$",
-    logoUrl:
-      "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
+    // Square mark PNG — email-safe (Shopify .avif/.webp often blank in clients).
+    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
     welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
     winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [
@@ -161,8 +161,7 @@ const markets: Market[] = [
     ship: "Free shipping A$99+",
     currencyNote: "AUD",
     currencyPrefix: "A$",
-    logoUrl:
-      "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
+    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
     welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
     winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [
@@ -422,7 +421,7 @@ function promptFooter(m: Market) {
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="border-collapse:collapse;margin:0 auto 16px auto;">
         <tr>
           <td align="center" style="border:1px solid ${C.navy};background:${C.white};text-align:center;">
-            <a href="{{unsubscribe_url}}" style="display:inline-block;padding:12px 28px;min-height:44px;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;text-align:center;line-height:1.2;">Unsubscribe</a>
+            <a href="{{{unsubscribe_url}}}" style="display:inline-block;padding:12px 28px;min-height:44px;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;text-align:center;line-height:1.2;">Unsubscribe</a>
           </td>
         </tr>
       </table>
@@ -630,7 +629,7 @@ function buildText(m: Market, spec: FixSpec) {
     "",
     m.slogan,
     m.domain.replace("https://", ""),
-    "Unsubscribe: {{unsubscribe_url}}",
+    "Unsubscribe: {{{unsubscribe_url}}}",
     `${m.brand} | ${m.addressLines.join(", ")}`,
   ].join("\n");
 }
