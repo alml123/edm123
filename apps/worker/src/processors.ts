@@ -37,6 +37,7 @@ import { withDeliveryGate } from "./delivery-gate.js";
 import {
   buildEmailForStep,
   buildUnsubscribeFooter,
+  htmlHasBrandUnsubscribe,
   insertBeforeBodyClose,
   sendRenderedEmail,
 } from "./email.js";
@@ -781,15 +782,33 @@ async function executeEmailStep(
           selectedVariant.subject_override ?? step.subject_override,
       }
     : step;
-  const built = buildEmailForStep(renderStep, template, context, run);
-  let html = built.html;
   let oneClickUnsubscribeUrl: string | undefined;
   let unsubscribeUrl: string | undefined;
   if (messageKind === "marketing") {
     const links = await createUnsubscribeLinks(service, subscriberEmail);
     unsubscribeUrl = links.confirmationUrl;
     oneClickUnsubscribeUrl = links.oneClickUrl;
-    html = insertBeforeBodyClose(html, buildUnsubscribeFooter(unsubscribeUrl));
+    // Fill brand {{unsubscribe_url}} before render so the template button works.
+    context = {
+      ...context,
+      unsubscribe_url: unsubscribeUrl,
+    };
+  }
+  const built = buildEmailForStep(renderStep, template, context, run);
+  let html = built.html;
+  if (
+    messageKind === "marketing" &&
+    unsubscribeUrl &&
+    !htmlHasBrandUnsubscribe(html)
+  ) {
+    const storeLabel =
+      stringValue(context.store_name) ||
+      stringValue((context as Record<string, unknown>).brand) ||
+      "our store";
+    html = insertBeforeBodyClose(
+      html,
+      buildUnsubscribeFooter(unsubscribeUrl, storeLabel),
+    );
   }
 
   const delivery = await sendRenderedEmail(service, {
@@ -1022,6 +1041,9 @@ async function sendCampaignRecipient(
           .catch(() => null)
       : null;
     const runtime = await service.getRuntimeSettings();
+    const links = await createUnsubscribeLinks(service, email);
+    const unsubscribeUrl = links.confirmationUrl;
+    const oneClickUnsubscribeUrl = links.oneClickUrl;
     const context = {
       ...brandTemplateContext(),
       ...((revision.context as Record<string, unknown> | null) ?? {}),
@@ -1029,18 +1051,23 @@ async function sendCampaignRecipient(
       first_name: subscriber?.first_name ?? "",
       last_name: subscriber?.last_name ?? "",
       ...(await service.getEmailTemplateBrandContext(runtime)),
+      unsubscribe_url: unsubscribeUrl,
     };
     const subject = renderHandlebarsTemplate(
       String(revision.subject || template.subject),
       context,
     );
-    const links = await createUnsubscribeLinks(service, email);
-    const unsubscribeUrl = links.confirmationUrl;
-    const oneClickUnsubscribeUrl = links.oneClickUrl;
-    const html = insertBeforeBodyClose(
-      renderHandlebarsTemplate(String(template.html_content), context),
-      buildUnsubscribeFooter(unsubscribeUrl),
+    let html = renderHandlebarsTemplate(
+      String(template.html_content),
+      context,
     );
+    if (!htmlHasBrandUnsubscribe(html)) {
+      const storeLabel = stringValue(context.store_name) || "our store";
+      html = insertBeforeBodyClose(
+        html,
+        buildUnsubscribeFooter(unsubscribeUrl, storeLabel),
+      );
+    }
     const text =
       typeof template.text_content === "string"
         ? renderHandlebarsTemplate(template.text_content, context)

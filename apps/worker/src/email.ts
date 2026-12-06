@@ -257,18 +257,44 @@ export function buildEmailForStep(
   };
 }
 
-export function buildUnsubscribeFooter(unsubscribeUrl: string): string {
+export function buildUnsubscribeFooter(
+  unsubscribeUrl: string,
+  storeName = "our store",
+): string {
+  const safeName = escapeHtmlAttribute(storeName.trim() || "our store");
   return `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#efefef;border-collapse:collapse;">
   <tr>
     <td style="padding:20px 40px;text-align:center;">
       <p style="margin:0;color:#666666;font-family:'Gill Sans','Gill Sans MT',Arial,sans-serif;font-size:11px;line-height:1.6;">
-        You're receiving this because you signed up at Your store.<br/>
+        You're receiving this because you signed up at ${safeName}.<br/>
         <a href="${unsubscribeUrl}" style="color:#1c1c1c;text-decoration:underline;">Unsubscribe</a>
       </p>
     </td>
   </tr>
 </table>`;
+}
+
+/** True when the rendered HTML already has a brand unsubscribe control. */
+export function htmlHasBrandUnsubscribe(html: string): boolean {
+  if (!html) return false;
+  // Match common brand controls: button/link copy or an unsubscribe href.
+  if (/href=["'][^"']*unsubscribe[^"']*["']/i.test(html)) return true;
+  if (
+    /<a\b[^>]*>[\s\S]*?\bunsubscribe\b[\s\S]*?<\/a>/i.test(html) ||
+    /<button\b[^>]*>[\s\S]*?\bunsubscribe\b[\s\S]*?<\/button>/i.test(html)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function escapeHtmlAttribute(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 export function insertBeforeBodyClose(html: string, content: string): string {

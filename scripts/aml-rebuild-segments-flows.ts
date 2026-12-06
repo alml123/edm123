@@ -204,7 +204,7 @@ function waterdropFooter(m: Market) {
     </p>
     <p style="margin:0 0 18px 0;font-size:13px;line-height:1.5;color:#3A3A3A;">
       Don't want to receive updates from ${escapeHtml(m.brand)} anymore?
-      <a href="{{unsubscribe_url}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
+      <a href="{{{unsubscribe_url}}}" style="color:#111111;text-decoration:underline;">Unsubscribe</a>
     </p>
     <p style="margin:0;font-size:12px;line-height:1.55;color:#111111;text-align:center;">${escapeHtml(m.brand)}&nbsp;|&nbsp;${escapeHtml(fullAddress)}</p>
   </td></tr>`;

@@ -96,8 +96,7 @@ const markets: Market[] = [
     ship: "Free NZ shipping on orders NZ$99+",
     stock: "NZ stock · Fast local delivery",
     currencyNote: "NZD",
-    logoUrl:
-      "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
+    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
     sampleItems: [
       {
         title: "Berberine",
@@ -146,8 +145,7 @@ const markets: Market[] = [
     ship: "Free shipping A$99+",
     stock: "AU stock · Fast local delivery",
     currencyNote: "AUD",
-    logoUrl:
-      "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
+    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
     sampleItems: [
       {
         title: "Berberine",
@@ -325,7 +323,7 @@ function promptFooter(m: Market) {
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="border-collapse:collapse;margin:0 auto 16px auto;">
         <tr>
           <td align="center" style="border:1px solid ${C.navy};background:${C.white};text-align:center;">
-            <a href="{{unsubscribe_url}}" style="display:inline-block;padding:12px 28px;min-height:44px;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;text-align:center;line-height:1.2;">Unsubscribe</a>
+            <a href="{{{unsubscribe_url}}}" style="display:inline-block;padding:12px 28px;min-height:44px;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;text-align:center;line-height:1.2;">Unsubscribe</a>
           </td>
         </tr>
       </table>
@@ -602,7 +600,7 @@ async function main() {
         ...m.navLinks.map((n) => `${n.label}: ${m.domain}${n.path}`),
         m.slogan,
         m.domain.replace("https://", ""),
-        "Unsubscribe: {{unsubscribe_url}}",
+        "Unsubscribe: {{{unsubscribe_url}}}",
         m.addressLines.join(", "),
       ].join("\n");
       await service.updateEmailTemplates({
@@ -687,7 +685,7 @@ img{width:100%;height:auto;display:block;border:1px solid #eee}
       (html_content LIKE '%Feel better. Perform better.%') has_slogan,
       (html_content LIKE '%instagram.com/alphamenslab%') has_instagram,
       (html_content LIKE '%facebook.com/profile.php?id=61559989541522%') has_facebook,
-      (html_content LIKE '%{{unsubscribe_url}}%') has_unsub,
+      (html_content LIKE '%{{{unsubscribe_url}}}%') has_unsub,
       (html_content LIKE '%Unsubscribe</a>%' AND html_content LIKE '%border:1px solid #17263B%') has_unsub_btn,
       (html_content LIKE '%Non-rural%') has_non_rural,
       (html_content LIKE '%CART10%') has_cart10,
