@@ -2914,10 +2914,17 @@ export class MessagingService {
   async createEmailPreferenceLink(
     email: string,
     purpose: "unsubscribe" | "preferences" = "unsubscribe",
-    options: { expiresInSeconds?: number; storeId?: string } = {},
+    options: {
+      expiresInSeconds?: number;
+      store_id?: string;
+      storeId?: string;
+    } = {},
   ) {
     const storeId = requireMessagingStoreId(
-      { storeId: options.storeId },
+      {
+        store_id: options.store_id,
+        storeId: options.storeId,
+      },
       "preference link",
     );
     const expiresInSeconds =
