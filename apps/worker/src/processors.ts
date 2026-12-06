@@ -884,7 +884,7 @@ async function executeEmailStep(
       ...runContext,
     },
   });
-  const context: Record<string, unknown> = {
+  let context: Record<string, unknown> = {
     ...runContext,
     ...mergeTags,
     current_year: String(new Date().getFullYear()),
@@ -999,7 +999,6 @@ async function executeEmailStep(
     throw new Error(`Template ${templateId} is not active`);
   }
 
-  const flow = await service.retrieveEmailFlow(String(run.flow_id));
   context = await enrichPersonalizationContext({
     context: {
       ...context,
