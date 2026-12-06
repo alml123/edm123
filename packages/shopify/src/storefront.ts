@@ -178,7 +178,7 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
       [p.email],
     );
     await db.query(
-      "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata) VALUES($1,'subscribed','storefront-form',$2,$3)",
+      "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata,store_id) VALUES($1,'subscribed','storefront-form',$2,$3,$4)",
       [
         p.email,
         now,
@@ -187,6 +187,7 @@ export async function storefrontSubscribe(shop: string, input: unknown) {
           form_version_id: p.form_version_id,
           ...(goal ? { goal: goal.handle, goal_label: goal.label } : {}),
         },
+        storeId,
       ],
     );
     if (welcome) {
