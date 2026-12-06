@@ -2004,6 +2004,7 @@ export class MessagingService {
       .insert(emailMarketingSendStates)
       .values({
         email: normalizedEmail,
+        storeId,
         lastAttemptAt: now,
         lastSource: input.source,
         storeId,
@@ -2063,6 +2064,7 @@ export class MessagingService {
       .insert(emailMarketingSendStates)
       .values({
         email: normalizedEmail,
+        storeId,
         lastAttemptAt: now,
         lastSource: input.source,
         storeId,
