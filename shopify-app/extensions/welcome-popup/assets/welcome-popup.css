@@ -55,6 +55,18 @@
   z-index: 1999998;
 }
 
+/* Left-rail sidebar teasers (Matchá / AML NZ) opt in via data attr. */
+.ermes-welcome-teaser[data-ermes-teaser-layout="left-rail"] {
+  bottom: auto;
+  left: 0;
+  right: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  inline-size: auto;
+  max-inline-size: 3rem;
+  padding: 0;
+}
+
 .ermes-welcome-teaser__action {
   background: transparent;
   border: 0;
