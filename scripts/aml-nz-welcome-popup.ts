@@ -21,11 +21,12 @@ const AU = "store_9ed8cf180f344320b8366d1f5a4dfb46";
 const MATCHA_GUARD = "store_56";
 const FORM_NAME = "NZ · Welcome offer popup";
 
-const APP_URL =
-  process.env.APP_URL?.replace(/\/$/, "") ||
-  "https://web-production-239ab321.up.railway.app";
+/** Klaviyo-hosted lifestyle still used by the approved NZ popup reference. */
+const SIDE_IMAGE =
+  "https://cdn.klaviyomail.com/company/Wt8iEu/images/c095d2f7-a924-4526-933d-94cd585b00a5.png";
 
-const SIDE_IMAGE = `${APP_URL}/aml-nz-popup-side.jpg`;
+/** Compact modal width — reference Klaviyo popup, not a near-full-bleed card. */
+const POPUP_WIDTH = 680;
 
 function goalOptionsHtml() {
   return AML_NZ_POPUP_GOALS.map(
@@ -62,20 +63,215 @@ function buildDocument() {
   <p class="aml-nz-popup__body">Check your inbox for your welcome offer — or explore the range whenever you're ready.</p>
 </div>`.trim();
 
+  /** Matchá-style left-rail tab; click opens the compact welcome popup. */
+  const teaserHtml = `
+<div class="aml-nz-teaser" data-ermes-teaser-rail>
+  <button type="button" class="aml-nz-teaser__dismiss" data-ermes-welcome-teaser-dismiss aria-label="Dismiss offer tab">×</button>
+  <span class="aml-nz-teaser__label">REVEAL MY DISCOUNT</span>
+</div>`.trim();
+
   const css = `
-.aml-nz-popup{font-family:Arial,Helvetica,sans-serif;color:#111;text-align:left;padding:8px 4px 0}
-.aml-nz-popup__title{margin:0 0 14px;font-size:22px;line-height:1.2;font-weight:800;letter-spacing:0.02em;text-transform:uppercase;color:#111}
-.aml-nz-popup__body{margin:0 0 18px;font-size:14px;line-height:1.5;color:#222}
-.aml-nz-popup__label{display:block;margin:0 0 6px;font-size:13px;font-weight:600;color:#111}
-.aml-nz-popup__input,.aml-nz-popup__select{display:block;width:100%;box-sizing:border-box;height:44px;margin:0 0 14px;padding:0 12px;border:1px solid #cfcfcf;border-radius:2px;background:#fff;font-size:14px;color:#111}
+/* Shell: keep the modal compact and 50/50 like the approved screenshots. */
+.ermes-welcome__dialog{
+  border-radius:4px;
+  max-height:min(400px, calc(100dvh - 2rem));
+  overflow:hidden;
+  width:min(100%, var(--ermes-welcome-max-width, 680px));
+}
+.ermes-welcome__close{
+  color:#fff;
+  font-size:1.35rem;
+  height:2rem;
+  left:0.35rem;
+  right:auto;
+  text-shadow:0 1px 3px rgba(0,0,0,.55);
+  top:0.35rem;
+  width:2rem;
+}
+.ermes-welcome__image{
+  display:block;
+  height:100%;
+  max-height:400px;
+  min-height:340px;
+  object-fit:cover;
+  object-position:center;
+}
+@media (min-width:750px){
+  .ermes-welcome__dialog:has(.ermes-welcome__image:not([hidden])){
+    grid-template-columns:1fr 1fr;
+  }
+}
+@media (max-width:749px){
+  .ermes-welcome__dialog{max-height:92dvh;overflow:auto}
+  .ermes-welcome__image{height:9.5rem;max-height:9.5rem;min-height:0}
+  .ermes-welcome__close{color:#111;text-shadow:none}
+}
+
+/* Right panel form — beige canvas is on the dialog background. */
+.aml-nz-popup{
+  box-sizing:border-box;
+  color:#111;
+  font-family:Arial,Helvetica,sans-serif;
+  padding:26px 28px 22px;
+  text-align:left;
+}
+.aml-nz-popup__title{
+  color:#111;
+  font-size:20px;
+  font-weight:800;
+  letter-spacing:0.02em;
+  line-height:1.15;
+  margin:0 0 10px;
+  text-transform:uppercase;
+}
+.aml-nz-popup__body{
+  color:#222;
+  font-size:13px;
+  line-height:1.45;
+  margin:0 0 14px;
+}
+.aml-nz-popup__label{
+  color:#111;
+  display:block;
+  font-size:12px;
+  font-weight:700;
+  margin:0 0 5px;
+}
+.aml-nz-popup__input,
+.aml-nz-popup__select{
+  background:#fff;
+  border:1px solid #d0d0d0;
+  border-radius:6px;
+  box-sizing:border-box;
+  color:#111;
+  display:block;
+  font-size:13px;
+  height:40px;
+  margin:0 0 12px;
+  padding:0 12px;
+  width:100%;
+}
 .aml-nz-popup__select{appearance:auto}
-.aml-nz-popup__submit{display:block;width:100%;height:48px;margin:6px 0 14px;border:0;background:#111;color:#fff;font-size:13px;font-weight:700;letter-spacing:0.06em;cursor:pointer}
-.aml-nz-popup__fine{margin:0;font-size:11px;line-height:1.45;color:#666;text-align:center}
-.aml-nz-popup--success{text-align:center;padding:28px 8px}
-.aml-nz-popup--success .aml-nz-popup__title{text-transform:none;letter-spacing:0;font-size:28px}
-.aml-nz-popup--success .aml-nz-popup__body{margin:0;font-size:15px}
-@media (max-width:720px){
-  .aml-nz-popup__title{font-size:20px}
+.aml-nz-popup__submit{
+  background:#111;
+  border:0;
+  border-radius:6px;
+  color:#fff;
+  cursor:pointer;
+  display:block;
+  font-size:12px;
+  font-weight:700;
+  height:42px;
+  letter-spacing:0.05em;
+  margin:4px 0 12px;
+  text-transform:uppercase;
+  width:100%;
+}
+.aml-nz-popup__fine{
+  color:#666;
+  font-size:10px;
+  line-height:1.4;
+  margin:0;
+  text-align:center;
+}
+.aml-nz-popup--success{
+  align-items:center;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  min-height:340px;
+  padding:28px 24px;
+  text-align:center;
+}
+.aml-nz-popup--success .aml-nz-popup__title{
+  font-size:26px;
+  font-weight:800;
+  letter-spacing:0;
+  margin:0 0 10px;
+  text-transform:none;
+}
+.aml-nz-popup--success .aml-nz-popup__body{
+  font-size:14px;
+  margin:0;
+}
+@media (max-width:749px){
+  .aml-nz-popup{padding:18px 16px 16px}
+  .aml-nz-popup__title{font-size:18px}
+  .aml-nz-popup--success{min-height:0;padding:36px 16px}
+  .aml-nz-popup--success .aml-nz-popup__title{font-size:22px}
+}
+
+/* Left-rail teaser — Matchá pattern, AML black + beige type. */
+.ermes-welcome-teaser{
+  background:#111111 !important;
+  color:#F2EBE3 !important;
+  border:0 !important;
+  border-radius:0 10px 10px 0 !important;
+  box-shadow:0 8px 24px rgba(0,0,0,.22) !important;
+  bottom:auto !important;
+  top:50% !important;
+  right:auto !important;
+  left:0 !important;
+  transform:translateY(-50%) !important;
+  animation:none !important;
+  width:42px !important;
+  max-width:42px !important;
+  inline-size:42px !important;
+  min-height:200px !important;
+  padding:22px 0 18px !important;
+  writing-mode:horizontal-tb !important;
+  overflow:visible !important;
+}
+.ermes-welcome-teaser .aml-nz-teaser{
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  min-height:160px;
+  writing-mode:horizontal-tb;
+}
+.ermes-welcome-teaser .aml-nz-teaser__dismiss{
+  position:absolute;
+  top:-14px;
+  left:50%;
+  transform:translateX(-50%);
+  width:18px;
+  height:18px;
+  border:0;
+  border-radius:999px;
+  background:#fff;
+  color:#111;
+  font-size:12px;
+  line-height:18px;
+  padding:0;
+  cursor:pointer;
+  z-index:3;
+}
+.ermes-welcome-teaser .aml-nz-teaser__label{
+  margin:0;
+  padding:0;
+  color:#F2EBE3 !important;
+  font-family:Arial,Helvetica,sans-serif !important;
+  font-size:11px !important;
+  font-weight:700 !important;
+  letter-spacing:0.14em;
+  line-height:1.1;
+  text-transform:uppercase;
+  white-space:nowrap;
+  writing-mode:vertical-lr;
+  text-orientation:mixed;
+  transform:none !important;
+}
+@media (max-width:749px){
+  .ermes-welcome-teaser{
+    min-height:170px !important;
+    width:36px !important;
+    max-width:36px !important;
+    inline-size:36px !important;
+    padding:18px 0 14px !important;
+  }
+  .ermes-welcome-teaser .aml-nz-teaser__label{font-size:10px !important}
 }
 `.trim();
 
@@ -88,13 +284,13 @@ function buildDocument() {
       image_url: SIDE_IMAGE,
       image_on_mobile: false,
       accent: "#111111",
-      background: "#F5F0E8",
-      width: 860,
+      background: "#F2EBE3",
+      width: POPUP_WIDTH,
       textColor: "#111111",
       headingColor: "#111111",
       buttonBackground: "#111111",
       buttonColor: "#FFFFFF",
-      buttonRadius: 0,
+      buttonRadius: 6,
       fontFamily: "Arial, Helvetica, sans-serif",
     },
     targeting: {
@@ -109,6 +305,17 @@ function buildDocument() {
       dismiss_on_outside_devices: ["desktop" as const, "mobile" as const],
     },
     steps: [
+      {
+        id: "step_teaser_nz",
+        kind: "teaser" as const,
+        blocks: [
+          {
+            id: "blk_teaser_html",
+            type: "html" as const,
+            text: teaserHtml,
+          },
+        ],
+      },
       {
         id: "step_opt_in_nz",
         kind: "opt_in" as const,
@@ -208,6 +415,21 @@ async function publishNzPopup() {
             hasGoalSelect: String(
               (active.document as { html?: string } | null)?.html ?? "",
             ).includes('name="goal"'),
+            hasTeaser: Array.isArray(
+              (active.document as { steps?: Array<{ kind?: string }> } | null)
+                ?.steps,
+            )
+              ? (
+                  active.document as {
+                    steps: Array<{ kind?: string; blocks?: unknown[] }>;
+                  }
+                ).steps.some(
+                  (step) =>
+                    step.kind === "teaser" &&
+                    Array.isArray(step.blocks) &&
+                    step.blocks.length > 0,
+                )
+              : false,
             image_url: (
               active.document as { styles?: { image_url?: string } } | null
             )?.styles?.image_url,
