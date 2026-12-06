@@ -10,7 +10,27 @@ import type {
   InstallationStatus,
   MerchantSettings,
 } from "@ermes/core/installation";
+import type { StoreStatus } from "@ermes/core/stores";
 import { PreferenceControls, usePreferences } from "@/lib/preferences";
+
+type SetupStatus = InstallationStatus & {
+  id?: string;
+  name?: string;
+};
+
+function toSetupStatus(store: StoreStatus): SetupStatus {
+  return {
+    id: store.id,
+    name: store.name,
+    merchant: store.merchant,
+    credentials: store.credentials,
+    shopDomain: store.shopDomain,
+    deliveryEnabled: store.deliveryEnabled,
+    shopifyVerifiedAt: store.shopifyVerifiedAt,
+    shopifyConnectorActive: store.shopifyConnectorActive,
+    shopifySync: store.shopifySync,
+  };
+}
 
 export function Onboarding({
   initial,
@@ -29,7 +49,9 @@ export function Onboarding({
     t("stepImages"),
     t("stepReady"),
   ];
-  const [status, setStatus] = useState(initial),
+  const [stores, setStores] = useState<StoreStatus[]>([]),
+    [selectedStoreId, setSelectedStoreId] = useState<string>(""),
+    [status, setStatus] = useState<SetupStatus>(initial),
     [step, setStep] = useState(initialStep),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -50,37 +72,107 @@ export function Onboarding({
     window.scrollTo({ top: 0 });
   }, [step]);
   useEffect(() => {
-    if (step !== 0 || !status.shopifyConnectorActive) return;
+    void fetch("/api/stores")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload) => {
+        const rows = (payload?.stores ?? []) as StoreStatus[];
+        if (!rows.length) return;
+        setStores(rows);
+        const preferred =
+          rows.find((row) => !row.shopifyVerifiedAt)?.id ??
+          rows.find((row) => !row.credentials.resendApiKey)?.id ??
+          rows.find((row) => !row.deliveryEnabled)?.id ??
+          rows[0].id;
+        setSelectedStoreId((current) => current || preferred);
+      })
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!selectedStoreId) return;
+    let cancelled = false;
+    void fetch(`/api/stores/${encodeURIComponent(selectedStoreId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((store: StoreStatus | null) => {
+        if (cancelled || !store) return;
+        const next = toSetupStatus(store);
+        setStatus(next);
+        setMerchant(
+          store.merchant ?? {
+            storeName: store.name || "",
+            storefrontUrl: "",
+            senderName: store.name || "",
+            senderEmail: "",
+            logoUrl: "",
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          },
+        );
+        setClientId("");
+        setReviewingShopify(false);
+        setError("");
+        setNotice("");
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedStoreId]);
+  useEffect(() => {
+    if (step !== 0 || !status.shopifyConnectorActive || !selectedStoreId)
+      return;
     const timer = setInterval(() => {
-      void fetch("/api/onboarding")
+      void fetch(`/api/stores/${encodeURIComponent(selectedStoreId)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((s) => {
-          if (s) setStatus(s);
+        .then((store: StoreStatus | null) => {
+          if (store) setStatus(toSetupStatus(store));
         })
         .catch(() => undefined);
     }, 10000);
     return () => clearInterval(timer);
-  }, [step, status.shopifyConnectorActive]);
+  }, [step, status.shopifyConnectorActive, selectedStoreId]);
   const field = (name: keyof MerchantSettings) => ({
     value: merchant[name],
     onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
       setMerchant((current) => ({ ...current, [name]: event.target.value })),
   });
+  async function refreshSelectedStore() {
+    if (!selectedStoreId) throw new Error(t("couldNotRefresh"));
+    const refreshed = await fetch(
+      `/api/stores/${encodeURIComponent(selectedStoreId)}`,
+    );
+    if (!refreshed.ok) throw new Error(t("couldNotRefresh"));
+    const store = (await refreshed.json()) as StoreStatus;
+    setStatus(toSetupStatus(store));
+    setStores((current) =>
+      current.map((row) => (row.id === store.id ? store : row)),
+    );
+    return store;
+  }
   async function action(name: string, value?: unknown) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/onboarding", {
+      if (!selectedStoreId) throw new Error(t("selectStoreFirst"));
+      let endpoint = `/api/stores/${encodeURIComponent(selectedStoreId)}`;
+      let body: { action: string; value?: unknown } = { action: name, value };
+      if (name === "merchant-and-sync") {
+        const merchantResponse = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "merchant", value }),
+        });
+        const merchantResult = await merchantResponse.json();
+        if (!merchantResponse.ok) throw new Error(merchantResult.message);
+        body = { action: "shopify-sync", value: { enabled: true } };
+      }
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: name, value }),
+        body: JSON.stringify(body),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message);
-      const refreshed = await fetch("/api/onboarding");
-      if (!refreshed.ok) throw new Error(t("couldNotRefresh"));
-      setStatus(await refreshed.json());
+      await refreshSelectedStore();
       if (name === "connect-shopify") {
         setMerchant((current) => ({
           ...current,
@@ -162,6 +254,32 @@ export function Onboarding({
           <span>SETUP / {String(step + 1).padStart(2, "0")}</span>
           <Link href="/messaging">{t("setupExplore")}</Link>
         </div>
+        {stores.length > 0 && (
+          <label className="setup-store-picker">
+            {t("configureStore")}
+            <select
+              value={selectedStoreId}
+              onChange={(event) => {
+                setSelectedStoreId(event.target.value);
+              }}
+            >
+              {stores.map((store) => (
+                <option key={store.id} value={store.id}>
+                  {store.name}
+                  {store.shopDomain ? ` · ${store.shopDomain}` : ""}
+                  {" · "}
+                  {!store.shopifyVerifiedAt
+                    ? t("storeNeedsShopify")
+                    : !store.credentials.resendApiKey
+                      ? t("storeNeedsResend")
+                      : store.deliveryEnabled
+                        ? t("storeDeliveryOn")
+                        : t("storeShopifyReady")}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {step === 1 && (
           <section>
             <p className="eyebrow">{t("makeItYours")}</p>
@@ -435,7 +553,10 @@ export function Onboarding({
                   : t("setUpShopifyApp")}
               </summary>
               <ShopifySetupGuide info={shopifySetup} clientId={clientId} />
-              <form onSubmit={(event) => void submit(event, "connect-shopify")}>
+              <form
+                key={selectedStoreId || "store"}
+                onSubmit={(event) => void submit(event, "connect-shopify")}
+              >
                 <label>
                   {t("shopifyDomain")}
                   <input

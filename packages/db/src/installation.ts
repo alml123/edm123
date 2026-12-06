@@ -96,6 +96,18 @@ export async function saveMerchant(input: unknown) {
     "UPDATE ermes_installation SET merchant=$1, updated_at=now() WHERE id=1",
     [merchant],
   );
+  // Legacy settings write the primary store too so store-scoped brand context stays in sync.
+  const primary = (
+    await getPool().query(
+      "SELECT id FROM ermes_store ORDER BY created_at ASC, id ASC LIMIT 1",
+    )
+  ).rows[0];
+  if (primary?.id) {
+    await getPool().query(
+      `UPDATE ermes_store SET merchant=$2, name=COALESCE(NULLIF($3,''), name), updated_at=now() WHERE id=$1`,
+      [primary.id, merchant, merchant.storeName],
+    );
+  }
   await getMessagingService().updateRuntimeSettings({
     emailFrom: merchant.senderEmail,
     emailSenderName: merchant.senderName,

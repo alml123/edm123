@@ -6,6 +6,7 @@ export const CONNECTOR_SCOPES = [
   ...READ_SCOPES,
   "write_customers",
   "read_inventory",
+  "read_fulfillments",
   "read_discounts",
   "write_discounts",
   "write_app_proxy",

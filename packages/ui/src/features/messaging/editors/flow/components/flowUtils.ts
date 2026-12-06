@@ -44,6 +44,8 @@ export interface FlowStep {
   value?: string;
   match?: "all" | "any";
   conditions?: FlowConditionClause[];
+  check_event_types_since_start?: string[];
+  exclude_trigger_order?: boolean;
   true_branch?: FlowStep[];
   false_branch?: FlowStep[];
   // Discount step fields
@@ -272,6 +274,9 @@ function getNodeDataFromStep(step: FlowStep): Record<string, unknown> {
         match: group.match,
         operator: first.operator,
         value: first.value,
+        name: step.name,
+        check_event_types_since_start: step.check_event_types_since_start,
+        exclude_trigger_order: step.exclude_trigger_order,
       };
     }
     case "discount":
@@ -460,11 +465,21 @@ function nodeToStep(
       return {
         step_id: node.id,
         type: "condition",
+        name: typeof data.name === "string" ? data.name : undefined,
         conditions: group.conditions,
         field: first.field,
         match: group.match,
         operator: first.operator,
         value: first.value,
+        check_event_types_since_start: Array.isArray(
+          data.check_event_types_since_start,
+        )
+          ? (data.check_event_types_since_start as string[])
+          : undefined,
+        exclude_trigger_order:
+          typeof data.exclude_trigger_order === "boolean"
+            ? data.exclude_trigger_order
+            : undefined,
         true_branch: buildBranchSteps(trueBranchStart),
         false_branch: buildBranchSteps(falseBranchStart),
       };

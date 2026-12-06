@@ -1,4 +1,4 @@
-import { getPool, getMessagingService } from "@ermes/db";
+import { getPool, getMessagingService, resolveStoreId } from "@ermes/db";
 import type { ShopifyClient, Json } from "./client.js";
 import { shopifyClient } from "./client.js";
 import { cartKey, identityToken, identityId } from "./security.js";
@@ -378,14 +378,21 @@ export async function recoveryEligibility(
   )!;
   if (purchase && purchase >= started)
     return no("Customer purchased after starting this cart or checkout");
+  const storeId = await resolveStoreId({
+    shopDomain: String(row.shop_domain),
+  });
   const local = (
-    await getMessagingService().listEmailSubscribers({ email })
+    await getMessagingService().listEmailSubscribers({
+      email,
+      store_id: storeId,
+    })
   )[0];
   if (local && !local.subscribed)
     return no("Email marketing is unsubscribed locally");
   const suppressions = await getMessagingService().listMessageSuppressions({
     email,
     active: true,
+    store_id: storeId,
   });
   if (suppressions.length) return no("Recipient is suppressed");
   return { allowed: true, first_name: customer?.firstName || "there" };
@@ -542,8 +549,13 @@ export async function dispatchRecoveries(
       type,
       eventId: `${type}:shopify:${row.id}`,
       occurredAt: row.last_activity_at.toISOString(),
-      context: { email: row.email },
-      payload: { ...payload, email: row.email, shopify_recovery_id: row.id },
+      context: { email: row.email, shop_domain: row.shop_domain },
+      payload: {
+        ...payload,
+        email: row.email,
+        shopify_recovery_id: row.id,
+        shop_domain: row.shop_domain,
+      },
     });
     await getPool().query(
       "UPDATE shopify_recovery SET emitted_at=$2 WHERE id=$1",

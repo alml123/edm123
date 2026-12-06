@@ -9,18 +9,22 @@ import { enforcePublicRateLimit } from "@/lib/public-security";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const claims = readToken(request.nextUrl.searchParams.get("token") ?? "");
-  if (!claims) {
+  const target = await resolvePreferenceTarget(
+    request.nextUrl.searchParams.get("token") ?? "",
+  );
+  if (!target) {
     return NextResponse.json({ valid: false });
   }
 
   const subscribers = await getMessagingService().listEmailSubscribers({
-    email: claims.email,
+    email: target.email,
+    store_id: target.storeId,
   });
   const subscriber = subscribers[0] ?? null;
 
   return NextResponse.json({
     marketing_email: subscriber ? subscriber.subscribed !== false : false,
+    store_id: target.storeId,
     valid: true,
   });
 }
@@ -29,13 +33,13 @@ export async function POST(request: NextRequest) {
   try {
     const body = await parseBody(request);
     const token = typeof body.token === "string" ? body.token : "";
-    const claims = readToken(token);
+    const target = await resolvePreferenceTarget(token);
     const marketingEmail =
       body.marketing_email === "true" ||
       body.marketing_email === true ||
       body.marketing_email === "on";
 
-    if (!claims) {
+    if (!target?.storeId) {
       return redirectOrJson(
         request,
         { status: "link-invalid", success: true },
@@ -47,9 +51,12 @@ export async function POST(request: NextRequest) {
     if (rateLimited) return rateLimited;
     const service = getMessagingService();
     if (marketingEmail) {
-      await service.subscribe(claims.email, { source: "preferences" });
+      await service.subscribe(target.email, {
+        source: "preferences",
+        store_id: target.storeId,
+      });
     } else {
-      await service.unsubscribe(claims.email);
+      await service.unsubscribe(target.email, target.storeId);
     }
 
     return redirectOrJson(
@@ -65,11 +72,24 @@ export async function POST(request: NextRequest) {
   }
 }
 
-function readToken(token: string) {
-  return verifyPreferenceToken({
+async function resolvePreferenceTarget(token: string): Promise<{
+  email: string;
+  storeId: string;
+} | null> {
+  if (!token) return null;
+  const service = getMessagingService();
+  const opaque = await service.resolveEmailPreferenceLink(token, "preferences");
+  if (opaque?.email && opaque.storeId) {
+    return { email: opaque.email, storeId: opaque.storeId };
+  }
+
+  // Legacy JWT tokens have no store claim — refuse rather than mutate the wrong shop.
+  const legacy = verifyPreferenceToken({
     previousSecret: process.env.PREFERENCE_TOKEN_PREVIOUS_SECRET,
     purpose: "preferences",
     secret: process.env.PREFERENCE_TOKEN_SECRET ?? "",
     token,
   });
+  if (!legacy?.email) return null;
+  return null;
 }

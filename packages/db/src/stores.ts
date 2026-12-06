@@ -295,6 +295,25 @@ export async function getStoreCredential(
   return row.credentials[key] ? unseal(row.credentials[key], key) : undefined;
 }
 
+/** Distinct Resend webhook signing secrets across every store (for multi-account ingress). */
+export async function listResendWebhookSecrets(): Promise<string[]> {
+  const { rows } = await getPool().query(
+    `SELECT DISTINCT credentials->>'resendWebhookSecret' AS sealed
+     FROM ermes_store
+     WHERE credentials ? 'resendWebhookSecret'`,
+  );
+  const secrets: string[] = [];
+  for (const row of rows) {
+    if (!row.sealed) continue;
+    try {
+      secrets.push(unseal(String(row.sealed), "resendWebhookSecret"));
+    } catch {
+      // Skip undecryptable rows rather than rejecting the whole webhook.
+    }
+  }
+  return secrets;
+}
+
 export async function getStoreCredentialByShop(
   shopDomain: string,
   key: StoreCredentialKey,

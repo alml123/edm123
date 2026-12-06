@@ -10,11 +10,15 @@ import type {
   CampaignAnalytics,
   DashboardStats,
   DeliverabilityAnalytics,
+  DeliveryHistoryPage,
+  PerformanceSummary,
+  SalesAnalytics,
   EmailCampaign,
   EmailEvent,
   EmailFlow,
   EmailFlowRun,
   EmailSubscriber,
+  EmailList,
   EmailSegment,
   EmailTemplate,
   MessageSuppression,
@@ -32,6 +36,7 @@ type CollectionKey =
   | "email_events"
   | "email_flow_runs"
   | "email_flows"
+  | "email_lists"
   | "email_subscribers"
   | "email_segments"
   | "email_templates"
@@ -52,22 +57,50 @@ function useActiveStoreId() {
 }
 
 export function useDashboardStats() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<{ stats: DashboardStats }>("dashboard").then(
-        (data) => data.stats,
-      ),
-    queryKey: ["messaging", "dashboard"],
+      adminFetch<{ stats: DashboardStats }>(
+        withStoreQuery("dashboard", storeId),
+      ).then((data) => data.stats),
+    queryKey: ["messaging", "dashboard", storeId],
   });
 }
 
 export function useDeliverabilityAnalytics(days: number) {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
       adminFetch<{ analytics: DeliverabilityAnalytics }>(
-        `analytics?days=${days}`,
+        withStoreQuery(`analytics?days=${days}`, storeId),
       ).then((data) => data.analytics),
-    queryKey: ["messaging", "analytics", days],
+    queryKey: ["messaging", "analytics", storeId, days],
+  });
+}
+
+export function useSalesAnalytics(days: number) {
+  const storeId = useActiveStoreId();
+  return useQuery({
+    enabled: Boolean(storeId),
+    queryFn: () =>
+      adminFetch<{ sales: SalesAnalytics }>(
+        withStoreQuery(`sales-analytics?days=${days}`, storeId),
+      ).then((data) => data.sales),
+    queryKey: ["messaging", "sales-analytics", storeId, days],
+  });
+}
+
+export function usePerformanceSummary(days: number) {
+  const storeId = useActiveStoreId();
+  return useQuery({
+    enabled: Boolean(storeId),
+    queryFn: () =>
+      adminFetch<{ performance: PerformanceSummary }>(
+        withStoreQuery(`performance-summary?days=${days}`, storeId),
+      ).then((data) => data.performance),
+    queryKey: ["messaging", "performance-summary", storeId, days],
   });
 }
 
@@ -140,15 +173,36 @@ export function useEmailFlowRuns() {
   });
 }
 
-export function useEmailSubscribers() {
+export function useEmailSubscribers(options?: {
+  limit?: number;
+  offset?: number;
+  q?: string;
+}) {
   const storeId = useActiveStoreId();
+  const limit = options?.limit ?? 50;
+  const offset = options?.offset ?? 0;
+  const q = options?.q?.trim() || "";
   return useQuery({
     enabled: Boolean(storeId),
-    queryFn: () =>
-      adminFetch<Record<string, unknown>>(
-        withStoreQuery("email-subscribers", storeId),
-      ).then(collection<EmailSubscriber>("email_subscribers")),
-    queryKey: ["messaging", "email-subscribers", storeId],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      params.set("limit", String(limit));
+      params.set("offset", String(offset));
+      if (q) params.set("q", q);
+      const path = withStoreQuery(
+        `email-subscribers?${params.toString()}`,
+        storeId,
+      );
+      const payload = await adminFetch<{
+        email_subscribers?: EmailSubscriber[];
+        total?: number;
+      }>(path);
+      return {
+        items: (payload.email_subscribers ?? []) as EmailSubscriber[],
+        total: Number(payload.total ?? payload.email_subscribers?.length ?? 0),
+      };
+    },
+    queryKey: ["messaging", "email-subscribers", storeId, limit, offset, q],
   });
 }
 
@@ -161,6 +215,18 @@ export function useEmailSegments() {
         withStoreQuery("email-segments", storeId),
       ).then(collection<EmailSegment>("email_segments")),
     queryKey: ["messaging", "email-segments", storeId],
+  });
+}
+
+export function useEmailLists() {
+  const storeId = useActiveStoreId();
+  return useQuery({
+    enabled: Boolean(storeId),
+    queryFn: () =>
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-lists", storeId),
+      ).then(collection<EmailList>("email_lists")),
+    queryKey: ["messaging", "email-lists", storeId],
   });
 }
 
@@ -194,6 +260,63 @@ export function useCampaignAnalytics(campaignId?: string) {
         `email-campaigns/${campaignId}/analytics`,
       ).then((data) => data.analytics),
     queryKey: ["messaging", "email-campaigns", campaignId, "analytics"],
+  });
+}
+
+export function useFlowDeliveryHistory(
+  flowId?: string,
+  options?: { limit?: number; offset?: number; templateId?: string },
+) {
+  const limit = options?.limit ?? 100;
+  const offset = options?.offset ?? 0;
+  const templateId = options?.templateId;
+  return useQuery({
+    enabled: Boolean(flowId),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("limit", String(limit));
+      params.set("offset", String(offset));
+      if (templateId) params.set("template_id", templateId);
+      return adminFetch<DeliveryHistoryPage>(
+        `email-flows/${flowId}/recipients?${params.toString()}`,
+      );
+    },
+    queryKey: [
+      "messaging",
+      "email-flows",
+      flowId,
+      "recipients",
+      limit,
+      offset,
+      templateId ?? null,
+    ],
+  });
+}
+
+export function useCampaignDeliveryHistory(
+  campaignId?: string,
+  options?: { limit?: number; offset?: number },
+) {
+  const limit = options?.limit ?? 100;
+  const offset = options?.offset ?? 0;
+  return useQuery({
+    enabled: Boolean(campaignId),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("limit", String(limit));
+      params.set("offset", String(offset));
+      return adminFetch<DeliveryHistoryPage>(
+        `email-campaigns/${campaignId}/recipients?${params.toString()}`,
+      );
+    },
+    queryKey: [
+      "messaging",
+      "email-campaigns",
+      campaignId,
+      "recipients",
+      limit,
+      offset,
+    ],
   });
 }
 
@@ -370,22 +493,26 @@ export function useUpdateSignupFormExperimentVariant(
 }
 
 export function useEmailEvents() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
-      adminFetch<Record<string, unknown>>("email-events").then(
-        collection<EmailEvent>("email_events"),
-      ),
-    queryKey: ["messaging", "email-events"],
+      adminFetch<Record<string, unknown>>(
+        withStoreQuery("email-events", storeId),
+      ).then(collection<EmailEvent>("email_events")),
+    queryKey: ["messaging", "email-events", storeId],
   });
 }
 
 export function useMessageSuppressions() {
+  const storeId = useActiveStoreId();
   return useQuery({
+    enabled: Boolean(storeId),
     queryFn: () =>
       adminFetch<Record<string, unknown>>(
-        "message-suppressions?active=true",
+        withStoreQuery("message-suppressions?active=true", storeId),
       ).then(collection<MessageSuppression>("message_suppressions")),
-    queryKey: ["messaging", "message-suppressions"],
+    queryKey: ["messaging", "message-suppressions", storeId],
   });
 }
 
@@ -404,9 +531,11 @@ export function useAdminCreate<TInput extends Record<string, unknown>>(
         [
           "email-campaigns",
           "email-flows",
+          "email-lists",
           "email-subscribers",
           "email-segments",
           "email-templates",
+          "message-suppressions",
           "signup-forms",
         ].includes(resource)
           ? { ...input, store_id: storeId }
@@ -441,6 +570,26 @@ export function useAdminDelete(resource: string, invalidate: string[]) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => adminFetch(`${resource}/${id}`, deleteInit()),
+    onSuccess: () => {
+      for (const key of invalidate) {
+        void queryClient.invalidateQueries({ queryKey: ["messaging", key] });
+      }
+    },
+  });
+}
+
+export function useDuplicateResource<TResult = Record<string, unknown>>(
+  resource: "email-campaigns" | "email-flows" | "email-templates",
+  invalidate: string[],
+  resultKey: string,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      adminFetch<Record<string, TResult>>(
+        `${resource}/${id}/duplicate`,
+        jsonBody({}),
+      ).then((payload) => payload[resultKey] as TResult),
     onSuccess: () => {
       for (const key of invalidate) {
         void queryClient.invalidateQueries({ queryKey: ["messaging", key] });

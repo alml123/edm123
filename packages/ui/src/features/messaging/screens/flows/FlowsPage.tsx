@@ -2,7 +2,9 @@
 
 import { format } from "date-fns";
 import {
+  BarChart3,
   ChevronRight,
+  Copy,
   ListFilter,
   Mail,
   MoreHorizontal,
@@ -16,7 +18,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { triggerLabel } from "../../trigger-catalog";
 
 import {
@@ -53,6 +55,13 @@ import {
   SelectValue,
 } from "../../../../components/ui/select";
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "../../../../components/ui/sheet";
+import {
   Table,
   TableBody,
   TableCell,
@@ -67,14 +76,24 @@ import {
   TabsTrigger,
 } from "../../../../components/ui/tabs";
 import { adminFetch, jsonBody } from "../../admin-api";
-import type { EmailFlow, EmailTemplate } from "../../admin-types";
+import type {
+  EmailFlow,
+  EmailTemplate,
+  FlowAnalytics,
+  PerformanceRow,
+} from "../../admin-types";
 import {
+  useDuplicateResource,
   useEmailFlowRuns,
   useEmailFlows,
   useEmailTemplates,
+  useFlowDeliveryHistory,
+  usePerformanceSummary,
 } from "../../use-admin";
 import { useMessagingCompatibility } from "../../contract";
-import { useDocumentLocale } from "../../use-document-locale";
+import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
+
+const rangeOptions = [7, 30, 90] as const;
 
 const copy = {
   zh: {
@@ -99,10 +118,19 @@ const copy = {
     name: "名称",
     status: "状态",
     steps: "步骤",
+    sent: "发送",
+    openRate: "打开率",
+    clickRate: "点击率",
+    revenue: "收入",
+    revenuePerRecipient: "每收件人收入",
+    placedOrders: "归因订单",
+    rangeAria: "表现统计日期范围",
+    lastDays: (days: number) => `近 ${days} 天`,
     updated: "更新时间",
     senderAlert: "发信告警",
     noMatch: "没有符合当前筛选条件的流程。",
     noFlows: "暂无流程。创建一个开始吧。",
+    recipients: (n: number) => `${n.toLocaleString()} 人`,
     recentRuns: "最近运行",
     loadingRuns: "加载流程运行",
     flow: "流程",
@@ -124,6 +152,17 @@ const copy = {
     legacyRetained:
       "仍保留处于启用状态的旧版购后流程；发布合并流程后请停用它们。",
     installFailed: "无法安装入门流程",
+    duplicate: "复制",
+    duplicated: "流程已复制为草稿",
+    duplicateFailed: "复制流程失败",
+    performance: "表现",
+    performanceDetail: "流程表现",
+    performanceHint: "发送量、打开/点击，以及发给谁、是否打开。",
+    recipientHistory: "收件历史",
+    noRecipientHistory: "尚无收件记录。",
+    openedAt: "打开时间",
+    clickedAt: "点击时间",
+    openEditor: "打开编辑器",
   },
   en: {
     title: "Flows",
@@ -148,10 +187,20 @@ const copy = {
     name: "Name",
     status: "Status",
     steps: "Steps",
+    sent: "Sent",
+    openRate: "Open rate",
+    clickRate: "Click rate",
+    revenue: "Revenue",
+    revenuePerRecipient: "Revenue / recipient",
+    placedOrders: "Placed orders",
+    rangeAria: "Performance date range",
+    lastDays: (days: number) => `Last ${days} days`,
     updated: "Updated",
     senderAlert: "Sender alert",
     noMatch: "No flows match the current filters.",
     noFlows: "No flows yet. Create one to get started.",
+    recipients: (n: number) =>
+      `${n.toLocaleString()} recipient${n === 1 ? "" : "s"}`,
     recentRuns: "Recent Runs",
     loadingRuns: "Loading flow runs",
     flow: "Flow",
@@ -176,6 +225,18 @@ const copy = {
     legacyRetained:
       "Active legacy post-purchase flows were retained; disable them after publishing the consolidated flow.",
     installFailed: "Starter flows could not be installed",
+    duplicate: "Duplicate",
+    duplicated: "Flow duplicated as draft",
+    duplicateFailed: "Could not duplicate flow",
+    performance: "Performance",
+    performanceDetail: "Flow performance",
+    performanceHint:
+      "Sent volume, opens/clicks, and who was sent to — opened or not.",
+    recipientHistory: "Recipient history",
+    noRecipientHistory: "No recipient history yet.",
+    openedAt: "Opened",
+    clickedAt: "Clicked",
+    openEditor: "Open editor",
   },
 } as const;
 
@@ -240,6 +301,11 @@ export default function FlowsPage() {
   const runs = useEmailFlowRuns();
   const templates = useEmailTemplates();
   const queryClient = useQueryClient();
+  const duplicateFlow = useDuplicateResource<EmailFlow>(
+    "email-flows",
+    ["email-flows", "dashboard", "performance-summary"],
+    "email_flow",
+  );
 
   const statusOptions = [
     { value: "all" as const, label: t.allStatuses },
@@ -249,11 +315,49 @@ export default function FlowsPage() {
   ];
 
   const [alertOnly, setAlertOnly] = useState(false);
+  const [rangeDays, setRangeDays] = useState<(typeof rangeOptions)[number]>(30);
   const [search, setSearch] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [testFlowId, setTestFlowId] = useState<string>("");
   const [testEmail, setTestEmail] = useState("");
+  const [performanceFlow, setPerformanceFlow] = useState<EmailFlow | null>(
+    null,
+  );
+  const performance = usePerformanceSummary(rangeDays);
+
+  const performanceByFlow = useMemo(() => {
+    const map = new Map<string, PerformanceRow>();
+    for (const row of performance.data?.flows ?? []) map.set(row.id, row);
+    return map;
+  }, [performance.data]);
+
+  const currency = performance.data?.currency ?? "NZD";
+  const flowDetailAnalytics = useQuery({
+    enabled: Boolean(performanceFlow?.id),
+    queryFn: () =>
+      adminFetch<FlowAnalytics>(`email-flows/${performanceFlow!.id}/analytics`),
+    queryKey: ["messaging", "email-flows", performanceFlow?.id, "analytics"],
+  });
+  const flowRecipients = useFlowDeliveryHistory(performanceFlow?.id, {
+    limit: 100,
+  });
+  const performanceFlowStats = performanceFlow
+    ? performanceByFlow.get(performanceFlow.id)
+    : undefined;
+  const flowStepTotals = useMemo(() => {
+    const steps = flowDetailAnalytics.data?.step_metrics ?? {};
+    return Object.values(steps).reduce(
+      (acc, step) => {
+        acc.sent += step.sent ?? 0;
+        acc.opened += step.opened ?? 0;
+        acc.clicked += step.clicked ?? 0;
+        acc.delivered += step.delivered ?? 0;
+        return acc;
+      },
+      { clicked: 0, delivered: 0, opened: 0, sent: 0 },
+    );
+  }, [flowDetailAnalytics.data]);
 
   const flowNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -366,6 +470,16 @@ export default function FlowsPage() {
     }
   }
 
+  async function duplicate(flowId: string) {
+    if (!compatibility.canEdit || duplicateFlow.isPending) return;
+    try {
+      await duplicateFlow.mutateAsync(flowId);
+      toast.success(t.duplicated);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t.duplicateFailed);
+    }
+  }
+
   function toggleTag(tag: string) {
     setSelectedTags((current) =>
       current.includes(tag)
@@ -452,6 +566,23 @@ export default function FlowsPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                <div
+                  aria-label={t.rangeAria}
+                  className="flex items-center rounded-md border p-1"
+                  role="group"
+                >
+                  {rangeOptions.map((days) => (
+                    <Button
+                      aria-pressed={rangeDays === days}
+                      key={days}
+                      onClick={() => setRangeDays(days)}
+                      size="sm"
+                      variant={rangeDays === days ? "secondary" : "ghost"}
+                    >
+                      {t.lastDays(days)}
+                    </Button>
+                  ))}
+                </div>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button className="sm:ml-auto" variant="outline">
@@ -518,7 +649,20 @@ export default function FlowsPage() {
                       <TableRow>
                         <TableHead>{t.name}</TableHead>
                         <TableHead>{t.status}</TableHead>
-                        <TableHead>{t.steps}</TableHead>
+                        <TableHead className="text-right">{t.sent}</TableHead>
+                        <TableHead className="text-right">
+                          {t.openRate}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t.clickRate}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t.revenue}
+                        </TableHead>
+                        <TableHead className="text-right">
+                          {t.revenuePerRecipient}
+                        </TableHead>
+                        <TableHead className="text-right">{t.steps}</TableHead>
                         <TableHead>{t.updated}</TableHead>
                         <TableHead className="w-0" />
                       </TableRow>
@@ -532,6 +676,7 @@ export default function FlowsPage() {
                         const hasAbTest = flowHasAbTest(flow);
                         const statusTone = flowStatusTone(flow.status);
                         const tags = flowTags(flow);
+                        const stats = performanceByFlow.get(flow.id);
 
                         return (
                           <TableRow
@@ -586,7 +731,48 @@ export default function FlowsPage() {
                                 dotClassName={statusTone.dot}
                               />
                             </TableCell>
-                            <TableCell className="text-muted-foreground">
+                            <TableCell className="text-right font-medium">
+                              {performance.isPending
+                                ? "…"
+                                : (stats?.sent ?? 0).toLocaleString()}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <MetricStack
+                                loading={performance.isPending}
+                                primary={formatRate(stats?.open_rate ?? 0)}
+                                secondary={t.recipients(stats?.opened ?? 0)}
+                              />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <MetricStack
+                                loading={performance.isPending}
+                                primary={formatRate(stats?.click_rate ?? 0)}
+                                secondary={t.recipients(stats?.clicked ?? 0)}
+                              />
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <MetricStack
+                                loading={performance.isPending}
+                                primary={formatMoney(
+                                  stats?.attributed_revenue ?? 0,
+                                  currency,
+                                  locale,
+                                )}
+                                secondary={t.recipients(
+                                  stats?.attributed_orders ?? 0,
+                                )}
+                              />
+                            </TableCell>
+                            <TableCell className="text-right font-medium">
+                              {performance.isPending
+                                ? "…"
+                                : formatMoney(
+                                    stats?.revenue_per_recipient ?? 0,
+                                    currency,
+                                    locale,
+                                  )}
+                            </TableCell>
+                            <TableCell className="text-right text-muted-foreground">
                               {stepCount}
                             </TableCell>
                             <TableCell className="text-muted-foreground">
@@ -597,8 +783,36 @@ export default function FlowsPage() {
                                   )
                                 : "-"}
                             </TableCell>
-                            <TableCell className="text-right text-muted-foreground">
-                              <ChevronRight className="ml-auto size-4" />
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setPerformanceFlow(flow);
+                                  }}
+                                >
+                                  <BarChart3 className="size-4" />
+                                  {t.performance}
+                                </Button>
+                                <Button
+                                  disabled={
+                                    !compatibility.canEdit ||
+                                    duplicateFlow.isPending
+                                  }
+                                  size="icon"
+                                  variant="ghost"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void duplicate(flow.id);
+                                  }}
+                                >
+                                  <Copy className="size-4" />
+                                  <span className="sr-only">{t.duplicate}</span>
+                                </Button>
+                                <ChevronRight className="size-4 text-muted-foreground" />
+                              </div>
                             </TableCell>
                           </TableRow>
                         );
@@ -707,6 +921,193 @@ export default function FlowsPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      <Sheet
+        onOpenChange={(open) => {
+          if (!open) setPerformanceFlow(null);
+        }}
+        open={Boolean(performanceFlow)}
+      >
+        <SheetContent
+          className="w-full gap-0 overflow-y-auto sm:max-w-2xl"
+          side="right"
+        >
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle>{t.performanceDetail}</SheetTitle>
+            <SheetDescription>
+              {performanceFlow
+                ? `${performanceFlow.name} · ${t.performanceHint}`
+                : t.performanceHint}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="grid gap-4 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-muted-foreground">
+                {triggerLabel(performanceFlow?.trigger_event ?? "")}
+              </p>
+              {performanceFlow ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    router.push(`/messaging/flows/${performanceFlow.id}`)
+                  }
+                >
+                  {t.openEditor}
+                  <ChevronRight className="size-4" />
+                </Button>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.sent}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending || flowDetailAnalytics.isPending
+                    ? "…"
+                    : (
+                        performanceFlowStats?.sent ?? flowStepTotals.sent
+                      ).toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.openRate}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(performanceFlowStats?.open_rate ?? 0)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t.recipients(
+                    performanceFlowStats?.opened ?? flowStepTotals.opened,
+                  )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.clickRate}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatRate(performanceFlowStats?.click_rate ?? 0)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t.recipients(
+                    performanceFlowStats?.clicked ?? flowStepTotals.clicked,
+                  )}
+                </p>
+              </div>
+              <div className="rounded-md border px-3 py-2">
+                <p className="text-xs text-muted-foreground">{t.revenue}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {performance.isPending
+                    ? "…"
+                    : formatMoney(
+                        performanceFlowStats?.attributed_revenue ??
+                          flowDetailAnalytics.data?.attributed_revenue ??
+                          0,
+                        currency,
+                        locale,
+                      )}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm font-medium">{t.recipientHistory}</p>
+              {flowRecipients.isPending ? (
+                <LoadingState label={t.loadingFlows} />
+              ) : flowRecipients.error ? (
+                <ErrorState error={flowRecipients.error} />
+              ) : (flowRecipients.data?.recipients.length ?? 0) === 0 ? (
+                <EmptyState message={t.noRecipientHistory} />
+              ) : (
+                <div className="max-h-[60vh] overflow-auto rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t.subscriber}</TableHead>
+                        <TableHead>{t.status}</TableHead>
+                        <TableHead>{t.sent}</TableHead>
+                        <TableHead>{t.openedAt}</TableHead>
+                        <TableHead>{t.clickedAt}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {flowRecipients.data?.recipients.map((row) => (
+                        <TableRow
+                          key={`${row.subscriber_email}:${row.delivery_key ?? row.sent_at}`}
+                        >
+                          <TableCell className="max-w-[14rem] truncate text-xs">
+                            {row.subscriber_email}
+                          </TableCell>
+                          <TableCell className="text-xs capitalize">
+                            {row.status}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                            {row.sent_at
+                              ? format(new Date(row.sent_at), "MMM d, HH:mm")
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                            {row.opened_at
+                              ? format(new Date(row.opened_at), "MMM d, HH:mm")
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                            {row.clicked_at
+                              ? format(new Date(row.clicked_at), "MMM d, HH:mm")
+                              : "—"}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
+}
+
+function MetricStack({
+  loading,
+  primary,
+  secondary,
+}: {
+  loading?: boolean;
+  primary: string;
+  secondary: string;
+}) {
+  if (loading) {
+    return <span className="text-muted-foreground">…</span>;
+  }
+  return (
+    <div className="grid justify-items-end gap-0.5">
+      <span className="font-medium tabular-nums">{primary}</span>
+      <span className="text-xs text-muted-foreground">{secondary}</span>
+    </div>
+  );
+}
+
+function formatRate(value: number) {
+  return `${value.toLocaleString(undefined, {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: value > 0 && value < 10 ? 1 : 0,
+  })}%`;
+}
+
+function formatMoney(value: number, currency: string, locale: UiLocale) {
+  try {
+    return new Intl.NumberFormat(locale === "zh" ? "zh-NZ" : "en-NZ", {
+      currency,
+      maximumFractionDigits: 2,
+      style: "currency",
+    }).format(value);
+  } catch {
+    return `${currency} ${value.toLocaleString(undefined, {
+      maximumFractionDigits: 2,
+    })}`;
+  }
 }

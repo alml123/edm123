@@ -135,6 +135,7 @@ export interface SignupFormAnalytics {
 }
 
 export interface DashboardStats {
+  active_subscribers: number;
   active_suppressions: number;
   campaigns: number;
   email_events: number;
@@ -162,6 +163,19 @@ export interface DeliverabilityMetrics extends DeliverabilityCounts {
 }
 
 export interface DeliverabilityAnalytics {
+  audience?: {
+    daily: Array<{
+      date: string;
+      net: number;
+      subscribed: number;
+      unsubscribed: number;
+    }>;
+    totals: {
+      net: number;
+      subscribed: number;
+      unsubscribed: number;
+    };
+  };
   daily: Array<DeliverabilityCounts & { date: string }>;
   domains: Array<DeliverabilityMetrics & { domain: string }>;
   providers: Array<DeliverabilityMetrics & { provider: string }>;
@@ -201,9 +215,13 @@ export interface CampaignAudienceFilter extends JsonRecord {
   exclude_tags?: string[];
   segment_ids?: string[];
   exclude_segment_ids?: string[];
+  list_ids?: string[];
+  exclude_list_ids?: string[];
 }
 
 export interface CampaignAnalytics {
+  attributed_orders?: number;
+  attributed_revenue?: number;
   sent: number;
   delivered: number;
   opened: number;
@@ -218,12 +236,90 @@ export interface FlowStepMetrics {
   delivered: number;
   opened: number;
   clicked: number;
+  skipped?: number;
   open_rate: number;
   click_rate: number;
 }
 
 export interface FlowAnalytics {
+  attributed_orders?: number;
+  attributed_revenue?: number;
   step_metrics: Record<string, FlowStepMetrics>;
+}
+
+export interface DeliveryHistoryRow {
+  bounced?: boolean;
+  clicked_at: string | null;
+  delivered_at: string | null;
+  delivery_key?: string | null;
+  last_error?: string | null;
+  opened_at: string | null;
+  recipient_state?: string | null;
+  sent_at: string | null;
+  skipped?: boolean;
+  status: string;
+  subscriber_email: string;
+  template_id?: string | null;
+}
+
+export interface DeliveryHistoryPage {
+  recipients: DeliveryHistoryRow[];
+  total: number;
+}
+
+export interface CampaignUtmSettings {
+  enable_utm?: boolean;
+  utm_campaign?: string;
+  utm_medium?: string;
+  utm_source?: string;
+}
+
+export interface SalesAnalytics {
+  attribution: {
+    attributed_orders: number;
+    attributed_revenue: number;
+    by_campaign: Array<{
+      campaign_id: string;
+      orders: number;
+      revenue: number;
+    }>;
+    by_flow: Array<{ flow_id: string; orders: number; revenue: number }>;
+    window_days: number;
+  };
+  currency: string;
+  lifetime: {
+    avg_spent: number;
+    buyers_with_spend: number;
+    max_spent: number;
+  };
+  range: { from: string; to: string };
+  top_customers: Array<{ email: string; spent: number }>;
+  totals: {
+    aov: number;
+    buyers: number;
+    orders: number;
+    revenue: number;
+  };
+}
+
+export interface PerformanceRow {
+  attributed_orders: number;
+  attributed_revenue: number;
+  click_rate: number;
+  clicked: number;
+  id: string;
+  open_rate: number;
+  opened: number;
+  revenue_per_recipient: number;
+  sent: number;
+}
+
+export interface PerformanceSummary {
+  campaigns: PerformanceRow[];
+  currency: string;
+  flows: PerformanceRow[];
+  range: { from: string; to: string };
+  window_days: number;
 }
 
 export interface TriggerMetric {
@@ -312,7 +408,9 @@ export type SegmentOperator =
   | "in"
   | "less_than"
   | "not_contains"
-  | "not_equals";
+  | "not_equals"
+  | "within_days"
+  | "older_than_days";
 
 export interface SegmentCondition {
   field: string;
@@ -335,6 +433,26 @@ export interface EmailSegment {
   rules: SegmentRuleGroup;
   status: "active" | "draft";
   updated_at?: string;
+}
+
+/** Static list (Klaviyo-style manual membership). */
+export interface EmailList {
+  created_at?: string;
+  description?: string | null;
+  id: string;
+  member_count: number;
+  name: string;
+  status: "active" | "archived";
+  store_id?: string;
+  updated_at?: string;
+}
+
+export interface EmailListMember {
+  added_at?: string;
+  email: string;
+  id: string;
+  list_id: string;
+  subscriber_id: string;
 }
 
 export interface EmailEvent {

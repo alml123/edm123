@@ -1,6 +1,7 @@
 export * from "./env.js";
 export * from "./delivery-policy.js";
 export * from "./email-document.js";
+export * from "./email-engagement-tracking.js";
 export * from "./email-templates.js";
 export * from "./events.js";
 export * from "./flow-runtime.js";
@@ -17,6 +18,7 @@ export * from "./rate-limit.js";
 export * from "./segment-types.js";
 export * from "./recommendations.js";
 export * from "./render-template.js";
+export * from "./merge-tags.js";
 export * from "./signup-form-schema.js";
 export * from "./trigger-catalog.js";
 export * from "./validation.js";
