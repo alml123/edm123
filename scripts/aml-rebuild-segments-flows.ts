@@ -1,6 +1,9 @@
 /**
  * AML NZ+AU: soft-delete old segments/flows and rebuild core lifecycle
  * (draft only; does not enable delivery or activate flows).
+ *
+ * Welcome/Win-back collection EDMs (live products under curated collections)
+ * are maintained by `scripts/aml-fix-hardcoded-products.ts` after rebuild.
  */
 import { randomBytes } from "node:crypto";
 import { getMessagingService } from "../packages/db/src/service.ts";

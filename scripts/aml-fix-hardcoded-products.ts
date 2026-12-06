@@ -1,18 +1,17 @@
 /**
- * Align NZ+AU lifecycle product blocks with mature ecommerce rules:
+ * NZ+AU lifecycle product/collection alignment (top ecommerce EDM pattern).
  *
- * - Cart / checkout / first purchase / replenishment: {{#each items}} only
- * - Welcome: brand + collections/all CTA — no product cards / pinned SKUs
- * - Win-back: {{#each items}} when last-order items exist; else CTA only
- * - Sunset: no product block (generic shop CTA only)
+ * Welcome: 2–3 curated COLLECTIONS — name + why blurb + live products under each
+ *   (fetched from storefront collections API; never a Magtein/triad hero email).
+ * Win-back: {{#each items}} when last-order present + 1–2 collection recs with
+ *   why + products underneath.
+ * Cart / checkout / FP / Replenishment: cart/order dynamic items only.
+ * Sunset: no product block.
  *
- * Never hardcodes /products/{handle}. Does not flip delivery/flow status.
- * Does not change discount codes. Prompt v4 colours + store isolation preserved.
+ * Product URLs/images/prices are pulled live per store — not invented.
+ * Prompt v4 colours + NZ/AU hard isolation + codes unchanged.
  *
- * Usage:
  *   DATABASE_URL=… ERMES_ENCRYPTION_KEY=… npx tsx scripts/aml-fix-hardcoded-products.ts
- *   … --dry-run
- *   … --market=NZ|AU
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -39,6 +38,22 @@ const C = {
   navFill: "#F8F5EF",
 };
 
+type LiveProduct = {
+  title: string;
+  handle: string;
+  url: string;
+  image: string;
+  priceLabel: string;
+};
+
+type LiveCollection = {
+  handle: string;
+  title: string;
+  why: string;
+  url: string;
+  products: LiveProduct[];
+};
+
 type Market = {
   storeId: string;
   label: "NZ" | "AU";
@@ -50,7 +65,10 @@ type Market = {
   socialLinks: Array<{ label: string; url: string }>;
   ship: string;
   currencyNote: string;
+  currencyPrefix: string;
   logoUrl: string;
+  welcomeHandles: string[];
+  winbackHandles: string[];
   sampleItems: Array<{
     title: string;
     variant_title?: string;
@@ -61,6 +79,19 @@ type Market = {
     unit_price: string;
     line_price: string;
   }>;
+};
+
+const COLLECTION_WHY: Record<string, string> = {
+  "best-sellers":
+    "Formulas customers reorder — clear labels, trusted actives, no guesswork.",
+  "metabolic-health":
+    "Everyday metabolic support with transparent dosing and premium sourcing.",
+  "performance-muscle":
+    "Training-day staples built for consistent routines and clear benefits.",
+  "longevity-wellness":
+    "Long-game wellness formulas for focus, recovery, and daily resilience.",
+  "mens-vitality":
+    "Targeted men’s vitality formulas with science-led ingredients and clear labels.",
 };
 
 const AML_SOCIALS: Array<{ label: string; url: string }> = [
@@ -91,19 +122,22 @@ const markets: Market[] = [
     socialLinks: AML_SOCIALS,
     ship: "Free NZ shipping on orders NZ$99+",
     currencyNote: "NZD",
+    currencyPrefix: "NZ$",
     logoUrl:
       "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
+    welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
+    winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [
       {
-        title: "Sample product",
+        title: "Sample last order",
         variant_title: "One-time",
         quantity: 1,
         thumbnail:
-          "https://alphamenslab.co.nz/cdn/shop/files/01-berberine-main.webp?v=1795945404&width=200",
-        image_alt: "Sample product",
+          "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/01-tongkat-main.webp?v=1795858243",
+        image_alt: "Sample last order",
         product_url: "https://alphamenslab.co.nz/collections/all",
-        unit_price: "49.95",
-        line_price: "49.95",
+        unit_price: "64.95",
+        line_price: "64.95",
       },
     ],
   },
@@ -126,19 +160,22 @@ const markets: Market[] = [
     socialLinks: AML_SOCIALS,
     ship: "Free shipping A$99+",
     currencyNote: "AUD",
+    currencyPrefix: "A$",
     logoUrl:
       "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
+    welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
+    winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [
       {
-        title: "Sample product",
+        title: "Sample last order",
         variant_title: "One-time",
         quantity: 1,
         thumbnail:
-          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-berberine-main.webp?v=1795945732",
-        image_alt: "Sample product",
+          "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-tongkat-main.webp?v=1795858357",
+        image_alt: "Sample last order",
         product_url: "https://alphamenslab.com.au/collections/all",
-        unit_price: "39.95",
-        line_price: "39.95",
+        unit_price: "69.95",
+        line_price: "69.95",
       },
     ],
   },
@@ -150,6 +187,78 @@ function escapeHtml(value: string) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+async function fetchLiveCollections(
+  m: Market,
+  handles: string[],
+  productsPerCollection = 3,
+): Promise<LiveCollection[]> {
+  const host = m.domain.replace("https://", "");
+  const listRes = await fetch(`https://${host}/collections.json?limit=50`, {
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!listRes.ok)
+    throw new Error(`collections.json ${host} → ${listRes.status}`);
+  const listJson = (await listRes.json()) as {
+    collections?: Array<{ handle: string; title: string }>;
+  };
+  const byHandle = new Map(
+    (listJson.collections ?? []).map((c) => [c.handle, c.title]),
+  );
+
+  const out: LiveCollection[] = [];
+  for (const handle of handles) {
+    const title = byHandle.get(handle);
+    if (!title) throw new Error(`Missing collection ${handle} on ${host}`);
+    const why = COLLECTION_WHY[handle];
+    if (!why) throw new Error(`No why-copy for collection ${handle}`);
+
+    const prodRes = await fetch(
+      `https://${host}/collections/${handle}/products.json?limit=12`,
+      { signal: AbortSignal.timeout(20_000) },
+    );
+    if (!prodRes.ok)
+      throw new Error(
+        `collection products ${host}/${handle} → ${prodRes.status}`,
+      );
+    const prodJson = (await prodRes.json()) as {
+      products?: Array<{
+        title: string;
+        handle: string;
+        images?: Array<{ src?: string }>;
+        variants?: Array<{ price?: string; available?: boolean }>;
+      }>;
+    };
+    const products: LiveProduct[] = (prodJson.products ?? [])
+      .filter((p) => p.handle && p.title)
+      .slice(0, productsPerCollection)
+      .map((p) => {
+        const price = p.variants?.[0]?.price;
+        const image = p.images?.[0]?.src;
+        if (!image)
+          throw new Error(`No image for ${host}/products/${p.handle}`);
+        if (!price)
+          throw new Error(`No price for ${host}/products/${p.handle}`);
+        return {
+          title: p.title,
+          handle: p.handle,
+          url: `${m.domain}/products/${p.handle}`,
+          image,
+          priceLabel: `From ${m.currencyPrefix}${price}`,
+        };
+      });
+    if (products.length < 2)
+      throw new Error(`Collection ${handle} on ${host} returned <2 products`);
+    out.push({
+      handle,
+      title,
+      why,
+      url: `${m.domain}/collections/${handle}`,
+      products,
+    });
+  }
+  return out;
 }
 
 function logoHeader(m: Market) {
@@ -193,6 +302,68 @@ function itemsBlock() {
       </table>
     </td>
   </tr>`;
+}
+
+function collectionsBlock(
+  collections: LiveCollection[],
+  sectionEyebrow: string,
+) {
+  const sections = collections
+    .map((col) => {
+      const rows = col.products
+        .map((p, idx) => {
+          const border =
+            idx < col.products.length - 1
+              ? `border-bottom:1px solid ${C.divider};`
+              : "";
+          return `<tr>
+          <td width="72" valign="middle" align="center" style="padding:14px 12px 14px 16px;width:72px;text-align:center;${border}">
+            <a href="${escapeHtml(p.url)}" style="text-decoration:none;"><img src="${escapeHtml(p.image)}" width="56" height="56" alt="${escapeHtml(p.title)}" style="display:block;width:56px;height:56px;object-fit:contain;border:0;margin:0 auto;background:${C.white};" /></a>
+          </td>
+          <td valign="middle" align="left" style="padding:14px 8px;text-align:left;${border}">
+            <p style="margin:0 0 4px 0;font-size:14px;line-height:1.35;color:${C.navy};font-weight:700;"><a href="${escapeHtml(p.url)}" style="color:${C.navy};text-decoration:none;">${escapeHtml(p.title)}</a></p>
+            <p style="margin:0;font-size:12px;color:${C.muted};">${escapeHtml(p.priceLabel)}</p>
+          </td>
+          <td width="72" valign="middle" align="right" style="padding:14px 16px 14px 0;text-align:right;${border}">
+            <a href="${escapeHtml(p.url)}" style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;">View</a>
+          </td>
+        </tr>`;
+        })
+        .join("");
+      return `<tr>
+    <td align="center" style="background:${C.ivory};padding:16px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
+      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
+        <tr>
+          <td align="left" style="padding:18px 16px 6px 16px;text-align:left;">
+            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:8px;">${escapeHtml(col.title)}</div>
+            <p style="margin:0 0 4px 0;font-size:13px;line-height:1.5;color:${C.muted};">${escapeHtml(col.why)}</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:0;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+              ${rows}
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" style="padding:12px 16px 18px 16px;text-align:center;">
+            <a href="${escapeHtml(col.url)}" style="display:inline-block;padding:11px 18px;border:1px solid ${C.navy};font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${C.navy};text-decoration:none;">Shop ${escapeHtml(col.title)}&nbsp;&rarr;</a>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>`;
+    })
+    .join("");
+
+  return `<tr>
+    <td align="center" style="background:${C.ivory};padding:20px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
+      <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:4px;">${escapeHtml(sectionEyebrow)}</div>
+      <p style="margin:0;font-size:13px;line-height:1.45;color:${C.muted};">Science-led formulas. Clear labels. Premium sourcing.</p>
+    </td>
+  </tr>
+  ${sections}`;
 }
 
 function offerCodeBlock(offer: {
@@ -281,7 +452,7 @@ type FixSpec = {
   secondary?: string;
   cta: string;
   path: string;
-  mode: "items" | "none";
+  mode: "items" | "welcome_collections" | "winback_hybrid";
   offerNz?: { code: string; percentLabel: string; detail: string };
   offerAu?: { code: string; percentLabel: string; detail: string };
 };
@@ -329,40 +500,42 @@ function specsFor(m: Market): FixSpec[] {
     {
       nameSuffix: "Welcome #1",
       subject: "Welcome to AlphaMens Lab",
-      preview: "Find your starting point.",
+      preview: "Find your starting point by goal.",
       eyebrow: "WELCOME",
       headline: "Find your starting point.",
       support:
-        "Explore science-led formulas based on what you want to focus on.",
+        "Explore science-led formulas by goal — clear labels, premium actives, and routines that stay simple.",
       secondary:
-        "Start with one clear routine. Premium formulas. Clear labels.",
-      cta: "Explore the range",
+        "Why AlphaMens Lab: transparent dosing, premium sourcing, and formulas built for consistency.",
+      cta: "Explore all collections",
       path: "/collections/all",
-      mode: "none",
+      mode: "welcome_collections",
     },
     {
       nameSuffix: "Welcome #2",
       subject: "Simple routines. Premium formulas.",
-      preview: "A calm next step for your stack.",
+      preview: "Curated collections to start your stack.",
       eyebrow: "WELCOME",
       headline: "Simple routines. Premium formulas.",
       support:
-        "Not sure where to begin? Browse the full range — clear labels, one benefit line, and purchase options that fit your routine.",
-      cta: "Shop all products",
+        "Not sure where to begin? Start with a collection that matches your goal — then pick one clear formula.",
+      secondary:
+        "Why choose these: science-led ingredients, readable labels, and purchase options that fit your routine.",
+      cta: "Shop the range",
       path: "/collections/all",
-      mode: "none",
+      mode: "welcome_collections",
     },
     {
       nameSuffix: "Win-back #1",
       subject: "Your routine is ready when you are",
-      preview: "Pick up where you left off.",
+      preview: "Revisit your last order — or explore what’s next.",
       eyebrow: "COME BACK",
       headline: "Your routine is ready.",
       support:
-        "It’s been a while. Whenever you’re ready, revisit what you ordered — or browse the range again.",
+        "It’s been a while. Here’s what you ordered last — plus collections worth another look.",
       cta: "Shop your favourites",
       path: "/collections/all",
-      mode: "items",
+      mode: "winback_hybrid",
     },
     {
       nameSuffix: "Win-back #2",
@@ -372,11 +545,11 @@ function specsFor(m: Market): FixSpec[] {
       headline: "Come back to what works.",
       support:
         m.label === "AU"
-          ? "Revisit your last order with clear labels — and 10% off with your return code."
-          : "Revisit your last order with clear labels — and 20% off with your return code.",
+          ? "Revisit your last order — or browse curated collections — with 10% off your return code."
+          : "Revisit your last order — or browse curated collections — with 20% off your return code.",
       cta: "Explore the range",
       path: "/collections/all",
-      mode: "items",
+      mode: "winback_hybrid",
       offerNz: {
         code: "WELCOMEBACK-EPX-JKX",
         percentLabel: "20% off",
@@ -391,9 +564,17 @@ function specsFor(m: Market): FixSpec[] {
   ];
 }
 
-function buildHtml(m: Market, spec: FixSpec) {
+function buildHtml(m: Market, spec: FixSpec, collections: LiveCollection[]) {
   const offer = m.label === "NZ" ? spec.offerNz : spec.offerAu;
   const ctaHref = `${m.domain}${spec.path}`;
+  const showItems = spec.mode === "items" || spec.mode === "winback_hybrid";
+  const showCollections =
+    spec.mode === "welcome_collections" || spec.mode === "winback_hybrid";
+  const sectionEyebrow =
+    spec.mode === "winback_hybrid"
+      ? "Recommended collections"
+      : "Explore by goal";
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -409,12 +590,13 @@ function buildHtml(m: Market, spec: FixSpec) {
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" style="width:600px;max-width:600px;margin:0 auto;border-collapse:collapse;background:${C.ivory};">
   ${logoHeader(m)}
   ${deepBlueHero(spec.eyebrow, spec.headline, spec.support)}
-  ${spec.mode === "items" ? itemsBlock() : ""}
+  ${showItems ? itemsBlock() : ""}
   ${
     spec.secondary
-      ? `<tr><td align="center" style="background:${C.ivory};padding:8px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${C.muted};text-align:center;">${spec.secondary}</td></tr>`
+      ? `<tr><td align="center" style="background:${C.ivory};padding:12px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${C.muted};text-align:center;">${spec.secondary}</td></tr>`
       : ""
   }
+  ${showCollections ? collectionsBlock(collections, sectionEyebrow) : ""}
   ${offer ? offerCodeBlock(offer) : ""}
   ${primaryCta(escapeHtml(spec.cta), ctaHref, m.ship)}
   ${promptFooter(m)}
@@ -423,13 +605,20 @@ function buildHtml(m: Market, spec: FixSpec) {
 </body></html>`;
 }
 
-function buildText(m: Market, spec: FixSpec) {
+function buildText(m: Market, spec: FixSpec, collections: LiveCollection[]) {
   const offer = m.label === "NZ" ? spec.offerNz : spec.offerAu;
+  const colLines = collections.flatMap((c) => [
+    `${c.title}: ${c.why}`,
+    ...c.products.map((p) => `  - ${p.title} · ${p.priceLabel} · ${p.url}`),
+    `  Shop: ${c.url}`,
+    "",
+  ]);
   return [
     spec.headline.replace(/<[^>]+>/g, ""),
     "",
     spec.support.replace(/&amp;/g, "&"),
     "",
+    ...colLines,
     ...(offer
       ? [`Use code ${offer.code} · ${offer.percentLabel}`, offer.detail, ""]
       : []),
@@ -445,19 +634,26 @@ function buildText(m: Market, spec: FixSpec) {
 
 function classifyHtml(html: string, m: Market) {
   const hasEach = html.includes("{{#each items}}");
-  const hardcodedHandles = [...html.matchAll(/\/products\/([a-z0-9-]+)/gi)].map(
+  const productHandles = [...html.matchAll(/\/products\/([a-z0-9-]+)/gi)].map(
     (x) => x[1].toLowerCase(),
   );
-  const uniquePaths = [...new Set(hardcodedHandles)];
+  const collectionHandles = [...html.matchAll(/\/collections\/([a-z0-9-]+)/gi)]
+    .map((x) => x[1].toLowerCase())
+    .filter((h) => h !== "all");
+  const uniqueProducts = [...new Set(productHandles)];
+  const uniqueCollections = [...new Set(collectionHandles)];
   const hasForeignDomain =
     m.label === "NZ"
       ? /alphamenslab\.com\.au/i.test(html)
       : /alphamenslab\.co\.nz/i.test(html);
+  const magteinOnlyHero =
+    uniqueProducts.length === 1 && uniqueProducts[0] === "magnesium";
   return {
     hasEach,
-    hardcodedHandles: uniquePaths,
+    uniqueProducts,
+    uniqueCollections,
     hasForeignDomain,
-    hasPinnedSku: uniquePaths.length > 0,
+    magteinOnlyHero,
   };
 }
 
@@ -481,10 +677,34 @@ async function main() {
     [`${MATCHA_PREFIX}%`],
   );
 
+  const catalogCache = new Map<
+    string,
+    { welcome: LiveCollection[]; winback: LiveCollection[] }
+  >();
+  for (const m of selected) {
+    const welcome = await fetchLiveCollections(m, m.welcomeHandles, 3);
+    const winback = await fetchLiveCollections(m, m.winbackHandles, 3);
+    catalogCache.set(m.label, { welcome, winback });
+    console.error(
+      JSON.stringify({
+        fetched: m.label,
+        welcome: welcome.map((c) => ({
+          handle: c.handle,
+          products: c.products.map((p) => p.handle),
+        })),
+        winback: winback.map((c) => ({
+          handle: c.handle,
+          products: c.products.map((p) => p.handle),
+        })),
+      }),
+    );
+  }
+
   const updated: Array<Record<string, unknown>> = [];
   const failures: string[] = [];
 
   for (const m of selected) {
+    const catalog = catalogCache.get(m.label)!;
     for (const spec of specsFor(m)) {
       const name = `${m.label} · ${spec.nameSuffix}`;
       const { rows } = await pool.query(
@@ -498,32 +718,67 @@ async function main() {
         continue;
       }
 
+      const collections =
+        spec.mode === "welcome_collections"
+          ? catalog.welcome
+          : spec.mode === "winback_hybrid"
+            ? catalog.winback
+            : [];
+
       const offer = m.label === "NZ" ? spec.offerNz : spec.offerAu;
       const preview = (
         offer
           ? `Use code ${offer.code} for ${offer.percentLabel}.`
           : spec.preview
       ).replaceAll("__SHIP__", m.ship);
-      const html = buildHtml(m, spec);
-      const text = buildText(m, spec);
+      const html = buildHtml(m, spec, collections);
+      const text = buildText(m, spec, collections);
       const check = classifyHtml(html, m);
 
-      if (check.hasPinnedSku) {
-        failures.push(
-          `${name}: hardcoded /products/{handle}=${check.hardcodedHandles.join(",")}`,
-        );
-      }
-      if (spec.mode === "items" && !check.hasEach) {
-        failures.push(`${name}: expected {{#each items}}`);
-      }
-      if (spec.mode === "none" && check.hasEach) {
-        failures.push(`${name}: Welcome must not include items block`);
-      }
-      if (check.hasForeignDomain) {
+      if (check.magteinOnlyHero)
+        failures.push(`${name}: Magtein-only product hero`);
+      if (check.hasForeignDomain)
         failures.push(`${name}: store isolation broken`);
-      }
-      if (!html.includes("#17263B") || !html.includes("#E1C795")) {
+      if (!html.includes("#17263B") || !html.includes("#E1C795"))
         failures.push(`${name}: Prompt v4 colours missing`);
+      if (spec.mode === "items" && !check.hasEach)
+        failures.push(`${name}: expected {{#each items}}`);
+      if (spec.mode === "items" && check.uniqueProducts.length > 0)
+        failures.push(
+          `${name}: FP/RP must not hardcode /products/ (got ${check.uniqueProducts.join(",")})`,
+        );
+      if (spec.mode === "welcome_collections") {
+        if (check.hasEach)
+          failures.push(`${name}: Welcome must not use items block`);
+        if (check.uniqueCollections.length < 2)
+          failures.push(
+            `${name}: Welcome needs ≥2 collections (got ${check.uniqueCollections.join(",")})`,
+          );
+        if (check.uniqueProducts.length < 4)
+          failures.push(
+            `${name}: Welcome needs multiple products under collections`,
+          );
+      }
+      if (spec.mode === "winback_hybrid") {
+        if (!check.hasEach)
+          failures.push(`${name}: Win-back needs {{#each items}}`);
+        if (check.uniqueCollections.length < 1)
+          failures.push(`${name}: Win-back needs ≥1 collection`);
+        if (check.uniqueProducts.length < 2)
+          failures.push(`${name}: Win-back collections need products`);
+      }
+
+      const allowed = new Set(
+        [...catalog.welcome, ...catalog.winback].flatMap((c) =>
+          c.products.map((p) => p.handle),
+        ),
+      );
+      for (const h of check.uniqueProducts) {
+        if (!allowed.has(h) && spec.mode !== "items") {
+          failures.push(
+            `${name}: product handle ${h} not in live fetch for ${m.label}`,
+          );
+        }
       }
 
       if (!dryRun) {
@@ -553,7 +808,7 @@ async function main() {
       const wrapped = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${name}</title>
 <style>body{margin:0;background:#D8CFC2;font-family:Arial,Helvetica,sans-serif}.meta{padding:12px 16px;background:#111;color:#fff;font-size:13px;line-height:1.45}.frame{width:600px;max-width:600px;margin:16px auto}</style>
 </head><body>
-<div class="meta"><strong>${name}</strong> · ${rows[0].id} · no pinned SKUs · Prompt v4<br>Subject: ${spec.subject}<br>Preview: ${preview}<br>Mode: ${spec.mode}</div>
+<div class="meta"><strong>${name}</strong> · ${rows[0].id} · collections EDM · Prompt v4<br>Subject: ${spec.subject}<br>Preview: ${preview}<br>Mode: ${spec.mode}<br>Collections: ${collections.map((c) => c.handle).join(", ") || "—"}</div>
 <div class="frame" id="email-frame">${rendered}</div>
 </body></html>`;
       fs.writeFileSync(path.join(OUT, `${slug}.html`), wrapped);
@@ -562,8 +817,9 @@ async function main() {
         name,
         id: rows[0].id,
         mode: spec.mode,
+        collections: collections.map((c) => c.handle),
+        products: check.uniqueProducts,
         hasEach: check.hasEach,
-        hardcodedHandles: check.hardcodedHandles,
         dryRun,
       });
     }
@@ -585,13 +841,24 @@ async function main() {
     const html = String(r.html_content ?? "");
     const c = classifyHtml(html, m);
     let status = "OK";
-    if (c.hasPinnedSku) status = "FAIL_PINNED_SKU";
+    if (c.magteinOnlyHero) status = "FAIL_MAGTEIN_ONLY";
     if (c.hasForeignDomain) status = "FAIL_ISOLATION";
+    if (
+      /Welcome #/.test(String(r.name)) &&
+      (c.uniqueCollections.length < 2 || c.uniqueProducts.length < 4)
+    )
+      status = "FAIL_WELCOME_COLLECTIONS";
+    if (
+      /Win-back #/.test(String(r.name)) &&
+      (!c.hasEach || c.uniqueCollections.length < 1)
+    )
+      status = "FAIL_WINBACK_HYBRID";
     return {
       name: r.name,
       status,
       hasEach: c.hasEach,
-      hardcodedHandles: c.hardcodedHandles,
+      products: c.uniqueProducts,
+      collections: c.uniqueCollections,
       foreignDomain: c.hasForeignDomain,
     };
   });
@@ -611,11 +878,10 @@ async function main() {
       return { name: r.name, codes: [...new Set(codes)] };
     });
 
-  const pinnedCount = audit.filter((a) => a.hardcodedHandles.length > 0).length;
   const report = {
     dryRun,
     design:
-      "No pinned SKUs. Welcome=brand+collections CTA. Win-back/FP/RP/cart=dynamic items. Sunset=no product block.",
+      "Welcome=2–3 live collections (why+products). Win-back=last-order items + 1–2 collections. Cart/FP/RP=dynamic items only.",
     updatedCount: updated.length,
     failures,
     matchaBefore: matchaBefore[0],
@@ -625,14 +891,11 @@ async function main() {
     updated,
     audit,
     codesCheck,
-    pinnedSkuTemplateCount: pinnedCount,
     failCount: audit.filter((a) => a.status !== "OK").length,
   };
 
   console.log(JSON.stringify(report, null, 2));
-  if (failures.length || report.failCount > 0 || pinnedCount > 0) {
-    process.exitCode = 1;
-  }
+  if (failures.length || report.failCount > 0) process.exitCode = 1;
 }
 
 main().catch((err) => {

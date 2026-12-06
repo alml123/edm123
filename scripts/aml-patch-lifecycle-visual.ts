@@ -3,6 +3,10 @@
  * (deep-blue hero #17263B / ivory #F8F5EF / gold #E1C795, white masthead,
  * centered 600px, horizontal footer nav, visible Unsubscribe button).
  * Does not flip delivery/flow status. Use --market=NZ|AU.
+ *
+ * Welcome / Win-back collection EDMs (live storefront collections + why +
+ * products) are owned by `scripts/aml-fix-hardcoded-products.ts` — this
+ * patch skips those kinds so it cannot wipe curated collection blocks.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -548,6 +552,14 @@ async function main() {
 
   for (const m of selected) {
     for (const spec of specs) {
+      // Collection EDMs for Welcome/Win-back: live products under curated
+      // collections — maintained by aml-fix-hardcoded-products.ts only.
+      if (spec.kind === "welcome" || spec.kind === "winback") {
+        console.error(
+          `skip ${m.label} · ${spec.nameSuffix} (use scripts/aml-fix-hardcoded-products.ts)`,
+        );
+        continue;
+      }
       const name = `${m.label} · ${spec.nameSuffix}`;
       const { rows } = await pool.query(
         `SELECT id, name FROM email_template
