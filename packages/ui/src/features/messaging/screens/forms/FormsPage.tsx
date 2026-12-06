@@ -76,8 +76,7 @@ const copy = {
     noForms:
       "No sign-up forms yet. Create one to replace the storefront pop-up.",
     createFailed: "Failed to create form",
-    deleteConfirm: (name: string) =>
-      `Delete "${name}"? This cannot be undone.`,
+    deleteConfirm: (name: string) => `Delete "${name}"? This cannot be undone.`,
     formDeleted: "Form deleted",
     deleteFailed: "Failed to delete form",
   },
@@ -109,9 +108,7 @@ export default function FormsPage() {
       const id = created.signup_form?.id;
       if (id) router.push(`/messaging/forms/${id}`);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.createFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.createFailed);
     }
   }
 
@@ -122,9 +119,7 @@ export default function FormsPage() {
       await deleteForm.mutateAsync(form.id);
       toast.success(t.formDeleted);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.deleteFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.deleteFailed);
     }
   }
 

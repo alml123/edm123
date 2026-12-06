@@ -1,8 +1,4 @@
-import {
-  getPool,
-  getMessagingService,
-  resolveStoreId,
-} from "@ermes/db";
+import { getPool, getMessagingService, resolveStoreId } from "@ermes/db";
 import type { ShopifyClient, Json } from "./client.js";
 import {
   transaction,

@@ -108,7 +108,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const t = useCallback(
-    (key: MessageKey) => messages[locale][key] ?? messages.en[key] ?? String(key),
+    (key: MessageKey) =>
+      messages[locale][key] ?? messages.en[key] ?? String(key),
     [locale],
   );
 

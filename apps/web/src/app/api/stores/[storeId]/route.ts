@@ -6,10 +6,7 @@ import {
   saveStoreMerchant,
   setStoreDeliveryEnabled,
 } from "@ermes/db";
-import {
-  connectShopifyStore,
-  setStoreConnectorEnabled,
-} from "@ermes/shopify";
+import { connectShopifyStore, setStoreConnectorEnabled } from "@ermes/shopify";
 import { authenticateBrowser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";

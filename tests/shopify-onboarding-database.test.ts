@@ -181,7 +181,7 @@ test(
           throw new Error("must not request");
         },
       ),
-      /linked to one store/,
+      /legacy setup path updates the primary store only/,
     );
     assert.equal(requests, 0);
     assert.deepEqual(await installationRow(), after);

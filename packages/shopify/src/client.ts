@@ -1,10 +1,6 @@
 import { createHash } from "node:crypto";
 import { unseal } from "@ermes/core/secret-box";
-import {
-  installationRow,
-  storeRow,
-  storeRowByShopDomain,
-} from "@ermes/db";
+import { installationRow, storeRow, storeRowByShopDomain } from "@ermes/db";
 
 export type Json = Record<string, any>;
 export interface ShopifyCredentials {
@@ -16,10 +12,7 @@ export const API_VERSION = "2026-07";
 export const READ_SCOPES = ["read_orders", "read_customers", "read_products"];
 const tokenCache = new Map<string, { value: string; expiresAt: number }>();
 
-function readSealed(
-  credentials: Record<string, string>,
-  key: string,
-): string {
+function readSealed(credentials: Record<string, string>, key: string): string {
   return credentials[key] ? unseal(credentials[key], key) : "";
 }
 

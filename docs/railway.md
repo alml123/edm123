@@ -4,11 +4,11 @@
 
 ## 服务拓扑
 
-| Service | Dockerfile | 作用 |
-| --- | --- | --- |
-| `Postgres` | Railway plugin | `DATABASE_URL` |
-| `web` | `Dockerfile.web` | Next.js + 启动时迁移 |
-| `worker` | `Dockerfile.worker` | 同步 / 发信队列 |
+| Service    | Dockerfile          | 作用                 |
+| ---------- | ------------------- | -------------------- |
+| `Postgres` | Railway plugin      | `DATABASE_URL`       |
+| `web`      | `Dockerfile.web`    | Next.js + 启动时迁移 |
+| `worker`   | `Dockerfile.worker` | 同步 / 发信队列      |
 
 根目录 `railway.toml` 默认指向 `Dockerfile.web`。worker 服务在 Railway 上将  
 `RAILWAY_DOCKERFILE_PATH=Dockerfile.worker`（或 UI 里选 Dockerfile.worker）。

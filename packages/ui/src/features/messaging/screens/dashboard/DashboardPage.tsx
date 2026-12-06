@@ -61,10 +61,7 @@ import {
   useEmailEvents,
   useEmailSubscribers,
 } from "../../use-admin";
-import {
-  useDocumentLocale,
-  type UiLocale,
-} from "../../use-document-locale";
+import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
 
 const rangeOptions = [7, 30, 90] as const;
 const emptyCounts: DeliverabilityCounts = {
@@ -101,8 +98,7 @@ const copy = {
     trendFootnote:
       "。计数按事件类型去重；所有比率以已发送为分母。打开与点击仅供参考，因邮件客户端可能拦截或预取追踪像素。",
     loadingTrend: "加载送达趋势",
-    noActivity: (days: number) =>
-      `近 ${days} 天没有送达或退订活动。`,
+    noActivity: (days: number) => `近 ${days} 天没有送达或退订活动。`,
     profiles: "资料库",
     activeSubscribers: "有效订阅者",
     flows: "自动化",
@@ -215,9 +211,7 @@ export default function DashboardPage() {
       const result = await downloadMessagingDesigns();
       toast.success(t.downloaded(result.templateCount, result.formCount));
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.downloadFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.downloadFailed);
     } finally {
       setIsDownloadingDesigns(false);
     }
@@ -281,11 +275,7 @@ export default function DashboardPage() {
           value={metricValue(analytics.isPending, totals?.sent)}
         />
         <MetricCard
-          detail={rateDetail(
-            analytics.isPending,
-            totals?.delivery_rate,
-            t,
-          )}
+          detail={rateDetail(analytics.isPending, totals?.delivery_rate, t)}
           icon={<CheckCircle2 className="size-4 text-emerald-600" />}
           label={t.delivered}
           value={metricValue(analytics.isPending, totals?.delivered)}
@@ -309,21 +299,13 @@ export default function DashboardPage() {
           value={metricValue(analytics.isPending, totals?.bounced)}
         />
         <MetricCard
-          detail={rateDetail(
-            analytics.isPending,
-            totals?.complaint_rate,
-            t,
-          )}
+          detail={rateDetail(analytics.isPending, totals?.complaint_rate, t)}
           icon={<ShieldAlert className="size-4 text-orange-600" />}
           label={t.complained}
           value={metricValue(analytics.isPending, totals?.complained)}
         />
         <MetricCard
-          detail={rateDetail(
-            analytics.isPending,
-            totals?.unsubscribe_rate,
-            t,
-          )}
+          detail={rateDetail(analytics.isPending, totals?.unsubscribe_rate, t)}
           icon={<UserMinus className="size-4 text-muted-foreground" />}
           label={t.unsubscribed}
           value={metricValue(analytics.isPending, totals?.unsubscribed)}
@@ -659,14 +641,8 @@ function metricValue(loading: boolean, value: number | undefined) {
   return loading ? "…" : formatCount(value ?? 0);
 }
 
-function rateDetail(
-  loading: boolean,
-  rate: number | undefined,
-  t: DashCopy,
-) {
-  return loading
-    ? t.calculating
-    : `${formatRate(rate ?? 0)} ${t.ofSent}`;
+function rateDetail(loading: boolean, rate: number | undefined, t: DashCopy) {
+  return loading ? t.calculating : `${formatRate(rate ?? 0)} ${t.ofSent}`;
 }
 
 function formatCount(value: number) {

@@ -140,9 +140,7 @@ export default function RuntimePage() {
       setDraftOverride(null);
       toast.success(t.settingsSaved);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.couldNotSave,
-      );
+      toast.error(error instanceof Error ? error.message : t.couldNotSave);
     }
   };
 
@@ -330,10 +328,7 @@ export default function RuntimePage() {
                   : t.notConfigured
               }
             />
-            <SettingRow
-              label={t.appUrl}
-              value={data?.env.app_url ?? t.unset}
-            />
+            <SettingRow label={t.appUrl} value={data?.env.app_url ?? t.unset} />
             <SettingRow
               label={t.lastEvent}
               value={formatRecordDate(lastEvent?.received_at, t.none)}

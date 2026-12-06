@@ -117,12 +117,9 @@ const copy = {
     testFailed: "测试触发失败",
     installConfirm:
       "创建缺失的入门流程，并为现有入门草稿应用标准安全排除？邮件步骤仍保持停用，不会发送。",
-    startersCreated: (n: number) =>
-      `已创建 ${n} 个入门流程草稿`,
-    legacyRetired: (n: number) =>
-      `已停用 ${n} 个旧版购后流程`,
-    startersUpdated: (n: number) =>
-      `已为 ${n} 个入门流程更新安全排除`,
+    startersCreated: (n: number) => `已创建 ${n} 个入门流程草稿`,
+    legacyRetired: (n: number) => `已停用 ${n} 个旧版购后流程`,
+    startersUpdated: (n: number) => `已为 ${n} 个入门流程更新安全排除`,
     alreadyInstalled: "所有入门流程均已安装",
     legacyRetained:
       "仍保留处于启用状态的旧版购后流程；发布合并流程后请停用它们。",
@@ -337,9 +334,7 @@ export default function FlowsPage() {
       await testTrigger.mutateAsync({ email: testEmail, flow_id: testFlowId });
       toast.success(t.testQueued);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.testFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.testFailed);
     }
   }
 
@@ -367,9 +362,7 @@ export default function FlowsPage() {
         toast.warning(t.legacyRetained);
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t.installFailed,
-      );
+      toast.error(error instanceof Error ? error.message : t.installFailed);
     }
   }
 
