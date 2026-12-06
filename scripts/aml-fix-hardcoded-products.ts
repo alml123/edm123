@@ -1,14 +1,14 @@
 /**
  * NZ+AU lifecycle product/collection alignment (top ecommerce EDM pattern).
  *
- * Welcome: 2–3 curated COLLECTIONS — name + why blurb + live products under each
- *   (fetched from storefront collections API; never a Magtein/triad hero email).
- * Win-back: {{#each items}} when last-order present + 1–2 collection recs with
- *   why + products underneath.
+ * Welcome: {{#each recommended_collections}} — send-time rules/goal merchandising
+ *   (worker enrichPersonalizationContext). Preview samples use live storefront.
+ * Win-back: {{#each items}} last-order (send-time Shopify/commerce lookup) +
+ *   {{#each recommended_collections}} affinity recs excluding purchased SKUs.
  * Cart / checkout / FP / Replenishment: cart/order dynamic items only.
  * Sunset: no product block.
  *
- * Product URLs/images/prices are pulled live per store — not invented.
+ * Product URLs/images/prices come from live storefront / order payload — not invented.
  * Prompt v4 colours + NZ/AU hard isolation + codes unchanged.
  *
  *   DATABASE_URL=… ERMES_ENCRYPTION_KEY=… npx tsx scripts/aml-fix-hardcoded-products.ts
@@ -304,66 +304,55 @@ function itemsBlock() {
   </tr>`;
 }
 
-function collectionsBlock(
-  collections: LiveCollection[],
-  sectionEyebrow: string,
-) {
-  const sections = collections
-    .map((col) => {
-      const rows = col.products
-        .map((p, idx) => {
-          const border =
-            idx < col.products.length - 1
-              ? `border-bottom:1px solid ${C.divider};`
-              : "";
-          return `<tr>
-          <td width="72" valign="middle" align="center" style="padding:14px 12px 14px 16px;width:72px;text-align:center;${border}">
-            <a href="${escapeHtml(p.url)}" style="text-decoration:none;"><img src="${escapeHtml(p.image)}" width="56" height="56" alt="${escapeHtml(p.title)}" style="display:block;width:56px;height:56px;object-fit:contain;border:0;margin:0 auto;background:${C.white};" /></a>
-          </td>
-          <td valign="middle" align="left" style="padding:14px 8px;text-align:left;${border}">
-            <p style="margin:0 0 4px 0;font-size:14px;line-height:1.35;color:${C.navy};font-weight:700;"><a href="${escapeHtml(p.url)}" style="color:${C.navy};text-decoration:none;">${escapeHtml(p.title)}</a></p>
-            <p style="margin:0;font-size:12px;color:${C.muted};">${escapeHtml(p.priceLabel)}</p>
-          </td>
-          <td width="72" valign="middle" align="right" style="padding:14px 16px 14px 0;text-align:right;${border}">
-            <a href="${escapeHtml(p.url)}" style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;">View</a>
-          </td>
-        </tr>`;
-        })
-        .join("");
-      return `<tr>
-    <td align="center" style="background:${C.ivory};padding:16px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
-      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
-        <tr>
-          <td align="left" style="padding:18px 16px 6px 16px;text-align:left;">
-            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:8px;">${escapeHtml(col.title)}</div>
-            <p style="margin:0 0 4px 0;font-size:13px;line-height:1.5;color:${C.muted};">${escapeHtml(col.why)}</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
-              ${rows}
-            </table>
-          </td>
-        </tr>
-        <tr>
-          <td align="center" style="padding:12px 16px 18px 16px;text-align:center;">
-            <a href="${escapeHtml(col.url)}" style="display:inline-block;padding:11px 18px;border:1px solid ${C.navy};font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${C.navy};text-decoration:none;">Shop ${escapeHtml(col.title)}&nbsp;&rarr;</a>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>`;
-    })
-    .join("");
-
-  return `<tr>
+/** Send-time Handlebars block — filled by worker enrichPersonalizationContext. */
+function collectionsBlockDynamic(sectionEyebrow: string) {
+  return `{{#if recommended_collections.[0]}}
+<tr>
     <td align="center" style="background:${C.ivory};padding:20px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
       <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:4px;">${escapeHtml(sectionEyebrow)}</div>
       <p style="margin:0;font-size:13px;line-height:1.45;color:${C.muted};">Science-led formulas. Clear labels. Premium sourcing.</p>
     </td>
   </tr>
-  ${sections}`;
+{{#each recommended_collections}}
+<tr>
+    <td align="center" style="background:${C.ivory};padding:16px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
+      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
+        <tr>
+          <td align="left" style="padding:18px 16px 6px 16px;text-align:left;">
+            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:8px;">{{title}}</div>
+            <p style="margin:0 0 4px 0;font-size:13px;line-height:1.5;color:${C.muted};">{{why}}</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:0;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+              {{#each products}}
+              <tr>
+          <td width="72" valign="middle" align="center" style="padding:14px 12px 14px 16px;width:72px;text-align:center;border-bottom:1px solid ${C.divider};">
+            <a href="{{url}}" style="text-decoration:none;"><img src="{{image}}" width="56" height="56" alt="{{title}}" style="display:block;width:56px;height:56px;object-fit:contain;border:0;margin:0 auto;background:${C.white};" /></a>
+          </td>
+          <td valign="middle" align="left" style="padding:14px 8px;text-align:left;border-bottom:1px solid ${C.divider};">
+            <p style="margin:0 0 4px 0;font-size:14px;line-height:1.35;color:${C.navy};font-weight:700;"><a href="{{url}}" style="color:${C.navy};text-decoration:none;">{{title}}</a></p>
+            <p style="margin:0;font-size:12px;color:${C.muted};">{{priceLabel}}</p>
+          </td>
+          <td width="72" valign="middle" align="right" style="padding:14px 16px 14px 0;text-align:right;border-bottom:1px solid ${C.divider};">
+            <a href="{{url}}" style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;">View</a>
+          </td>
+        </tr>
+              {{/each}}
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" style="padding:12px 16px 18px 16px;text-align:center;">
+            <a href="{{url}}" style="display:inline-block;padding:11px 18px;border:1px solid ${C.navy};font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${C.navy};text-decoration:none;">Shop {{title}}&nbsp;&rarr;</a>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+{{/each}}
+{{/if}}`;
 }
 
 function offerCodeBlock(offer: {
@@ -564,7 +553,7 @@ function specsFor(m: Market): FixSpec[] {
   ];
 }
 
-function buildHtml(m: Market, spec: FixSpec, collections: LiveCollection[]) {
+function buildHtml(m: Market, spec: FixSpec) {
   const offer = m.label === "NZ" ? spec.offerNz : spec.offerAu;
   const ctaHref = `${m.domain}${spec.path}`;
   const showItems = spec.mode === "items" || spec.mode === "winback_hybrid";
@@ -596,7 +585,7 @@ function buildHtml(m: Market, spec: FixSpec, collections: LiveCollection[]) {
       ? `<tr><td align="center" style="background:${C.ivory};padding:12px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${C.muted};text-align:center;">${spec.secondary}</td></tr>`
       : ""
   }
-  ${showCollections ? collectionsBlock(collections, sectionEyebrow) : ""}
+  ${showCollections ? collectionsBlockDynamic(sectionEyebrow) : ""}
   ${offer ? offerCodeBlock(offer) : ""}
   ${primaryCta(escapeHtml(spec.cta), ctaHref, m.ship)}
   ${promptFooter(m)}
@@ -605,20 +594,28 @@ function buildHtml(m: Market, spec: FixSpec, collections: LiveCollection[]) {
 </body></html>`;
 }
 
-function buildText(m: Market, spec: FixSpec, collections: LiveCollection[]) {
+function buildText(m: Market, spec: FixSpec) {
   const offer = m.label === "NZ" ? spec.offerNz : spec.offerAu;
-  const colLines = collections.flatMap((c) => [
-    `${c.title}: ${c.why}`,
-    ...c.products.map((p) => `  - ${p.title} · ${p.priceLabel} · ${p.url}`),
-    `  Shop: ${c.url}`,
-    "",
-  ]);
+  const dynamicCols =
+    spec.mode === "welcome_collections" || spec.mode === "winback_hybrid"
+      ? [
+          "{{#each recommended_collections}}",
+          "{{title}}: {{why}}",
+          "{{#each products}}  - {{title}} · {{priceLabel}} · {{url}}{{/each}}",
+          "  Shop: {{url}}",
+          "{{/each}}",
+          "",
+        ]
+      : [];
   return [
     spec.headline.replace(/<[^>]+>/g, ""),
     "",
     spec.support.replace(/&amp;/g, "&"),
     "",
-    ...colLines,
+    ...(spec.mode === "items" || spec.mode === "winback_hybrid"
+      ? ["{{#each items}}", "- {{title}} x{{quantity}}", "{{/each}}", ""]
+      : []),
+    ...dynamicCols,
     ...(offer
       ? [`Use code ${offer.code} · ${offer.percentLabel}`, offer.detail, ""]
       : []),
@@ -634,6 +631,9 @@ function buildText(m: Market, spec: FixSpec, collections: LiveCollection[]) {
 
 function classifyHtml(html: string, m: Market) {
   const hasEach = html.includes("{{#each items}}");
+  const hasRecommendedCollections = html.includes(
+    "{{#each recommended_collections}}",
+  );
   const productHandles = [...html.matchAll(/\/products\/([a-z0-9-]+)/gi)].map(
     (x) => x[1].toLowerCase(),
   );
@@ -650,6 +650,7 @@ function classifyHtml(html: string, m: Market) {
     uniqueProducts.length === 1 && uniqueProducts[0] === "magnesium";
   return {
     hasEach,
+    hasRecommendedCollections,
     uniqueProducts,
     uniqueCollections,
     hasForeignDomain,
@@ -731,8 +732,8 @@ async function main() {
           ? `Use code ${offer.code} for ${offer.percentLabel}.`
           : spec.preview
       ).replaceAll("__SHIP__", m.ship);
-      const html = buildHtml(m, spec, collections);
-      const text = buildText(m, spec, collections);
+      const html = buildHtml(m, spec);
+      const text = buildText(m, spec);
       const check = classifyHtml(html, m);
 
       if (check.magteinOnlyHero)
@@ -750,35 +751,26 @@ async function main() {
       if (spec.mode === "welcome_collections") {
         if (check.hasEach)
           failures.push(`${name}: Welcome must not use items block`);
-        if (check.uniqueCollections.length < 2)
+        if (!check.hasRecommendedCollections)
           failures.push(
-            `${name}: Welcome needs ≥2 collections (got ${check.uniqueCollections.join(",")})`,
+            `${name}: Welcome needs {{#each recommended_collections}}`,
           );
-        if (check.uniqueProducts.length < 4)
+        if (check.uniqueProducts.length > 0)
           failures.push(
-            `${name}: Welcome needs multiple products under collections`,
+            `${name}: Welcome must not hardcode /products/ (got ${check.uniqueProducts.join(",")})`,
           );
       }
       if (spec.mode === "winback_hybrid") {
         if (!check.hasEach)
           failures.push(`${name}: Win-back needs {{#each items}}`);
-        if (check.uniqueCollections.length < 1)
-          failures.push(`${name}: Win-back needs ≥1 collection`);
-        if (check.uniqueProducts.length < 2)
-          failures.push(`${name}: Win-back collections need products`);
-      }
-
-      const allowed = new Set(
-        [...catalog.welcome, ...catalog.winback].flatMap((c) =>
-          c.products.map((p) => p.handle),
-        ),
-      );
-      for (const h of check.uniqueProducts) {
-        if (!allowed.has(h) && spec.mode !== "items") {
+        if (!check.hasRecommendedCollections)
           failures.push(
-            `${name}: product handle ${h} not in live fetch for ${m.label}`,
+            `${name}: Win-back needs {{#each recommended_collections}}`,
           );
-        }
+        if (check.uniqueProducts.length > 0)
+          failures.push(
+            `${name}: Win-back must not hardcode /products/ outside merge tags (got ${check.uniqueProducts.join(",")})`,
+          );
       }
 
       if (!dryRun) {
@@ -792,6 +784,28 @@ async function main() {
         });
       }
 
+      const sampleItems =
+        spec.mode === "winback_hybrid"
+          ? [
+              {
+                ...m.sampleItems[0],
+                title: "N-ACETYL L-CYSTEINE (NAC)",
+                handle: "nac",
+                product_url: `${m.domain}/products/nac`,
+                sku: "ALMLNAC",
+              },
+            ]
+          : m.sampleItems;
+      // Preview: simulate send-time enrichment with live catalog + exclude purchased.
+      const previewCollections =
+        spec.mode === "winback_hybrid"
+          ? collections
+              .map((col) => ({
+                ...col,
+                products: col.products.filter((p) => p.handle !== "nac"),
+              }))
+              .filter((col) => col.products.length > 0)
+          : collections;
       const ctx: Record<string, unknown> = {
         first_name: "Alex",
         unsubscribe_url: `${m.domain}/account`,
@@ -801,14 +815,33 @@ async function main() {
         email_logo_url: m.logoUrl,
         currency: m.currencyNote,
         checkout_url: `${m.domain}/cart`,
-        items: m.sampleItems,
+        items: sampleItems,
+        recommended_collections: previewCollections,
       };
       const rendered = renderHandlebarsTemplate(html, ctx);
+      const renderedCheck = classifyHtml(rendered, m);
+      if (
+        (spec.mode === "welcome_collections" ||
+          spec.mode === "winback_hybrid") &&
+        renderedCheck.uniqueProducts.length < 2
+      ) {
+        failures.push(
+          `${name}: preview render produced <2 products (enrichment sample)`,
+        );
+      }
+      if (
+        spec.mode === "winback_hybrid" &&
+        renderedCheck.uniqueProducts.includes("nac")
+      ) {
+        failures.push(
+          `${name}: purchased SKU nac still appears in recommended rows`,
+        );
+      }
       const slug = `${m.label}-${spec.nameSuffix.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
       const wrapped = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${name}</title>
 <style>body{margin:0;background:#D8CFC2;font-family:Arial,Helvetica,sans-serif}.meta{padding:12px 16px;background:#111;color:#fff;font-size:13px;line-height:1.45}.frame{width:600px;max-width:600px;margin:16px auto}</style>
 </head><body>
-<div class="meta"><strong>${name}</strong> · ${rows[0].id} · collections EDM · Prompt v4<br>Subject: ${spec.subject}<br>Preview: ${preview}<br>Mode: ${spec.mode}<br>Collections: ${collections.map((c) => c.handle).join(", ") || "—"}</div>
+<div class="meta"><strong>${name}</strong> · ${rows[0].id} · send-time personalization · Prompt v4<br>Subject: ${spec.subject}<br>Preview: ${preview}<br>Mode: ${spec.mode}<br>Sample collections: ${previewCollections.map((c) => c.handle).join(", ") || "—"}</div>
 <div class="frame" id="email-frame">${rendered}</div>
 </body></html>`;
       fs.writeFileSync(path.join(OUT, `${slug}.html`), wrapped);
@@ -817,9 +850,11 @@ async function main() {
         name,
         id: rows[0].id,
         mode: spec.mode,
-        collections: collections.map((c) => c.handle),
-        products: check.uniqueProducts,
+        collections: previewCollections.map((c) => c.handle),
+        templateHardcodedProducts: check.uniqueProducts,
+        previewProducts: renderedCheck.uniqueProducts,
         hasEach: check.hasEach,
+        hasRecommendedCollections: check.hasRecommendedCollections,
         dryRun,
       });
     }
@@ -845,18 +880,21 @@ async function main() {
     if (c.hasForeignDomain) status = "FAIL_ISOLATION";
     if (
       /Welcome #/.test(String(r.name)) &&
-      (c.uniqueCollections.length < 2 || c.uniqueProducts.length < 4)
+      (!c.hasRecommendedCollections || c.uniqueProducts.length > 0)
     )
-      status = "FAIL_WELCOME_COLLECTIONS";
+      status = "FAIL_WELCOME_PERSONALIZATION";
     if (
       /Win-back #/.test(String(r.name)) &&
-      (!c.hasEach || c.uniqueCollections.length < 1)
+      (!c.hasEach ||
+        !c.hasRecommendedCollections ||
+        c.uniqueProducts.length > 0)
     )
-      status = "FAIL_WINBACK_HYBRID";
+      status = "FAIL_WINBACK_PERSONALIZATION";
     return {
       name: r.name,
       status,
       hasEach: c.hasEach,
+      hasRecommendedCollections: c.hasRecommendedCollections,
       products: c.uniqueProducts,
       collections: c.uniqueCollections,
       foreignDomain: c.hasForeignDomain,
@@ -881,7 +919,7 @@ async function main() {
   const report = {
     dryRun,
     design:
-      "Welcome=2–3 live collections (why+products). Win-back=last-order items + 1–2 collections. Cart/FP/RP=dynamic items only.",
+      "Welcome/Win-back use send-time {{#each recommended_collections}} (+ Win-back {{#each items}}). Worker rules+affinity excludes purchased SKUs. Cart/FP/RP stay event-dynamic.",
     updatedCount: updated.length,
     failures,
     matchaBefore: matchaBefore[0],
