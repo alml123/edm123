@@ -27,6 +27,8 @@ export async function POST(request: NextRequest) {
         first_name:
           typeof body.first_name === "string" ? body.first_name : undefined,
         form_id: typeof body.form_id === "string" ? body.form_id : undefined,
+        goal: typeof body.goal === "string" ? body.goal : undefined,
+        shop: typeof body.shop === "string" ? body.shop : undefined,
         source: typeof body.source === "string" ? body.source : "popup",
       }),
     );

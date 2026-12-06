@@ -764,6 +764,11 @@ import { createCartRecovery } from "./cart-recovery.mjs";
     form.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
+      if (target.closest("[data-ermes-welcome-dismiss]")) {
+        event.preventDefault();
+        close(true, "dismissed_close");
+        return;
+      }
       if (
         target.closest(
           'button[type="submit"], button:not([type]), input[type="submit"]',
@@ -808,6 +813,9 @@ import { createCartRecovery } from "./cart-recovery.mjs";
       };
       try {
         const recoveryContext = await cartRecovery.signupContext();
+        const goal =
+          String(values.get("goal") || values.get("goals") || "").trim() ||
+          undefined;
         const response = await fetch(subscribeEndpoint, {
           body: JSON.stringify({
             ...recoveryContext,
@@ -820,6 +828,7 @@ import { createCartRecovery } from "./cart-recovery.mjs";
             consent: true,
             first_name:
               String(values.get("first_name") || "").trim() || undefined,
+            ...(goal ? { goal } : {}),
             form_id: signupForm.id,
             form_version_id: analyticsContext.form_version_id,
             page_path: analyticsContext.page_path,

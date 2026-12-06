@@ -1,4 +1,5 @@
-import { installationRow } from "@ermes/db";
+import { installationRow, resolveStoreId } from "@ermes/db";
+import { normalizePopupGoal } from "@ermes/core/recommendations";
 import {
   isDisposableEmail,
   isValidEmail,
@@ -15,6 +16,18 @@ import {
 export { newsletterSubscribeSchema };
 export type { NewsletterSubscribeInput };
 
+function goalProperties(rawGoal: string | undefined) {
+  const normalized = normalizePopupGoal(rawGoal);
+  if (!normalized) return {};
+  return {
+    goal: normalized.handle,
+    goal_label: normalized.label,
+    goal_value: normalized.value,
+    goals: [normalized.handle, normalized.label],
+    tags: [`goal:${normalized.value}`, normalized.label],
+  };
+}
+
 export async function subscribeToNewsletter(input: unknown) {
   const parsed = newsletterSubscribeSchema.safeParse(input);
   if (!parsed.success) {
@@ -25,6 +38,7 @@ export async function subscribeToNewsletter(input: unknown) {
   const firstName = validated.first_name?.trim() || undefined;
   const source = validated.source?.trim() || "popup";
   const formId = validated.form_id?.trim() || "";
+  const shop = validated.shop?.trim() || undefined;
 
   if (!email) {
     throw new HttpError("Email is required", 400);
@@ -33,18 +47,33 @@ export async function subscribeToNewsletter(input: unknown) {
     throw new HttpError("Please use a valid email address", 400);
   }
 
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    // Public popup path without shop stays on primary (AML NZ).
+    fallbackToPrimary: true,
+  });
+
   const service = getMessagingService();
   const subscribed = await service.subscribeWithStatus(email, {
     first_name: firstName,
+    store_id: storeId,
     properties: {
       ...(validated.consented_at
         ? { consented_at: validated.consented_at }
         : {}),
       signup_source: source,
+      ...(shop ? { shopify_shop: shop } : {}),
+      ...goalProperties(validated.goal),
     },
     source,
   });
   const subscriber = subscribed.subscriber;
+  const subscriberStoreId =
+    typeof subscriber.store_id === "string"
+      ? subscriber.store_id
+      : typeof subscriber.storeId === "string"
+        ? subscriber.storeId
+        : storeId;
 
   if (formId) {
     await service
@@ -58,6 +87,7 @@ export async function subscribeToNewsletter(input: unknown) {
       (await installationRow()).merchant?.storefrontUrl ??
       process.env.STOREFRONT_URL ??
       "https://example.com";
+    const goal = normalizePopupGoal(validated.goal);
     await service.triggerFlowsForEvent(
       "newsletter.subscribed",
       email,
@@ -69,7 +99,16 @@ export async function subscribeToNewsletter(input: unknown) {
         first_name: firstName ?? "",
         store_name: runtime.emailSenderName,
         store_url: storeUrl,
+        store_id: subscriberStoreId,
         subscribed_at: subscriber.subscribed_at,
+        ...(shop ? { shopify_shop: shop } : {}),
+        ...(goal
+          ? {
+              goal: goal.handle,
+              goal_label: goal.label,
+              goals: [goal.handle, goal.label],
+            }
+          : {}),
       },
       "marketing",
       `newsletter.subscribed:${String(subscriber.id)}:${String(subscriber.subscribed_at)}`,
@@ -83,6 +122,7 @@ export async function subscribeToNewsletter(input: unknown) {
       id: subscriber.id,
       subscribed: subscriber.subscribed,
       subscribed_at: subscriber.subscribed_at,
+      store_id: subscriberStoreId,
     },
     welcome_eligible: subscribed.welcomeEligible,
   };

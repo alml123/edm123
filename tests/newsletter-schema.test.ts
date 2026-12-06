@@ -28,3 +28,17 @@ test("newsletter consent timestamps still require an explicit timezone", () => {
     false,
   );
 });
+
+test("newsletter subscribe accepts popup goal + shop for NZ isolation", () => {
+  const parsed = newsletterSubscribeSchema.safeParse({
+    email: "popup-e2e@example.com",
+    goal: "Energy & Longevity",
+    shop: "alphamenslabnz.myshopify.com",
+    source: "aml-nz-popup",
+  });
+  assert.equal(parsed.success, true);
+  if (parsed.success) {
+    assert.equal(parsed.data.goal, "Energy & Longevity");
+    assert.equal(parsed.data.shop, "alphamenslabnz.myshopify.com");
+  }
+});
