@@ -2007,7 +2007,6 @@ export class MessagingService {
         storeId,
         lastAttemptAt: now,
         lastSource: input.source,
-        storeId,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -2067,7 +2066,6 @@ export class MessagingService {
         storeId,
         lastAttemptAt: now,
         lastSource: input.source,
-        storeId,
         updatedAt: now,
       })
       .onConflictDoUpdate({
