@@ -21,9 +21,9 @@ const AU = "store_9ed8cf180f344320b8366d1f5a4dfb46";
 const MATCHA_GUARD = "store_56";
 const FORM_NAME = "NZ · Welcome offer popup";
 
-/** Klaviyo-hosted lifestyle still used by the approved NZ popup reference. */
+/** NZ Shopify Files CDN copy of the approved Auckland lifestyle side image. */
 const SIDE_IMAGE =
-  "https://cdn.klaviyomail.com/company/Wt8iEu/images/c095d2f7-a924-4526-933d-94cd585b00a5.png";
+  "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/aml-nz-welcome-popup-side.png?v=1796592789";
 
 /** Compact modal width — reference Klaviyo popup, not a near-full-bleed card. */
 const POPUP_WIDTH = 680;
