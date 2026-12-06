@@ -10,7 +10,7 @@ import {
   Upload,
   Users,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 
@@ -54,6 +54,7 @@ import {
   useAdminCreate,
   useAdminDelete,
   useAdminPatch,
+  useDashboardStats,
   useEmailSubscribers,
 } from "../../use-admin";
 import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
@@ -66,6 +67,7 @@ interface SubscriberForm {
   last_name: string;
   subscription_source: string;
   subscribed: boolean;
+  tags: string;
 }
 
 const emptyForm: SubscriberForm = {
@@ -74,6 +76,7 @@ const emptyForm: SubscriberForm = {
   last_name: "",
   subscription_source: "",
   subscribed: true,
+  tags: "",
 };
 
 const copy = {
@@ -95,6 +98,8 @@ const copy = {
     source: "来源",
     status: "状态",
     tags: "标签",
+    tagsPlaceholder: "vip, newsletter, winback",
+    tagsHint: "用逗号分隔多个标签。",
     subscribed: "已订阅",
     actions: "操作",
     activity: "活动",
@@ -109,9 +114,13 @@ const copy = {
     noMatch: "没有符合此搜索的订阅者。",
     noSubscribers: "暂无订阅者。",
     profileActivity: "资料活动",
-    timelineDescription: "按时间顺序显示同意变更、送达、流程进入与抑制记录。",
+    timelineDescription:
+      "按时间顺序显示订单、同意变更、送达、流程进入与抑制记录。",
     loadingTimeline: "加载时间线…",
     noActivity: "此资料尚无活动记录。",
+    orderEvent: (name: string, amount: string, currency: string) =>
+      `订单 ${name} · ${currency} ${amount}`,
+    unknownOrder: "未知订单",
     editSubscriber: "编辑订阅者",
     addSubscriber: "添加订阅者",
     editDescription: "更新此联系人的详情与同意状态。",
@@ -163,6 +172,8 @@ const copy = {
     source: "Source",
     status: "Status",
     tags: "Tags",
+    tagsPlaceholder: "vip, newsletter, winback",
+    tagsHint: "Separate multiple tags with commas.",
     subscribed: "Subscribed",
     actions: "Actions",
     activity: "Activity",
@@ -177,9 +188,12 @@ const copy = {
     noSubscribers: "No subscribers yet.",
     profileActivity: "Profile activity",
     timelineDescription:
-      "Consent changes, deliveries, flow entries, and suppressions in chronological order.",
+      "Orders, consent changes, deliveries, flow entries, and suppressions in chronological order.",
     loadingTimeline: "Loading timeline…",
     noActivity: "No activity has been recorded for this profile.",
+    orderEvent: (name: string, amount: string, currency: string) =>
+      `Order ${name} · ${currency} ${amount}`,
+    unknownOrder: "Unknown order",
     editSubscriber: "Edit subscriber",
     addSubscriber: "Add subscriber",
     editDescription: "Update this contact's details and consent state.",
@@ -249,10 +263,21 @@ function parseCsv(content: string): Array<Record<string, string>> {
 }
 
 function timelineLabel(
-  kind: "consent" | "email_event" | "flow_run" | "suppression",
+  kind: "consent" | "email_event" | "flow_run" | "order" | "suppression",
   data: Record<string, unknown>,
   t: SubCopy,
 ) {
+  if (kind === "order") {
+    const amount = Number(data.amount ?? 0);
+    return t.orderEvent(
+      String(data.order_name ?? data.order_id ?? t.unknownOrder),
+      amount.toLocaleString(undefined, {
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 0,
+      }),
+      String(data.currency ?? "NZD"),
+    );
+  }
   if (kind === "consent") {
     return `${String(data.action ?? t.consentChanged)} · ${String(data.source ?? t.unknownSource)}`;
   }
@@ -275,7 +300,26 @@ export default function SubscribersPage() {
   const locale = useDocumentLocale();
   const t = copy[locale];
   const compatibility = useMessagingCompatibility();
-  const subscribers = useEmailSubscribers();
+  const dashboardStats = useDashboardStats();
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedSearch(search.trim()),
+      250,
+    );
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const subscribers = useEmailSubscribers({
+    limit: PAGE_SIZE,
+    offset: page * PAGE_SIZE,
+    q: debouncedSearch,
+  });
   const createSubscriber = useAdminCreate<Record<string, unknown>>(
     "email-subscribers",
     ["email-subscribers", "dashboard"],
@@ -287,11 +331,6 @@ export default function SubscribersPage() {
     "email-subscribers",
     "dashboard",
   ]);
-
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [importing, setImporting] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<EmailSubscriber | null>(null);
@@ -306,47 +345,27 @@ export default function SubscribersPage() {
         timeline: Array<{
           at?: string | null;
           data: Record<string, unknown>;
-          kind: "consent" | "email_event" | "flow_run" | "suppression";
+          kind:
+            "consent" | "email_event" | "flow_run" | "order" | "suppression";
         }>;
       }>(`v2/profiles/${profile?.id}/timeline`),
     queryKey: ["messaging", "profiles", profile?.id, "timeline"],
   });
 
-  const all = useMemo(() => subscribers.data ?? [], [subscribers.data]);
-
+  const pageRows = subscribers.data?.items ?? [];
+  const matchedTotal = subscribers.data?.total ?? 0;
   const stats = useMemo(() => {
-    let subscribed = 0;
-    for (const subscriber of all) {
-      if (subscriber.subscribed) subscribed += 1;
-    }
+    const total = dashboardStats.data?.subscribers ?? matchedTotal;
+    const subscribed = dashboardStats.data?.active_subscribers ?? 0;
     return {
-      total: all.length,
+      total,
       subscribed,
-      unsubscribed: all.length - subscribed,
+      unsubscribed: Math.max(total - subscribed, 0),
     };
-  }, [all]);
+  }, [dashboardStats.data, matchedTotal]);
 
-  const filtered = useMemo(() => {
-    const term = search.toLowerCase().trim();
-    if (!term) return all;
-    return all.filter((subscriber) =>
-      [
-        subscriber.email,
-        subscriber.first_name,
-        subscriber.last_name,
-        subscriber.subscription_source,
-      ]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(term)),
-    );
-  }, [all, search]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(matchedTotal / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages - 1);
-  const pageRows = filtered.slice(
-    currentPage * PAGE_SIZE,
-    currentPage * PAGE_SIZE + PAGE_SIZE,
-  );
 
   function openAdd() {
     setEditing(null);
@@ -356,6 +375,10 @@ export default function SubscribersPage() {
   }
 
   function openEdit(subscriber: EmailSubscriber) {
+    const rawTags = subscriber.properties?.tags;
+    const tags = Array.isArray(rawTags)
+      ? rawTags.filter((tag): tag is string => typeof tag === "string")
+      : [];
     setEditing(subscriber);
     setForm({
       email: subscriber.email,
@@ -363,6 +386,7 @@ export default function SubscribersPage() {
       last_name: subscriber.last_name ?? "",
       subscription_source: subscriber.subscription_source ?? "",
       subscribed: subscriber.subscribed,
+      tags: tags.join(", "),
     });
     setFormError(null);
     setModalOpen(true);
@@ -376,12 +400,24 @@ export default function SubscribersPage() {
       return;
     }
 
+    const nextTags = form.tags
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    const existingProperties =
+      editing?.properties && typeof editing.properties === "object"
+        ? { ...editing.properties }
+        : {};
     const payload = {
       email,
       first_name: form.first_name.trim() || null,
       last_name: form.last_name.trim() || null,
       subscription_source: form.subscription_source.trim() || null,
       subscribed: form.subscribed,
+      properties: {
+        ...existingProperties,
+        tags: nextTags,
+      },
     };
 
     try {
@@ -472,36 +508,55 @@ export default function SubscribersPage() {
     }
   }
 
-  function exportCsv() {
-    const headers = [
-      "email",
-      "first_name",
-      "last_name",
-      "subscribed",
-      "subscription_source",
-      "subscribed_at",
-    ];
-    const csv = [
-      headers.join(","),
-      ...all.map((s) =>
-        [
-          `"${s.email}"`,
-          `"${s.first_name || ""}"`,
-          `"${s.last_name || ""}"`,
-          s.subscribed ? "true" : "false",
-          `"${s.subscription_source || ""}"`,
-          s.subscribed_at || "",
-        ].join(","),
-      ),
-    ].join("\n");
+  async function exportCsv() {
+    try {
+      const params = new URLSearchParams({
+        limit: "200",
+        offset: "0",
+      });
+      if (debouncedSearch) params.set("q", debouncedSearch);
+      const payload = await adminFetch<{
+        email_subscribers?: EmailSubscriber[];
+        total?: number;
+      }>(`email-subscribers?${params.toString()}`);
+      const rows = payload.email_subscribers ?? [];
+      const headers = [
+        "email",
+        "first_name",
+        "last_name",
+        "subscribed",
+        "subscription_source",
+        "subscribed_at",
+      ];
+      const csv = [
+        headers.join(","),
+        ...rows.map((s) =>
+          [
+            `"${s.email}"`,
+            `"${s.first_name || ""}"`,
+            `"${s.last_name || ""}"`,
+            s.subscribed ? "true" : "false",
+            `"${s.subscription_source || ""}"`,
+            s.subscribed_at || "",
+          ].join(","),
+        ),
+      ].join("\n");
 
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `subscribers-${new Date().toISOString().split("T")[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+      const blob = new Blob([csv], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `subscribers-${new Date().toISOString().split("T")[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      if ((payload.total ?? rows.length) > rows.length) {
+        toast.message(
+          `Exported first ${rows.length} of ${payload.total} subscribers`,
+        );
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t.importFailed);
+    }
   }
 
   return (
@@ -528,8 +583,8 @@ export default function SubscribersPage() {
             </Button>
             <Button
               variant="outline"
-              onClick={exportCsv}
-              disabled={all.length === 0}
+              onClick={() => void exportCsv()}
+              disabled={matchedTotal === 0}
             >
               <Download className="size-4" />
               {t.exportCsv}
@@ -615,6 +670,7 @@ export default function SubscribersPage() {
                     <TableHead>{t.source}</TableHead>
                     <TableHead>{t.status}</TableHead>
                     <TableHead>{t.tags}</TableHead>
+                    <TableHead>Spend</TableHead>
                     <TableHead>{t.subscribed}</TableHead>
                     <TableHead className="text-right">{t.actions}</TableHead>
                   </TableRow>
@@ -626,8 +682,18 @@ export default function SubscribersPage() {
                       .join(" ");
                     const rawTags = subscriber.properties?.tags;
                     const tags = Array.isArray(rawTags)
-                      ? (rawTags as string[])
+                      ? (rawTags as string[]).filter(
+                          (tag) => !String(tag).startsWith("klaviyo:"),
+                        )
                       : [];
+                    const spent = Number(
+                      (subscriber.properties as { total_spent?: number } | null)
+                        ?.total_spent,
+                    );
+                    const orders = Number(
+                      (subscriber.properties as { order_count?: number } | null)
+                        ?.order_count,
+                    );
                     return (
                       <TableRow key={subscriber.id}>
                         <TableCell className="font-medium">
@@ -645,7 +711,12 @@ export default function SubscribersPage() {
                           />
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {tags.length ? tags.join(", ") : "—"}
+                          {tags.length ? tags.slice(0, 3).join(", ") : "—"}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {Number.isFinite(spent)
+                            ? `${spent.toLocaleString()} (${Number.isFinite(orders) ? orders : 0})`
+                            : "—"}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {formatDate(subscriber.subscribed_at)}
@@ -690,8 +761,8 @@ export default function SubscribersPage() {
 
               <div className="flex items-center justify-between text-sm text-muted-foreground">
                 <span>
-                  {t.subscriberCount(filtered.length)}
-                  {search ? t.filtered : ""}
+                  {t.subscriberCount(matchedTotal)}
+                  {debouncedSearch ? t.filtered : ""}
                 </span>
                 <div className="flex items-center gap-2">
                   <span>{t.pageOf(currentPage + 1, totalPages)}</span>
@@ -828,6 +899,17 @@ export default function SubscribersPage() {
                   setForm({ ...form, subscription_source: e.target.value })
                 }
               />
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="sub-tags">{t.tags}</Label>
+              <Input
+                id="sub-tags"
+                placeholder={t.tagsPlaceholder}
+                value={form.tags}
+                onChange={(e) => setForm({ ...form, tags: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">{t.tagsHint}</p>
             </div>
 
             <div className="flex items-center gap-3">

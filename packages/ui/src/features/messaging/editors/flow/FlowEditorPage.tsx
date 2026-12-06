@@ -199,11 +199,24 @@ export default function FlowEditorPage() {
           return node;
         });
 
-        setNodes(nodesWithFlowSettings);
+        // Open the first email step so the right-hand preview is visible immediately.
+        const firstEmailId = nodesWithFlowSettings.find(
+          (node) => node.type === "email",
+        )?.id;
+        const nodesForCanvas = firstEmailId
+          ? nodesWithFlowSettings.map((node) => ({
+              ...node,
+              selected: node.id === firstEmailId,
+            }))
+          : nodesWithFlowSettings;
+        setNodes(nodesForCanvas);
         setEdges(flowEdges);
         setFlowInitialized(true);
         setTriggerChosen(true);
         setDirty(false);
+        setSelectedNode(
+          nodesForCanvas.find((node) => node.id === firstEmailId) ?? null,
+        );
       } catch (err) {
         if (!cancelled)
           setError(err instanceof Error ? err.message : "Unknown error");

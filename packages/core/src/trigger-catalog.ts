@@ -122,6 +122,15 @@ export const TRIGGER_CATALOG: TriggerDefinition[] = [
     messageKind: "transactional",
   },
   {
+    value: "product.viewed",
+    label: "Viewed Product",
+    description:
+      "When a known shopper views a product page. Use for browse-abandonment flows.",
+    source: "product",
+    messageKind: "marketing",
+    recommended: true,
+  },
+  {
     value: "product.back-in-stock",
     label: "Back in Stock",
     description: "When a watched product is restocked.",

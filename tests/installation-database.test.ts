@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import {
   getPool,
-  runMigrations,
   createFirstAdmin,
   sessionAdmin,
   revokeSession,
@@ -12,7 +11,9 @@ import {
   getCredential,
   deliveryCredentials,
   getMessagingService,
+  primaryStoreId,
 } from "../packages/db/dist/index.js";
+import { runMigrations } from "../packages/db/dist/migrate.js";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (databaseUrl) process.env.DATABASE_URL = databaseUrl;
 after(async () => {
@@ -65,7 +66,9 @@ test(
       timezone: "UTC",
       logoUrl: "",
     });
-    const brand = await getMessagingService().getEmailTemplateBrandContext();
+    const brand = await getMessagingService().getEmailTemplateBrandContext(
+      await primaryStoreId(),
+    );
     assert.equal(brand.store_name, "Synthetic");
     assert.equal(brand.store_url, "https://example.test");
     await saveIntegrations({

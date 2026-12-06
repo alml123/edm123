@@ -3,6 +3,7 @@ import {
   primaryStoreId,
   resolveStoreId,
   storeDeliveryCredentials,
+  storeRow,
 } from "./stores.js";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -61,6 +62,8 @@ import {
   emailMarketingSendStates,
   emailPreferenceLinks,
   emailProductWatches,
+  emailListMembers,
+  emailLists,
   emailSegmentMembers,
   emailSegments,
   emailSubscribers,
@@ -84,6 +87,20 @@ type UpdateRowsResult<T extends RowInput> = T extends AnyRecord[]
 // to that helper instead of weakening the public service surface.
 type DynamicTable = any;
 type DynamicColumn = any;
+
+/** Hard-isolation: messaging writes must name a store; never fall back to primary. */
+function requireMessagingStoreId(row: AnyRecord, label = "record"): string {
+  const storeId =
+    typeof row.store_id === "string" && row.store_id
+      ? row.store_id
+      : typeof row.storeId === "string" && row.storeId
+        ? row.storeId
+        : null;
+  if (!storeId) {
+    throw new Error(`store_id is required for ${label}`);
+  }
+  return storeId;
+}
 
 export interface MessagingRuntimeSettings {
   emailFrom: string;
@@ -121,6 +138,15 @@ function runtimeString(value: unknown, allowEmpty = false) {
   return typeof value === "string" && (allowEmpty || value.length > 0)
     ? value
     : undefined;
+}
+
+function rowsFromExecute<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  if (result && typeof result === "object" && "rows" in result) {
+    const rows = (result as { rows?: unknown }).rows;
+    return Array.isArray(rows) ? (rows as T[]) : [];
+  }
+  return [];
 }
 
 function isValidEmailLogoUrl(value: string) {
@@ -250,6 +276,7 @@ const tableConfigs = {
   emailFlows: { table: emailFlows, prefix: "emflow" },
   emailProductWatches: { table: emailProductWatches, prefix: "emwatch" },
   emailSubscribers: { table: emailSubscribers, prefix: "emsub" },
+  emailLists: { table: emailLists, prefix: "emlist" },
   emailSegments: { table: emailSegments, prefix: "emseg" },
   emailTemplates: { table: emailTemplates, prefix: "emtpl" },
   signupForms: { table: signupForms, prefix: "form" },
@@ -281,6 +308,7 @@ const keyAliases: Record<string, string> = {
   draft_version_id: "draftVersionId",
   delivery_key: "deliveryKey",
   error_message: "errorMessage",
+  estimated_count: "estimatedCount",
   event_id: "eventId",
   event_type: "eventType",
   editor_kind: "editorKind",
@@ -766,15 +794,9 @@ export class MessagingService {
   }
 
   async createEmailTemplates(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const sanitized = rows.map(
       ({ document, editor_kind: editorKind, _publish: _publish, ...row }) => {
-        const storeId =
-          typeof row.store_id === "string"
-            ? row.store_id
-            : typeof row.storeId === "string"
-              ? row.storeId
-              : fallbackStoreId;
+        const storeId = requireMessagingStoreId(row, "email template");
         const withStore = { ...row, store_id: storeId };
         if (editorKind === "visual_v1") {
           const compiled = compileEmailDocument(document);
@@ -1010,14 +1032,8 @@ export class MessagingService {
   }
 
   async createEmailFlows(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const sanitized = rows.map(({ graph_document: _graphDocument, ...row }) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email flow");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -1095,7 +1111,13 @@ export class MessagingService {
     }));
   }
 
-  async installStandardFlowDrafts(recipeKeys?: readonly string[]) {
+  async installStandardFlowDrafts(
+    recipeKeys?: readonly string[],
+    storeId?: string,
+  ) {
+    // Bootstrap installs for one store only (default: primary) — never cross-write.
+    // Recipe IDs are globally unique today, so existence checks stay unscoped.
+    const scopedStoreId = storeId ?? (await primaryStoreId());
     const recipes = selectStandardFlowRecipes(recipeKeys);
     const [flows, templates] = await Promise.all([
       this.listEmailFlows(),
@@ -1150,6 +1172,7 @@ export class MessagingService {
             is_active: false,
             name: template.name,
             preview_text: template.previewText,
+            store_id: scopedStoreId,
             subject: template.subject,
             text_content: template.textContent,
             variables: template.variables,
@@ -1214,6 +1237,7 @@ export class MessagingService {
               ? recipe.reentry.unit
               : null,
           status: "draft",
+          store_id: scopedStoreId,
           steps: recipe.steps,
           tags: recipe.tags,
           trigger_conditions: [],
@@ -1318,19 +1342,67 @@ export class MessagingService {
     return listRows(this.db, tableConfigs.emailSubscribers.table, filter);
   }
 
+  async listEmailSubscribersPage(
+    options: {
+      limit?: number;
+      offset?: number;
+      q?: string;
+      store_id?: string;
+      subscribed?: boolean;
+    } = {},
+  ) {
+    const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 200);
+    const offset = Math.max(Number(options.offset) || 0, 0);
+    const q = String(options.q || "")
+      .trim()
+      .toLowerCase();
+    const conditions = [isNull(emailSubscribers.deletedAt)];
+    if (options.store_id) {
+      conditions.push(eq(emailSubscribers.storeId, options.store_id));
+    }
+    if (typeof options.subscribed === "boolean") {
+      conditions.push(eq(emailSubscribers.subscribed, options.subscribed));
+    }
+    if (q) {
+      const pattern = `%${q}%`;
+      conditions.push(
+        or(
+          sql`lower(${emailSubscribers.email}) like ${pattern}`,
+          sql`lower(coalesce(${emailSubscribers.firstName}, '')) like ${pattern}`,
+          sql`lower(coalesce(${emailSubscribers.lastName}, '')) like ${pattern}`,
+          sql`lower(coalesce(${emailSubscribers.subscriptionSource}, '')) like ${pattern}`,
+        )!,
+      );
+    }
+    const where = and(...conditions);
+    const [totalRow] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(emailSubscribers)
+      .where(where);
+    const rows = await this.db
+      .select()
+      .from(emailSubscribers)
+      .where(where)
+      .orderBy(desc(emailSubscribers.createdAt))
+      .limit(limit)
+      .offset(offset);
+    return {
+      email_subscribers: (rows as AnyRecord[]).map((row) =>
+        toPublicRecord(row),
+      ),
+      limit,
+      offset,
+      total: totalRow?.count ?? 0,
+    };
+  }
+
   retrieveEmailSubscriber(id: string) {
     return retrieveRow(this.db, tableConfigs.emailSubscribers.table, id);
   }
 
   async createEmailSubscribers(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const sanitized = rows.map(({ _consent_source: _source, ...row }) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email subscriber");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -1350,6 +1422,7 @@ export class MessagingService {
             : typeof subscriber.subscription_source === "string"
               ? subscriber.subscription_source
               : "admin",
+        store_id: String(subscriber.store_id),
       });
     }
     return created;
@@ -1381,6 +1454,7 @@ export class MessagingService {
             typeof rows[index]._consent_source === "string"
               ? String(rows[index]._consent_source)
               : "admin",
+          store_id: String(after[index].store_id),
         });
       }
     }
@@ -1440,14 +1514,8 @@ export class MessagingService {
   }
 
   async createEmailSegments(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const scoped = rows.map((row) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email segment");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -1556,8 +1624,17 @@ export class MessagingService {
     metadata?: AnyRecord | null;
     occurredAt?: Date;
     source: string;
+    store_id?: string;
+    storeId?: string;
     topic?: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      {
+        store_id: input.store_id,
+        storeId: input.storeId,
+      },
+      "consent event",
+    );
     const [event] = await this.db
       .insert(emailConsentEvents)
       .values({
@@ -1566,17 +1643,22 @@ export class MessagingService {
         metadata: input.metadata ?? null,
         occurredAt: input.occurredAt ?? new Date(),
         source: input.source,
+        storeId,
         topic: input.topic ?? "marketing",
       })
       .returning();
     return toPublicRecord(event as AnyRecord);
   }
 
-  async listConsentEvents(email: string) {
+  async listConsentEvents(email: string, storeId?: string) {
+    const conditions = [
+      eq(emailConsentEvents.email, normalizeEmail(email)),
+      ...(storeId ? [eq(emailConsentEvents.storeId, storeId)] : []),
+    ];
     const rows = await this.db
       .select()
       .from(emailConsentEvents)
-      .where(eq(emailConsentEvents.email, normalizeEmail(email)))
+      .where(and(...conditions))
       .orderBy(desc(emailConsentEvents.occurredAt));
     return rows.map((row) => toPublicRecord(row as AnyRecord));
   }
@@ -1584,45 +1666,286 @@ export class MessagingService {
   async getSubscriberTimeline(subscriberId: string) {
     const subscriber = await this.retrieveEmailSubscriber(subscriberId);
     const email = normalizeEmail(String(subscriber.email));
-    const [events, flowRuns, suppressions, consent] = await Promise.all([
-      this.listEmailEvents({ subscriber_email: email }),
-      this.listEmailFlowRuns({ subscriber_email: email }),
-      this.listMessageSuppressions({ email }),
-      this.listConsentEvents(email),
-    ]);
+    const storeId =
+      typeof subscriber.store_id === "string" ? subscriber.store_id : undefined;
+    const shopDomain = storeId
+      ? ((await storeRow(storeId)).shop_domain ?? null)
+      : null;
+    const [events, flowRuns, suppressions, consent, orders] = await Promise.all(
+      [
+        this.listEmailEvents({
+          subscriber_email: email,
+          ...(storeId ? { store_id: storeId } : {}),
+        }),
+        this.listEmailFlowRuns({ subscriber_email: email }),
+        this.listMessageSuppressions({
+          email,
+          ...(storeId ? { store_id: storeId } : {}),
+        }),
+        this.listConsentEvents(email, storeId),
+        this.db.execute<{
+          amount: string | null;
+          created_at: string | null;
+          currency: string | null;
+          order_id: string;
+          order_name: string | null;
+        }>(sql`
+          select
+            external_id as order_id,
+            payload->>'name' as order_name,
+            payload->>'createdAt' as created_at,
+            payload->'currentTotalPriceSet'->'shopMoney'->>'amount' as amount,
+            payload->'currentTotalPriceSet'->'shopMoney'->>'currencyCode' as currency
+          from shopify_object
+          where kind = 'order'
+            and lower(payload->>'email') = ${email}
+            ${shopDomain ? sql`and shop_domain = ${shopDomain}` : sql`and false`}
+          order by (payload->>'createdAt')::timestamptz desc nulls last
+          limit 50
+        `),
+      ],
+    );
+    const orderRows = rowsFromExecute<{
+      amount: string | null;
+      created_at: string | null;
+      currency: string | null;
+      order_id: string;
+      order_name: string | null;
+    }>(orders);
     const timeline = [
       ...events.map((event) => ({
         at: event.created_at,
         data: event,
-        kind: "email_event",
+        kind: "email_event" as const,
       })),
       ...flowRuns.map((run) => ({
         at: run.started_at,
         data: run,
-        kind: "flow_run",
+        kind: "flow_run" as const,
       })),
       ...suppressions.map((suppression) => ({
         at: suppression.created_at,
         data: suppression,
-        kind: "suppression",
+        kind: "suppression" as const,
       })),
       ...consent.map((entry) => ({
         at: entry.occurred_at,
         data: entry,
-        kind: "consent",
+        kind: "consent" as const,
+      })),
+      ...orderRows.map((order) => ({
+        at: order.created_at,
+        data: {
+          amount: Number(order.amount || 0),
+          currency: order.currency || "NZD",
+          order_id: order.order_id,
+          order_name: order.order_name,
+        },
+        kind: "order" as const,
       })),
     ].sort((left, right) => String(right.at).localeCompare(String(left.at)));
     return { subscriber, timeline };
   }
 
-  listEmailEvents(filter: AnyRecord = {}) {
-    return listRows(this.db, tableConfigs.emailEvents.table, filter);
+  listEmailLists(filter: AnyRecord = {}) {
+    return listRows(this.db, tableConfigs.emailLists.table, filter);
+  }
+
+  retrieveEmailList(id: string) {
+    return retrieveRow(this.db, tableConfigs.emailLists.table, id);
+  }
+
+  async createEmailLists(rows: AnyRecord[]) {
+    const scoped = rows.map((row) => {
+      const storeId = requireMessagingStoreId(row, "email list");
+      return {
+        ...row,
+        member_count: Number(row.member_count ?? row.memberCount ?? 0),
+        status: row.status ?? "active",
+        store_id: storeId,
+      };
+    });
+    const created = await createRows(
+      this.db,
+      tableConfigs.emailLists.table,
+      scoped,
+      tableConfigs.emailLists.prefix,
+    );
+    return Promise.all(
+      created.map((list) => this.retrieveEmailList(String(list.id))),
+    );
+  }
+
+  async updateEmailLists<T extends RowInput>(
+    input: T,
+  ): Promise<UpdateRowsResult<T>> {
+    await updateRows(this.db, tableConfigs.emailLists.table, input);
+    const rows = Array.isArray(input) ? input : [input];
+    if (Array.isArray(input)) {
+      return (await Promise.all(
+        rows.map((list) => this.retrieveEmailList(String(list.id))),
+      )) as UpdateRowsResult<T>;
+    }
+    return (await this.retrieveEmailList(
+      String(rows[0].id),
+    )) as UpdateRowsResult<T>;
+  }
+
+  deleteEmailLists(ids: string | string[]) {
+    return deleteRows(this.db, tableConfigs.emailLists.table, ids);
+  }
+
+  async listEmailListMembers(listId: string, options: { limit?: number } = {}) {
+    const limit = Math.min(Math.max(Number(options.limit) || 100, 1), 500);
+    const rows = await this.db
+      .select()
+      .from(emailListMembers)
+      .where(eq(emailListMembers.listId, listId))
+      .orderBy(desc(emailListMembers.addedAt))
+      .limit(limit);
+    return rows.map((row) => toPublicRecord(row as AnyRecord));
+  }
+
+  async addEmailListMembers(
+    listId: string,
+    emails: string[],
+    storeId?: string,
+  ) {
+    const list = await this.retrieveEmailList(listId);
+    const scopedStoreId =
+      storeId || (typeof list.store_id === "string" ? list.store_id : null);
+    if (!scopedStoreId) {
+      throw new Error("store_id is required for list members");
+    }
+    let added = 0;
+    for (const raw of emails) {
+      const email = normalizeEmail(raw);
+      if (!email.includes("@")) continue;
+      let subscriber = (
+        await this.listEmailSubscribers({
+          email,
+          store_id: scopedStoreId,
+        })
+      )[0];
+      if (!subscriber) {
+        const [created] = await this.createEmailSubscribers([
+          {
+            _consent_source: "list_import",
+            email,
+            store_id: scopedStoreId,
+            subscribed: true,
+            subscription_source: "list_import",
+          },
+        ]);
+        subscriber = created;
+      }
+      if (!subscriber) continue;
+      const inserted = await this.db
+        .insert(emailListMembers)
+        .values({
+          email,
+          listId,
+          subscriberId: String(subscriber.id),
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (inserted.length) added += 1;
+    }
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(emailListMembers)
+      .where(eq(emailListMembers.listId, listId));
+    await this.updateEmailLists({
+      id: listId,
+      member_count: count ?? 0,
+    });
+    return { added, member_count: count ?? 0 };
+  }
+
+  async removeEmailListMembers(listId: string, emails: string[]) {
+    const normalized = emails.map(normalizeEmail).filter(Boolean);
+    if (!normalized.length) return { member_count: 0, removed: 0 };
+    const removed = await this.db
+      .delete(emailListMembers)
+      .where(
+        and(
+          eq(emailListMembers.listId, listId),
+          inArray(emailListMembers.email, normalized),
+        ),
+      )
+      .returning();
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(emailListMembers)
+      .where(eq(emailListMembers.listId, listId));
+    await this.updateEmailLists({
+      id: listId,
+      member_count: count ?? 0,
+    });
+    return { member_count: count ?? 0, removed: removed.length };
+  }
+
+  async listEmailEvents(filter: AnyRecord = {}) {
+    const storeId =
+      typeof filter.store_id === "string" ? filter.store_id : undefined;
+    const rest = { ...filter };
+    delete rest.store_id;
+    if (!storeId) {
+      return listRows(this.db, tableConfigs.emailEvents.table, rest);
+    }
+    // email_event has no store_id column — hard-scope via campaign / flow / subscriber ownership.
+    const subscriberEmail =
+      typeof rest.subscriber_email === "string"
+        ? normalizeEmail(rest.subscriber_email)
+        : null;
+    const result = await this.db.execute(sql`
+      select e.*
+      from email_event e
+      where e.deleted_at is null
+        and (
+          exists (
+            select 1 from email_campaign c
+            where c.deleted_at is null
+              and c.store_id = ${storeId}
+              and (
+                c.id = e.campaign_id
+                or c.id = e.metadata->>'campaign_id'
+              )
+          )
+          or exists (
+            select 1
+            from email_flow_run r
+            inner join email_flow f on f.id = r.flow_id
+            where r.id = e.flow_run_id
+              and f.store_id = ${storeId}
+              and r.deleted_at is null
+              and f.deleted_at is null
+          )
+          or exists (
+            select 1 from email_subscriber s
+            where s.store_id = ${storeId}
+              and s.deleted_at is null
+              and lower(s.email) = lower(e.subscriber_email)
+          )
+        )
+        ${
+          subscriberEmail
+            ? sql`and lower(e.subscriber_email) = ${subscriberEmail}`
+            : sql``
+        }
+      order by e.created_at desc
+      limit 1000
+    `);
+    return rowsFromExecute<AnyRecord>(result).map((row) => toPublicRecord(row));
   }
 
   async findCommerceEventSince(input: {
     email: string;
     eventTypes: string[];
+    /** Restrict matches to this order id. */
     orderId?: string;
+    /** Ignore the order that started this flow (repurchase / win-back stop). */
+    excludeOrderId?: string;
     since: Date;
   }) {
     if (input.eventTypes.length === 0) {
@@ -1649,6 +1972,11 @@ export class MessagingService {
                 ),
               ]
             : []),
+          ...(input.excludeOrderId
+            ? [
+                sql`coalesce(${commerceEvents.payload}->'context'->>'order_id', ${commerceEvents.payload}->'payload'->>'order_id', '') <> ${input.excludeOrderId}`,
+              ]
+            : []),
         ),
       )
       .orderBy(desc(commerceEvents.receivedAt))
@@ -1662,7 +1990,12 @@ export class MessagingService {
     hours: number;
     now?: Date;
     source: string;
+    storeId: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      { storeId: input.storeId },
+      "marketing send window",
+    );
     const normalizedEmail = normalizeEmail(input.email);
     const now = input.now ?? new Date();
     const hours = Math.max(1, Math.floor(input.hours));
@@ -1673,6 +2006,7 @@ export class MessagingService {
         email: normalizedEmail,
         lastAttemptAt: now,
         lastSource: input.source,
+        storeId,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -1682,7 +2016,10 @@ export class MessagingService {
           updatedAt: now,
         },
         setWhere: lte(emailMarketingSendStates.lastAttemptAt, threshold),
-        target: emailMarketingSendStates.email,
+        target: [
+          emailMarketingSendStates.storeId,
+          emailMarketingSendStates.email,
+        ],
       })
       .returning();
 
@@ -1696,7 +2033,12 @@ export class MessagingService {
     const [existing] = await this.db
       .select()
       .from(emailMarketingSendStates)
-      .where(eq(emailMarketingSendStates.email, normalizedEmail))
+      .where(
+        and(
+          eq(emailMarketingSendStates.storeId, storeId),
+          eq(emailMarketingSendStates.email, normalizedEmail),
+        ),
+      )
       .limit(1);
     return {
       allowed: false as const,
@@ -1709,7 +2051,12 @@ export class MessagingService {
     email: string;
     now?: Date;
     source: string;
+    storeId: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      { storeId: input.storeId },
+      "marketing send attempt",
+    );
     const normalizedEmail = normalizeEmail(input.email);
     const now = input.now ?? new Date();
     const [state] = await this.db
@@ -1718,6 +2065,7 @@ export class MessagingService {
         email: normalizedEmail,
         lastAttemptAt: now,
         lastSource: input.source,
+        storeId,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -1726,7 +2074,10 @@ export class MessagingService {
           lastSource: input.source,
           updatedAt: now,
         },
-        target: emailMarketingSendStates.email,
+        target: [
+          emailMarketingSendStates.storeId,
+          emailMarketingSendStates.email,
+        ],
       })
       .returning();
     return toPublicRecord(state as AnyRecord);
@@ -1840,6 +2191,14 @@ export class MessagingService {
         .from(emailCampaignRevisions)
         .where(eq(emailCampaignRevisions.campaignId, campaignId));
       const id = createId("emcr");
+      const campaignContext =
+        campaign.context && typeof campaign.context === "object"
+          ? (campaign.context as Record<string, unknown>)
+          : {};
+      const utm =
+        campaignContext.utm && typeof campaignContext.utm === "object"
+          ? (campaignContext.utm as Record<string, unknown>)
+          : null;
       const [revision] = await db
         .insert(emailCampaignRevisions)
         .values({
@@ -1858,6 +2217,7 @@ export class MessagingService {
           subject: String(campaign.subject),
           templateId: String(template.id),
           templateVersionId,
+          utm,
           version: Number(latest?.version ?? 0) + 1,
         })
         .returning();
@@ -1889,14 +2249,8 @@ export class MessagingService {
   }
 
   async createEmailCampaigns(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const scoped = rows.map((row) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "email campaign");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -1944,6 +2298,65 @@ export class MessagingService {
 
   deleteEmailCampaigns(ids: string | string[]) {
     return deleteRows(this.db, tableConfigs.emailCampaigns.table, ids);
+  }
+
+  async duplicateEmailCampaign(campaignId: string) {
+    const campaign = await this.retrieveEmailCampaign(campaignId);
+    const [created] = await this.createEmailCampaigns([
+      {
+        context: campaign.context ?? null,
+        name: `${String(campaign.name)} (copy)`,
+        status: "draft",
+        store_id: campaign.store_id,
+        subject: campaign.subject,
+        subscriber_filter: campaign.subscriber_filter ?? null,
+        template_id: campaign.template_id,
+      },
+    ]);
+    return created;
+  }
+
+  async duplicateEmailFlow(flowId: string) {
+    const flow = await this.retrieveEmailFlow(flowId);
+    const [created] = await this.createEmailFlows([
+      {
+        description: flow.description ?? null,
+        graph_document: flow.graph_document ?? null,
+        message_kind: flow.message_kind ?? "marketing",
+        name: `${String(flow.name)} (copy)`,
+        reentry_duration: flow.reentry_duration ?? null,
+        reentry_mode: flow.reentry_mode ?? "never",
+        reentry_unit: flow.reentry_unit ?? null,
+        status: "draft",
+        steps: flow.steps ?? [],
+        store_id: flow.store_id,
+        tags: flow.tags ?? [],
+        trigger_conditions: flow.trigger_conditions ?? null,
+        trigger_delay_hours: flow.trigger_delay_hours ?? 0,
+        trigger_event: flow.trigger_event,
+      },
+    ]);
+    return created;
+  }
+
+  async duplicateEmailTemplate(templateId: string) {
+    const template = await this.retrieveEmailTemplate(templateId);
+    const [created] = await this.createEmailTemplates([
+      {
+        category: template.category ?? null,
+        document: template.document ?? null,
+        editor_kind: template.editor_kind ?? "legacy_html",
+        html_content: template.html_content,
+        is_active: false,
+        name: `${String(template.name)} (copy)`,
+        preview_text: template.preview_text ?? null,
+        store_id: template.store_id,
+        subject: template.subject,
+        text_content: template.text_content ?? null,
+        variables: template.variables ?? null,
+      },
+    ]);
+    return created;
   }
 
   listEmailProductWatches(filter: AnyRecord = {}) {
@@ -2184,14 +2597,8 @@ export class MessagingService {
   }
 
   async createSignupForms(rows: AnyRecord[]) {
-    const fallbackStoreId = await primaryStoreId();
     const scoped = rows.map((row) => {
-      const storeId =
-        typeof row.store_id === "string"
-          ? row.store_id
-          : typeof row.storeId === "string"
-            ? row.storeId
-            : fallbackStoreId;
+      const storeId = requireMessagingStoreId(row, "signup form");
       return { ...row, store_id: storeId };
     });
     const created = await createRows(
@@ -2326,9 +2733,10 @@ export class MessagingService {
         typeof options.properties?.shopify_shop === "string"
           ? options.properties.shopify_shop
           : undefined,
+      fallbackToPrimary: false,
     });
 
-    await this.clearSuppression(normalizedEmail, "unsubscribe");
+    await this.clearSuppression(normalizedEmail, "unsubscribe", storeId);
     let subscriber = (
       await this.listEmailSubscribers({
         email: normalizedEmail,
@@ -2357,6 +2765,7 @@ export class MessagingService {
           action: "subscribed",
           email: normalizedEmail,
           source: options.source ?? "unknown",
+          store_id: storeId,
         });
         return {
           subscriber: toPublicRecord(inserted as AnyRecord),
@@ -2412,6 +2821,7 @@ export class MessagingService {
         action: "subscribed",
         email: normalizedEmail,
         source: options.source ?? "resubscribe",
+        store_id: storeId,
       });
       return {
         subscriber: toPublicRecord(transitioned as AnyRecord),
@@ -2461,18 +2871,32 @@ export class MessagingService {
       last_name?: string;
       lastName?: string;
       source?: string;
+      store_id?: string;
+      storeId?: string;
       properties?: SubscriberProperties;
     } = {},
   ) {
     return (await this.subscribeWithStatus(email, options)).subscriber;
   }
 
-  async unsubscribe(email: string) {
+  async unsubscribe(email: string, storeId?: string) {
     const normalizedEmail = normalizeEmail(email);
+    const scopedStoreId = storeId
+      ? requireMessagingStoreId({ storeId }, "unsubscribe")
+      : null;
+    if (!scopedStoreId) {
+      throw new Error("store_id is required to unsubscribe");
+    }
     const existing = await this.listEmailSubscribers({
       email: normalizedEmail,
+      store_id: scopedStoreId,
     });
-    await this.recordSuppression(normalizedEmail, "unsubscribe", "preferences");
+    await this.recordSuppression(
+      normalizedEmail,
+      "unsubscribe",
+      "preferences",
+      scopedStoreId,
+    );
 
     if (existing.length === 0) {
       return null;
@@ -2490,8 +2914,12 @@ export class MessagingService {
   async createEmailPreferenceLink(
     email: string,
     purpose: "unsubscribe" | "preferences" = "unsubscribe",
-    options: { expiresInSeconds?: number } = {},
+    options: { expiresInSeconds?: number; storeId?: string } = {},
   ) {
+    const storeId = requireMessagingStoreId(
+      { storeId: options.storeId },
+      "preference link",
+    );
     const expiresInSeconds =
       options.expiresInSeconds ?? PREFERENCE_LINK_TTL_SECONDS;
     if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 60) {
@@ -2504,9 +2932,10 @@ export class MessagingService {
       email: normalizeEmail(email),
       expiresAt,
       purpose,
+      storeId,
       tokenHash: preferenceLinkTokenHash(token),
     });
-    return { expiresAt, token };
+    return { expiresAt, storeId, token };
   }
 
   async resolveEmailPreferenceLink(
@@ -2520,6 +2949,7 @@ export class MessagingService {
       .select({
         email: emailPreferenceLinks.email,
         expiresAt: emailPreferenceLinks.expiresAt,
+        storeId: emailPreferenceLinks.storeId,
       })
       .from(emailPreferenceLinks)
       .where(
@@ -2534,10 +2964,14 @@ export class MessagingService {
   }
 
   getActiveFlowsForEvent(triggerEvent: string, storeId?: string) {
+    // Hard isolation: never fan out across stores when scope is missing.
+    if (!storeId) {
+      return Promise.resolve([] as AnyRecord[]);
+    }
     return this.listEmailFlows({
       status: "active",
       trigger_event: triggerEvent,
-      ...(storeId ? { store_id: storeId } : {}),
+      store_id: storeId,
     });
   }
 
@@ -2571,8 +3005,93 @@ export class MessagingService {
       apiKey,
       senderEmail: runtime.emailFrom,
       senderName: runtime.emailSenderName,
-      storeId: null as string | null,
+      storeId: null,
     };
+  }
+
+  /**
+   * Resolve send attribution for Resend webhooks / Ermes tracking pixels.
+   * Prefers an existing email_event by message_id, then delivery ledger by
+   * provider_id or idempotency_key.
+   */
+  async resolveEmailSendAttribution(input: {
+    idempotencyKey?: string | null;
+    messageId?: string | null;
+  }) {
+    const messageId =
+      typeof input.messageId === "string" && input.messageId
+        ? input.messageId
+        : null;
+    const idempotencyKey =
+      typeof input.idempotencyKey === "string" && input.idempotencyKey
+        ? input.idempotencyKey
+        : null;
+
+    if (messageId) {
+      const existing = await this.listEmailEvents({ message_id: messageId });
+      const hit =
+        existing.find((row) => typeof row.template_id === "string") ??
+        existing[0];
+      if (hit) {
+        return {
+          campaign_id:
+            typeof hit.campaign_id === "string" ? hit.campaign_id : null,
+          flow_run_id:
+            typeof hit.flow_run_id === "string" ? hit.flow_run_id : null,
+          flow_step_key:
+            typeof hit.flow_step_key === "string" ? hit.flow_step_key : null,
+          message_id: messageId,
+          subscriber_email:
+            typeof hit.subscriber_email === "string"
+              ? hit.subscriber_email
+              : null,
+          template_id:
+            typeof hit.template_id === "string" ? hit.template_id : null,
+          template_version_id:
+            typeof hit.template_version_id === "string"
+              ? hit.template_version_id
+              : null,
+        };
+      }
+
+      const [byProvider] = await this.db
+        .select()
+        .from(emailDeliveryLedger)
+        .where(eq(emailDeliveryLedger.providerId, messageId))
+        .limit(1);
+      if (byProvider) {
+        return {
+          campaign_id: byProvider.campaignId ?? null,
+          flow_run_id: byProvider.flowRunId ?? null,
+          flow_step_key: null,
+          message_id: messageId,
+          subscriber_email: byProvider.recipientEmail ?? null,
+          template_id: byProvider.templateId ?? null,
+          template_version_id: byProvider.templateVersionId ?? null,
+        };
+      }
+    }
+
+    if (idempotencyKey) {
+      const [byKey] = await this.db
+        .select()
+        .from(emailDeliveryLedger)
+        .where(eq(emailDeliveryLedger.idempotencyKey, idempotencyKey))
+        .limit(1);
+      if (byKey) {
+        return {
+          campaign_id: byKey.campaignId ?? null,
+          flow_run_id: byKey.flowRunId ?? null,
+          flow_step_key: null,
+          message_id: byKey.providerId ?? null,
+          subscriber_email: byKey.recipientEmail ?? null,
+          template_id: byKey.templateId ?? null,
+          template_version_id: byKey.templateVersionId ?? null,
+        };
+      }
+    }
+
+    return null;
   }
 
   async logEmailEvent(data: {
@@ -2678,11 +3197,23 @@ export class MessagingService {
                 fallbackToPrimary: false,
               }).catch(() => undefined)
             : undefined;
+    // Hard isolation: refuse cross-store fan-out when store cannot be resolved.
+    if (!storeId) {
+      return [
+        {
+          flowId: "",
+          flowName: "",
+          jobId: undefined,
+          reason: "store_id required to trigger flows (hard isolation)",
+          skipped: true,
+        },
+      ];
+    }
     const flows = await this.getActiveFlowsForEvent(triggerEvent, storeId);
     const normalizedEmail = normalizeEmail(email);
     const subscribers = await this.listEmailSubscribers({
       email: normalizedEmail,
-      ...(storeId ? { store_id: storeId } : {}),
+      store_id: storeId,
     });
     const subscriber = subscribers[0] ?? null;
     const results: FlowTriggerResult[] = [];
@@ -2757,9 +3288,13 @@ export class MessagingService {
     filter: CampaignFilter | null,
     storeId?: string,
   ) {
+    if (!storeId) {
+      // Hard isolation: never resolve a cross-store audience.
+      return [];
+    }
     const allSubscribers = await this.listEmailSubscribers({
       subscribed: true,
-      ...(storeId ? { store_id: storeId } : {}),
+      store_id: storeId,
     });
     if (!filter || Object.keys(filter).length === 0) {
       return allSubscribers;
@@ -2767,6 +3302,8 @@ export class MessagingService {
 
     const includeSegmentIds = filter.segment_ids ?? [];
     const excludeSegmentIds = filter.exclude_segment_ids ?? [];
+    const includeListIds = filter.list_ids ?? [];
+    const excludeListIds = filter.exclude_list_ids ?? [];
     for (const segmentId of new Set([
       ...includeSegmentIds,
       ...excludeSegmentIds,
@@ -2789,6 +3326,24 @@ export class MessagingService {
     const excludedSubscribers = new Set(
       segmentRows
         .filter((row) => excludeSegmentIds.includes(row.segmentId))
+        .map((row) => row.subscriberId),
+    );
+    const listIds = [...includeListIds, ...excludeListIds];
+    const listRows =
+      listIds.length > 0
+        ? await this.db
+            .select()
+            .from(emailListMembers)
+            .where(inArray(emailListMembers.listId, listIds))
+        : [];
+    const includedByList = new Set(
+      listRows
+        .filter((row) => includeListIds.includes(row.listId))
+        .map((row) => row.subscriberId),
+    );
+    const excludedByList = new Set(
+      listRows
+        .filter((row) => excludeListIds.includes(row.listId))
         .map((row) => row.subscriberId),
     );
 
@@ -2823,6 +3378,16 @@ export class MessagingService {
         return false;
       }
 
+      if (
+        includeListIds.length > 0 &&
+        !includedByList.has(String(subscriber.id))
+      ) {
+        return false;
+      }
+      if (excludedByList.has(String(subscriber.id))) {
+        return false;
+      }
+
       return true;
     });
   }
@@ -2847,22 +3412,47 @@ export class MessagingService {
   }
 
   async getFlowAnalytics(flowId: string) {
-    const rows = await this.db
-      .select({
-        count: sql<number>`count(*)::int`,
-        eventType: emailEvents.eventType,
-        templateId: emailEvents.templateId,
-      })
-      .from(emailEvents)
-      .innerJoin(emailFlowRuns, eq(emailEvents.flowRunId, emailFlowRuns.id))
-      .where(
-        and(
-          eq(emailFlowRuns.flowId, flowId),
-          isNull(emailFlowRuns.deletedAt),
-          isNull(emailEvents.deletedAt),
-        ),
+    // Coalesce null template_id on open/click from sibling sent/delivered rows
+    // on the same flow_run — otherwise step_metrics drop those engagement events.
+    const analyticsRows = await this.db.execute<{
+      count: number;
+      event_type: string;
+      template_id: string | null;
+    }>(sql`
+      with enriched as (
+        select
+          e.event_type,
+          coalesce(
+            e.template_id,
+            (
+              select s.template_id
+              from email_event s
+              where s.deleted_at is null
+                and s.flow_run_id = e.flow_run_id
+                and s.template_id is not null
+                and (
+                  s.message_id is not distinct from e.message_id
+                  or e.message_id is null
+                )
+              order by case when s.event_type = 'sent' then 0 else 1 end,
+                s.created_at asc
+              limit 1
+            )
+          ) as template_id
+        from email_event e
+        inner join email_flow_run r on r.id = e.flow_run_id
+        where e.deleted_at is null
+          and r.deleted_at is null
+          and r.flow_id = ${flowId}
       )
-      .groupBy(emailEvents.templateId, emailEvents.eventType);
+      select
+        template_id,
+        event_type,
+        count(*)::int as count
+      from enriched
+      where template_id is not null
+      group by template_id, event_type
+    `);
 
     const stepMetrics: Record<
       string,
@@ -2877,9 +3467,13 @@ export class MessagingService {
       }
     > = {};
 
-    for (const row of rows) {
-      if (!row.templateId) continue;
-      const metrics = stepMetrics[row.templateId] ?? {
+    for (const row of rowsFromExecute<{
+      count: number;
+      event_type: string;
+      template_id: string | null;
+    }>(analyticsRows)) {
+      if (!row.template_id) continue;
+      const metrics = stepMetrics[row.template_id] ?? {
         clicked: 0,
         click_rate: 0,
         delivered: 0,
@@ -2890,16 +3484,19 @@ export class MessagingService {
       };
 
       if (
-        row.eventType === "sent" ||
-        row.eventType === "delivered" ||
-        row.eventType === "opened" ||
-        row.eventType === "clicked" ||
-        row.eventType === "skipped"
+        row.event_type === "sent" ||
+        row.event_type === "delivered" ||
+        row.event_type === "opened" ||
+        row.event_type === "clicked" ||
+        row.event_type === "skipped"
       ) {
-        metrics[row.eventType] = Number(row.count ?? 0);
+        metrics[
+          row.event_type as
+            "sent" | "delivered" | "opened" | "clicked" | "skipped"
+        ] = Number(row.count ?? 0);
       }
 
-      stepMetrics[row.templateId] = metrics;
+      stepMetrics[row.template_id] = metrics;
     }
 
     for (const metrics of Object.values(stepMetrics)) {
@@ -2913,7 +3510,29 @@ export class MessagingService {
           : 0;
     }
 
-    return { step_metrics: stepMetrics };
+    const attributed = await this.db.execute<{
+      orders: number;
+      revenue: number;
+    }>(sql`
+      select
+        count(*)::int as orders,
+        coalesce(sum(e.attributed_revenue), 0)::float as revenue
+      from email_event e
+      inner join email_flow_run r on r.id = e.flow_run_id
+      where e.deleted_at is null
+        and r.deleted_at is null
+        and r.flow_id = ${flowId}
+        and e.attributed_order_id is not null
+    `);
+    const attrRows = rowsFromExecute<{ orders: number; revenue: number }>(
+      attributed,
+    );
+
+    return {
+      attributed_orders: Number(attrRows[0]?.orders ?? 0),
+      attributed_revenue: Number(attrRows[0]?.revenue ?? 0),
+      step_metrics: stepMetrics,
+    };
   }
 
   async getCampaignAnalytics(campaignId: string) {
@@ -2925,13 +3544,18 @@ export class MessagingService {
       .from(emailEvents)
       .where(
         and(
-          sql`${emailEvents.metadata}->>'campaign_id' = ${campaignId}`,
+          sql`(
+            ${emailEvents.campaignId} = ${campaignId}
+            or ${emailEvents.metadata}->>'campaign_id' = ${campaignId}
+          )`,
           isNull(emailEvents.deletedAt),
         ),
       )
       .groupBy(emailEvents.eventType);
 
     const analytics = {
+      attributed_orders: 0,
+      attributed_revenue: 0,
       bounced: 0,
       clicked: 0,
       click_rate: 0,
@@ -2963,25 +3587,1137 @@ export class MessagingService {
         ? Math.round((analytics.clicked / analytics.sent) * 100)
         : 0;
 
+    const attributed = await this.db.execute<{
+      orders: number;
+      revenue: number;
+    }>(sql`
+      select
+        count(*)::int as orders,
+        coalesce(sum(attributed_revenue), 0)::float as revenue
+      from email_event
+      where deleted_at is null
+        and attributed_order_id is not null
+        and (
+          campaign_id = ${campaignId}
+          or metadata->>'campaign_id' = ${campaignId}
+        )
+    `);
+    const attrRows = rowsFromExecute<{ orders: number; revenue: number }>(
+      attributed,
+    );
+    analytics.attributed_orders = Number(attrRows[0]?.orders ?? 0);
+    analytics.attributed_revenue = Number(attrRows[0]?.revenue ?? 0);
+
     return analytics;
+  }
+
+  /**
+   * Per-recipient send/open/click history for a flow (optionally one template step).
+   */
+  async listFlowDeliveryHistory(
+    flowId: string,
+    options: { limit?: number; offset?: number; templateId?: string } = {},
+  ) {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const offset = Math.max(options.offset ?? 0, 0);
+
+    const result = await this.db.execute(sql`
+      with enriched as (
+        select
+          e.subscriber_email,
+          coalesce(
+            e.template_id,
+            (
+              select s.template_id
+              from email_event s
+              where s.deleted_at is null
+                and s.flow_run_id = e.flow_run_id
+                and s.template_id is not null
+              order by case when s.event_type = 'sent' then 0 else 1 end,
+                s.created_at asc
+              limit 1
+            )
+          ) as template_id,
+          coalesce(e.message_id, e.metadata->>'idempotency_key', e.id) as delivery_key,
+          e.event_type,
+          e.created_at
+        from email_event e
+        inner join email_flow_run r on r.id = e.flow_run_id
+        where e.deleted_at is null
+          and r.deleted_at is null
+          and r.flow_id = ${flowId}
+      ),
+      deliveries as (
+        select
+          subscriber_email,
+          template_id,
+          delivery_key,
+          min(created_at) filter (where event_type = 'sent') as sent_at,
+          min(created_at) filter (where event_type = 'delivered') as delivered_at,
+          min(created_at) filter (where event_type = 'opened') as opened_at,
+          min(created_at) filter (where event_type = 'clicked') as clicked_at,
+          bool_or(event_type = 'bounced') as bounced,
+          bool_or(event_type = 'skipped') as skipped
+        from enriched
+        where true
+          ${
+            options.templateId
+              ? sql`and template_id = ${options.templateId}`
+              : sql``
+          }
+        group by 1, 2, 3
+      )
+      select
+        subscriber_email,
+        template_id,
+        delivery_key,
+        sent_at,
+        delivered_at,
+        opened_at,
+        clicked_at,
+        bounced,
+        skipped,
+        case
+          when clicked_at is not null then 'clicked'
+          when opened_at is not null then 'opened'
+          when bounced then 'bounced'
+          when skipped and sent_at is null then 'skipped'
+          when delivered_at is not null then 'delivered'
+          when sent_at is not null then 'sent'
+          else 'unknown'
+        end as status,
+        count(*) over()::int as total
+      from deliveries
+      order by coalesce(sent_at, delivered_at, opened_at) desc nulls last
+      limit ${limit}
+      offset ${offset}
+    `);
+
+    const rows = rowsFromExecute<{
+      bounced: boolean;
+      clicked_at: Date | string | null;
+      delivered_at: Date | string | null;
+      delivery_key: string;
+      opened_at: Date | string | null;
+      sent_at: Date | string | null;
+      skipped: boolean;
+      status: string;
+      subscriber_email: string;
+      template_id: string | null;
+      total: number;
+    }>(result);
+
+    return {
+      recipients: rows.map((row) => ({
+        bounced: Boolean(row.bounced),
+        clicked_at: row.clicked_at
+          ? new Date(row.clicked_at).toISOString()
+          : null,
+        delivered_at: row.delivered_at
+          ? new Date(row.delivered_at).toISOString()
+          : null,
+        delivery_key: row.delivery_key,
+        opened_at: row.opened_at ? new Date(row.opened_at).toISOString() : null,
+        sent_at: row.sent_at ? new Date(row.sent_at).toISOString() : null,
+        skipped: Boolean(row.skipped),
+        status: row.status,
+        subscriber_email: row.subscriber_email,
+        template_id: row.template_id,
+      })),
+      total: Number(rows[0]?.total ?? 0),
+    };
+  }
+
+  /**
+   * Per-recipient send/open/click history for a campaign.
+   * Prefers email_event engagement; falls back to campaign_recipient queue rows
+   * that have not produced events yet.
+   */
+  async listCampaignDeliveryHistory(
+    campaignId: string,
+    options: { limit?: number; offset?: number } = {},
+  ) {
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+    const offset = Math.max(options.offset ?? 0, 0);
+
+    const result = await this.db.execute(sql`
+      with event_rows as (
+        select
+          lower(e.subscriber_email) as email,
+          max(e.subscriber_email) as subscriber_email,
+          coalesce(
+            max(e.message_id),
+            max(e.metadata->>'idempotency_key'),
+            min(e.id)
+          ) as delivery_key,
+          min(e.created_at) filter (where e.event_type = 'sent') as sent_at,
+          min(e.created_at) filter (where e.event_type = 'delivered') as delivered_at,
+          min(e.created_at) filter (where e.event_type = 'opened') as opened_at,
+          min(e.created_at) filter (where e.event_type = 'clicked') as clicked_at,
+          bool_or(e.event_type = 'bounced') as bounced,
+          bool_or(e.event_type = 'skipped') as skipped,
+          null::text as recipient_state,
+          null::text as last_error
+        from email_event e
+        where e.deleted_at is null
+          and (
+            e.campaign_id = ${campaignId}
+            or e.metadata->>'campaign_id' = ${campaignId}
+          )
+        group by 1
+      ),
+      recipient_only as (
+        select
+          lower(r.email) as email,
+          r.email as subscriber_email,
+          r.delivery_key,
+          null::timestamptz as sent_at,
+          null::timestamptz as delivered_at,
+          null::timestamptz as opened_at,
+          null::timestamptz as clicked_at,
+          false as bounced,
+          false as skipped,
+          r.state as recipient_state,
+          r.last_error
+        from email_campaign_recipient r
+        where r.campaign_id = ${campaignId}
+          and not exists (
+            select 1 from event_rows e where e.email = lower(r.email)
+          )
+      ),
+      merged as (
+        select * from event_rows
+        union all
+        select * from recipient_only
+      )
+      select
+        subscriber_email,
+        delivery_key,
+        sent_at,
+        delivered_at,
+        opened_at,
+        clicked_at,
+        bounced,
+        skipped,
+        recipient_state,
+        last_error,
+        case
+          when clicked_at is not null then 'clicked'
+          when opened_at is not null then 'opened'
+          when bounced then 'bounced'
+          when skipped and sent_at is null then 'skipped'
+          when delivered_at is not null then 'delivered'
+          when sent_at is not null then 'sent'
+          when recipient_state is not null then recipient_state
+          else 'unknown'
+        end as status,
+        count(*) over()::int as total
+      from merged
+      order by coalesce(sent_at, delivered_at, opened_at) desc nulls last
+      limit ${limit}
+      offset ${offset}
+    `);
+
+    const rows = rowsFromExecute<{
+      bounced: boolean;
+      clicked_at: Date | string | null;
+      delivered_at: Date | string | null;
+      delivery_key: string | null;
+      last_error: string | null;
+      opened_at: Date | string | null;
+      recipient_state: string | null;
+      sent_at: Date | string | null;
+      skipped: boolean;
+      status: string;
+      subscriber_email: string;
+      total: number;
+    }>(result);
+
+    return {
+      recipients: rows.map((row) => ({
+        bounced: Boolean(row.bounced),
+        clicked_at: row.clicked_at
+          ? new Date(row.clicked_at).toISOString()
+          : null,
+        delivered_at: row.delivered_at
+          ? new Date(row.delivered_at).toISOString()
+          : null,
+        delivery_key: row.delivery_key,
+        last_error: row.last_error,
+        opened_at: row.opened_at ? new Date(row.opened_at).toISOString() : null,
+        recipient_state: row.recipient_state,
+        sent_at: row.sent_at ? new Date(row.sent_at).toISOString() : null,
+        skipped: Boolean(row.skipped),
+        status: row.status,
+        subscriber_email: row.subscriber_email,
+      })),
+      total: Number(rows[0]?.total ?? 0),
+    };
+  }
+
+  /**
+   * Recompute order_count / total_spent / last_order_at on subscribers from
+   * Shopify order objects. Used after sync and for one-shot backfills.
+   */
+  async recomputeSubscriberSpend(
+    options: {
+      email?: string;
+      storeId?: string;
+    } = {},
+  ) {
+    const emailFilter = options.email
+      ? sql`and lower(payload->>'email') = ${normalizeEmail(options.email)}`
+      : sql``;
+    const shopDomain = options.storeId
+      ? ((await storeRow(options.storeId)).shop_domain ?? null)
+      : null;
+    const shopFilter = shopDomain
+      ? sql`and shop_domain = ${shopDomain}`
+      : options.storeId
+        ? sql`and false`
+        : sql``;
+    const storeFilter = options.storeId
+      ? sql`and s.store_id = ${options.storeId}`
+      : sql``;
+    await this.db.execute(sql`
+      with order_stats as (
+        select
+          lower(payload->>'email') as email,
+          count(*)::int as order_count,
+          coalesce(sum((payload->'currentTotalPriceSet'->'shopMoney'->>'amount')::numeric), 0) as total_spent,
+          max(payload->>'createdAt') as last_order_at,
+          max(payload->'currentTotalPriceSet'->'shopMoney'->>'currencyCode') as currency
+        from shopify_object
+        where kind = 'order'
+          and payload->>'email' is not null
+          and payload->>'email' <> ''
+          and payload->>'cancelledAt' is null
+          ${emailFilter}
+          ${shopFilter}
+        group by 1
+      ),
+      customer_last as (
+        select
+          lower(payload->'defaultEmailAddress'->>'emailAddress') as email,
+          payload->'lastOrder'->>'createdAt' as last_order_at,
+          nullif(payload->>'numberOfOrders', '')::int as order_count,
+          nullif(payload->'amountSpent'->>'amount', '')::float as total_spent,
+          payload->'amountSpent'->>'currencyCode' as currency
+        from shopify_object
+        where kind = 'customer'
+          and payload->'defaultEmailAddress'->>'emailAddress' is not null
+          ${shopFilter}
+      ),
+      merged as (
+        select
+          coalesce(o.email, c.email) as email,
+          -- Prefer the richer signal: synced orders may be a recent window only.
+          greatest(
+            coalesce(o.order_count, 0),
+            coalesce(c.order_count, 0)
+          ) as order_count,
+          greatest(
+            coalesce(o.total_spent::float, 0),
+            coalesce(c.total_spent, 0)
+          ) as total_spent,
+          case
+            when o.last_order_at is null then c.last_order_at
+            when c.last_order_at is null then o.last_order_at
+            when o.last_order_at::timestamptz >= c.last_order_at::timestamptz
+              then o.last_order_at
+            else c.last_order_at
+          end as last_order_at,
+          coalesce(o.currency, c.currency, 'NZD') as currency
+        from order_stats o
+        full outer join customer_last c on o.email = c.email
+        where coalesce(o.email, c.email) is not null
+      )
+      update email_subscriber s
+      set
+        properties = coalesce(s.properties, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+          'order_count', greatest(
+            coalesce(m.order_count, 0),
+            coalesce((s.properties->>'order_count')::int, 0)
+          ),
+          'total_spent', greatest(
+            coalesce(m.total_spent, 0),
+            coalesce((s.properties->>'total_spent')::float, 0)
+          ),
+          'last_order_at', coalesce(
+            m.last_order_at,
+            s.properties->>'last_order_at'
+          ),
+          'currency', coalesce(m.currency, s.properties->>'currency', 'NZD')
+        )),
+        updated_at = now()
+      from merged m
+      where s.deleted_at is null
+        and lower(s.email) = m.email
+        ${storeFilter}
+    `);
+    return { ok: true };
+  }
+
+  /**
+   * Materialize email engagement timestamps onto subscribers (store-scoped).
+   * Powers Klaviyo-style Engaged / Unengaged segments.
+   */
+  async recomputeSubscriberEngagement(options: { storeId: string }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "subscriber engagement",
+    );
+    await this.db.execute(sql`
+      with engagement as (
+        select
+          lower(e.subscriber_email) as email,
+          max(e.created_at) filter (where e.event_type::text = 'opened') as last_open_at,
+          max(e.created_at) filter (where e.event_type::text = 'clicked') as last_click_at,
+          max(e.created_at) filter (
+            where e.event_type::text in ('opened', 'clicked')
+          ) as last_engaged_at,
+          count(*) filter (
+            where e.event_type::text in ('sent', 'delivered')
+          )::int as emails_received_count
+        from email_event e
+        where e.deleted_at is null
+          and (
+            e.metadata->>'store_id' = ${storeId}
+            or e.subscriber_email in (
+              select email from email_subscriber
+              where store_id = ${storeId} and deleted_at is null
+            )
+          )
+        group by 1
+      )
+      update email_subscriber s
+      set
+        properties = coalesce(s.properties, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+          'last_open_at', e.last_open_at,
+          'last_click_at', e.last_click_at,
+          'last_engaged_at', e.last_engaged_at,
+          'emails_received_count', e.emails_received_count,
+          -- Never engaged but received mail → treat as very stale for Unengaged rules.
+          'days_since_last_engaged', case
+            when e.last_engaged_at is not null then
+              greatest(0, floor(extract(epoch from (now() - e.last_engaged_at)) / 86400))
+            when e.emails_received_count > 0 then 9999
+            else null
+          end
+        )),
+        updated_at = now()
+      from engagement e
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and lower(s.email) = e.email
+    `);
+    return { ok: true };
+  }
+
+  /**
+   * Emit customer.inactive for buyers whose last order is older than
+   * `inactiveAfterDays` (Matchá / consumable win-back entry). Hard-scoped.
+   */
+  async scanInactiveBuyersForWinback(options: {
+    inactiveAfterDays: number;
+    storeId: string;
+    limit?: number;
+  }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "inactive buyer scan",
+    );
+    const days = Math.max(1, Math.floor(options.inactiveAfterDays));
+    const limit = Math.min(Math.max(options.limit ?? 200, 1), 2000);
+    const store = await storeRow(storeId);
+    const result = await this.db.execute(sql`
+      select s.email, s.properties
+      from email_subscriber s
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and s.subscribed = true
+        and coalesce((s.properties->>'order_count')::numeric, 0) > 0
+        and s.properties->>'last_order_at' is not null
+        and (s.properties->>'last_order_at')::timestamptz
+          <= now() - make_interval(days => ${days})
+      order by (s.properties->>'last_order_at')::timestamptz asc
+      limit ${limit}
+    `);
+    const buyers = rowsFromExecute<{
+      email: string;
+      properties: AnyRecord | null;
+    }>(result);
+    const results: FlowTriggerResult[] = [];
+    for (const row of buyers) {
+      const props = row.properties ?? {};
+      const lastOrderAt = new Date(String(props.last_order_at));
+      const daysSince = Number.isNaN(lastOrderAt.getTime())
+        ? days
+        : (Date.now() - lastOrderAt.getTime()) / (24 * 60 * 60 * 1000);
+      const triggered = await this.triggerFlowsForEvent(
+        "customer.inactive",
+        String(row.email),
+        {
+          store_id: storeId,
+          shop_domain: store.shop_domain,
+          shopify_shop: store.shop_domain,
+          occurred_at: new Date().toISOString(),
+          customer: {
+            days_since_last_order: Math.floor(daysSince),
+            orders_count: Number(props.order_count ?? 0),
+            total_spent: Number(props.total_spent ?? 0),
+          },
+          "customer.days_since_last_order": Math.floor(daysSince),
+          "customer.orders_count": Number(props.order_count ?? 0),
+        },
+        "marketing",
+        `inactive:${storeId}:${normalizeEmail(String(row.email))}:${days}`,
+      );
+      results.push(...triggered);
+    }
+    return {
+      scanned: buyers.length,
+      triggered: results.filter((r) => !r.skipped).length,
+      skipped: results.filter((r) => r.skipped).length,
+      results,
+    };
+  }
+
+  /**
+   * Queue long-unengaged subscribers into the sunset flow (store-scoped).
+   * Marks `ermes:sunset_queue` so a later pass can suppress non-responders.
+   */
+  async scanSunsetCandidates(options: {
+    storeId: string;
+    unengagedDays?: number;
+    minEmailsReceived?: number;
+    limit?: number;
+  }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "sunset scan",
+    );
+    const days = Math.max(90, Math.floor(options.unengagedDays ?? 180));
+    const minEmails = Math.max(3, Math.floor(options.minEmailsReceived ?? 5));
+    const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
+    const store = await storeRow(storeId);
+    const result = await this.db.execute(sql`
+      select s.id, s.email, s.properties
+      from email_subscriber s
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and s.subscribed = true
+        and coalesce((s.properties->>'emails_received_count')::int, 0) >= ${minEmails}
+        and coalesce((s.properties->>'days_since_last_engaged')::int, 9999) > ${days}
+        and coalesce(s.subscribed_at, s.created_at) <= now() - make_interval(days => ${days})
+        and not coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:sunset_queue'
+        and not coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:suppressed_sunset'
+      order by coalesce((s.properties->>'days_since_last_engaged')::int, 9999) desc
+      limit ${limit}
+    `);
+    const rows = rowsFromExecute<{
+      id: string;
+      email: string;
+      properties: AnyRecord | null;
+    }>(result);
+    const results: FlowTriggerResult[] = [];
+    for (const row of rows) {
+      const props = row.properties ?? {};
+      const tags = Array.isArray(props.tags) ? [...props.tags] : [];
+      if (!tags.includes("ermes:sunset_queue")) tags.push("ermes:sunset_queue");
+      await this.updateEmailSubscribers({
+        id: row.id,
+        properties: {
+          ...props,
+          tags,
+          sunset_queued_at: new Date().toISOString(),
+        },
+      });
+      const triggered = await this.triggerFlowsForEvent(
+        "customer.sunset",
+        String(row.email),
+        {
+          store_id: storeId,
+          shop_domain: store.shop_domain,
+          shopify_shop: store.shop_domain,
+          occurred_at: new Date().toISOString(),
+          customer: {
+            days_since_last_engaged: Number(
+              props.days_since_last_engaged ?? days,
+            ),
+          },
+        },
+        "marketing",
+        `sunset:${storeId}:${normalizeEmail(String(row.email))}`,
+      );
+      results.push(...triggered);
+    }
+    return {
+      scanned: rows.length,
+      triggered: results.filter((r) => !r.skipped).length,
+      skipped: results.filter((r) => r.skipped).length,
+    };
+  }
+
+  /**
+   * Suppress sunset non-responders after the grace window (store-scoped).
+   */
+  async completeSunsetSuppressions(options: {
+    storeId: string;
+    graceDays?: number;
+    limit?: number;
+  }) {
+    const storeId = requireMessagingStoreId(
+      { store_id: options.storeId },
+      "sunset suppression",
+    );
+    const grace = Math.max(7, Math.floor(options.graceDays ?? 14));
+    const limit = Math.min(Math.max(options.limit ?? 200, 1), 1000);
+    const result = await this.db.execute(sql`
+      select s.id, s.email, s.properties
+      from email_subscriber s
+      where s.deleted_at is null
+        and s.store_id = ${storeId}
+        and s.subscribed = true
+        and coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:sunset_queue'
+        and not coalesce(s.properties->'tags', '[]'::jsonb) ? 'ermes:suppressed_sunset'
+        and (s.properties->>'sunset_queued_at')::timestamptz
+          <= now() - make_interval(days => ${grace})
+        and (
+          s.properties->>'last_engaged_at' is null
+          or (s.properties->>'last_engaged_at')::timestamptz
+            < (s.properties->>'sunset_queued_at')::timestamptz
+        )
+      limit ${limit}
+    `);
+    const rows = rowsFromExecute<{
+      id: string;
+      email: string;
+      properties: AnyRecord | null;
+    }>(result);
+    let suppressed = 0;
+    for (const row of rows) {
+      const props = row.properties ?? {};
+      const tags = Array.isArray(props.tags)
+        ? props.tags.filter((tag) => tag !== "ermes:sunset_queue")
+        : [];
+      tags.push("ermes:suppressed_sunset");
+      await this.recordSuppression(
+        String(row.email),
+        "manual",
+        "sunset-nonresponse",
+        storeId,
+      );
+      await this.updateEmailSubscribers({
+        id: row.id,
+        properties: { ...props, tags },
+      });
+      suppressed += 1;
+    }
+    return { scanned: rows.length, suppressed };
+  }
+
+  /**
+   * Store sales + last-touch email attribution (click preferred, else open)
+   * within the configured window — Klaviyo-style simple revenue view.
+   */
+  async getSalesAnalytics(input: {
+    attributionWindowDays?: number;
+    from: Date;
+    persistAttribution?: boolean;
+    storeId?: string;
+    to: Date;
+  }) {
+    const windowDays = Math.min(
+      Math.max(Number(input.attributionWindowDays) || 5, 1),
+      30,
+    );
+    // Hard isolation: never aggregate across stores when scope is missing.
+    const storeId = input.storeId;
+    const shopDomain = storeId
+      ? ((await storeRow(storeId)).shop_domain ?? null)
+      : null;
+    const emptySales = {
+      attribution: {
+        attributed_orders: 0,
+        attributed_revenue: 0,
+        by_campaign: [] as Array<{
+          campaign_id: string;
+          orders: number;
+          revenue: number;
+        }>,
+        by_flow: [] as Array<{
+          flow_id: string;
+          orders: number;
+          revenue: number;
+        }>,
+        window_days: windowDays,
+      },
+      currency: "NZD",
+      lifetime: {
+        avg_spent: 0,
+        buyers_with_spend: 0,
+        max_spent: 0,
+      },
+      range: {
+        from: input.from.toISOString(),
+        to: input.to.toISOString(),
+      },
+      top_customers: [] as Array<{ email: string; spent: number }>,
+      totals: {
+        aov: 0,
+        buyers: 0,
+        orders: 0,
+        revenue: 0,
+      },
+    };
+    if (!storeId || !shopDomain) {
+      return emptySales;
+    }
+    const orders = await this.db.execute<{
+      amount: string;
+      created_at: string;
+      currency: string | null;
+      email: string | null;
+      order_id: string;
+      order_name: string | null;
+    }>(sql`
+      select
+        external_id as order_id,
+        payload->>'name' as order_name,
+        payload->>'email' as email,
+        payload->>'createdAt' as created_at,
+        payload->'currentTotalPriceSet'->'shopMoney'->>'amount' as amount,
+        payload->'currentTotalPriceSet'->'shopMoney'->>'currencyCode' as currency
+      from shopify_object
+      where kind = 'order'
+        and shop_domain = ${shopDomain}
+        and payload->>'cancelledAt' is null
+        and (payload->>'createdAt')::timestamptz >= ${input.from.toISOString()}
+        and (payload->>'createdAt')::timestamptz < ${input.to.toISOString()}
+      order by (payload->>'createdAt')::timestamptz desc
+    `);
+    const orderRows = rowsFromExecute<{
+      amount: string;
+      created_at: string;
+      currency: string | null;
+      email: string | null;
+      order_id: string;
+      order_name: string | null;
+    }>(orders);
+
+    let revenue = 0;
+    let orderCount = 0;
+    const buyers = new Set<string>();
+    const spendByEmail = new Map<string, number>();
+    for (const row of orderRows) {
+      const amount = Number(row.amount || 0);
+      if (!Number.isFinite(amount)) continue;
+      orderCount += 1;
+      revenue += amount;
+      const email = row.email ? normalizeEmail(row.email) : "";
+      if (email) {
+        buyers.add(email);
+        spendByEmail.set(email, (spendByEmail.get(email) || 0) + amount);
+      }
+    }
+
+    const topCustomers = [...spendByEmail.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([email, spent]) => ({
+        email,
+        spent: Math.round(spent * 100) / 100,
+      }));
+
+    // Last-touch attribution against email engagement events (store-scoped).
+    const touchRows = await this.db
+      .select({
+        createdAt: emailEvents.createdAt,
+        eventType: emailEvents.eventType,
+        flowRunId: emailEvents.flowRunId,
+        id: emailEvents.id,
+        metadata: emailEvents.metadata,
+        subscriberEmail: emailEvents.subscriberEmail,
+      })
+      .from(emailEvents)
+      .where(
+        and(
+          inArray(emailEvents.eventType, ["clicked", "opened"]),
+          gte(
+            emailEvents.createdAt,
+            new Date(input.from.getTime() - windowDays * 86400000),
+          ),
+          lt(emailEvents.createdAt, input.to),
+          isNull(emailEvents.deletedAt),
+          sql`(
+            exists (
+              select 1 from email_campaign c
+              where c.deleted_at is null
+                and c.store_id = ${storeId}
+                and (
+                  c.id = ${emailEvents.campaignId}
+                  or c.id = ${emailEvents.metadata}->>'campaign_id'
+                )
+            )
+            or exists (
+              select 1
+              from email_flow_run r
+              inner join email_flow f on f.id = r.flow_id
+              where r.id = ${emailEvents.flowRunId}
+                and f.store_id = ${storeId}
+                and r.deleted_at is null
+                and f.deleted_at is null
+            )
+            or exists (
+              select 1 from email_subscriber s
+              where s.store_id = ${storeId}
+                and s.deleted_at is null
+                and lower(s.email) = lower(${emailEvents.subscriberEmail})
+            )
+          )`,
+        ),
+      )
+      .orderBy(desc(emailEvents.createdAt));
+
+    const touchesByEmail = new Map<string, typeof touchRows>();
+    for (const touch of touchRows) {
+      const email = normalizeEmail(String(touch.subscriberEmail || ""));
+      if (!email) continue;
+      const list = touchesByEmail.get(email) ?? [];
+      list.push(touch);
+      touchesByEmail.set(email, list);
+    }
+
+    let attributedRevenue = 0;
+    let attributedOrders = 0;
+    const byCampaign = new Map<string, { orders: number; revenue: number }>();
+    const byFlow = new Map<string, { orders: number; revenue: number }>();
+
+    for (const row of orderRows) {
+      const email = row.email ? normalizeEmail(row.email) : "";
+      if (!email) continue;
+      const amount = Number(row.amount || 0);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const orderAt = new Date(row.created_at).getTime();
+      if (!Number.isFinite(orderAt)) continue;
+      const windowStart = orderAt - windowDays * 86400000;
+      const touches = (touchesByEmail.get(email) ?? []).filter((touch) => {
+        const at = new Date(touch.createdAt).getTime();
+        return at >= windowStart && at <= orderAt;
+      });
+      if (!touches.length) continue;
+      const clicked = touches.find((touch) => touch.eventType === "clicked");
+      const touch = clicked ?? touches[0];
+      attributedOrders += 1;
+      attributedRevenue += amount;
+      const metadata =
+        touch.metadata && typeof touch.metadata === "object"
+          ? (touch.metadata as Record<string, unknown>)
+          : {};
+      const campaignId =
+        typeof metadata.campaign_id === "string" ? metadata.campaign_id : null;
+      if (campaignId) {
+        const current = byCampaign.get(campaignId) ?? { orders: 0, revenue: 0 };
+        current.orders += 1;
+        current.revenue += amount;
+        byCampaign.set(campaignId, current);
+      }
+      if (touch.flowRunId) {
+        const flowRun = (
+          await this.listEmailFlowRuns({ id: String(touch.flowRunId) })
+        )[0];
+        const flowId =
+          flowRun && typeof flowRun.flow_id === "string"
+            ? flowRun.flow_id
+            : null;
+        if (flowId) {
+          const current = byFlow.get(flowId) ?? { orders: 0, revenue: 0 };
+          current.orders += 1;
+          current.revenue += amount;
+          byFlow.set(flowId, current);
+        }
+      }
+      if (input.persistAttribution) {
+        await this.db
+          .update(emailEvents)
+          .set({
+            attributedOrderId: row.order_id,
+            attributedRevenue: amount,
+            updatedAt: new Date(),
+          })
+          .where(eq(emailEvents.id, String(touch.id)));
+      }
+    }
+
+    const lifetime = await this.db.execute<{
+      avg_spent: number;
+      buyers: number;
+      max_spent: number;
+    }>(sql`
+      select
+        count(*)::int as buyers,
+        coalesce(avg((properties->>'total_spent')::numeric), 0)::float as avg_spent,
+        coalesce(max((properties->>'total_spent')::numeric), 0)::float as max_spent
+      from email_subscriber
+      where deleted_at is null
+        and properties ? 'total_spent'
+        ${storeId ? sql`and store_id = ${storeId}` : sql``}
+    `);
+    const lifetimeRows = rowsFromExecute<{
+      avg_spent: number;
+      buyers: number;
+      max_spent: number;
+    }>(lifetime);
+
+    const currency =
+      orderRows.find((row) => row.currency)?.currency ||
+      (shopDomain.endsWith(".com.au") ? "AUD" : "NZD");
+
+    return {
+      attribution: {
+        attributed_orders: attributedOrders,
+        attributed_revenue: Math.round(attributedRevenue * 100) / 100,
+        by_campaign: [...byCampaign.entries()].map(([id, value]) => ({
+          campaign_id: id,
+          orders: value.orders,
+          revenue: Math.round(value.revenue * 100) / 100,
+        })),
+        by_flow: [...byFlow.entries()].map(([id, value]) => ({
+          flow_id: id,
+          orders: value.orders,
+          revenue: Math.round(value.revenue * 100) / 100,
+        })),
+        window_days: windowDays,
+      },
+      currency,
+      lifetime: {
+        avg_spent:
+          Math.round(Number(lifetimeRows[0]?.avg_spent ?? 0) * 100) / 100,
+        buyers_with_spend: Number(lifetimeRows[0]?.buyers ?? 0),
+        max_spent:
+          Math.round(Number(lifetimeRows[0]?.max_spent ?? 0) * 100) / 100,
+      },
+      range: {
+        from: input.from.toISOString(),
+        to: input.to.toISOString(),
+      },
+      top_customers: topCustomers,
+      totals: {
+        aov: orderCount ? Math.round((revenue / orderCount) * 100) / 100 : 0,
+        buyers: buyers.size,
+        orders: orderCount,
+        revenue: Math.round(revenue * 100) / 100,
+      },
+    };
+  }
+
+  /**
+   * List-level campaign/flow performance for Klaviyo-style tables:
+   * engagement rates + attributed revenue / revenue per recipient.
+   */
+  async getPerformanceSummary(input: {
+    attributionWindowDays?: number;
+    from: Date;
+    storeId?: string;
+    to: Date;
+  }) {
+    const sales = await this.getSalesAnalytics(input);
+    const revenueByCampaign = new Map(
+      sales.attribution.by_campaign.map((row) => [
+        row.campaign_id,
+        { orders: row.orders, revenue: row.revenue },
+      ]),
+    );
+    const revenueByFlow = new Map(
+      sales.attribution.by_flow.map((row) => [
+        row.flow_id,
+        { orders: row.orders, revenue: row.revenue },
+      ]),
+    );
+
+    const storeId = input.storeId;
+    const campaignEngagement = await this.db.execute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(sql`
+      select
+        coalesce(
+          nullif(e.campaign_id, ''),
+          nullif(e.metadata->>'campaign_id', '')
+        ) as id,
+        count(*) filter (where e.event_type = 'sent')::int as sent,
+        count(*) filter (where e.event_type = 'opened')::int as opened,
+        count(*) filter (where e.event_type = 'clicked')::int as clicked
+      from email_event e
+      inner join email_campaign c
+        on c.deleted_at is null
+        and (
+          c.id = e.campaign_id
+          or c.id = e.metadata->>'campaign_id'
+        )
+      where e.deleted_at is null
+        and (
+          coalesce(e.campaign_id, '') <> ''
+          or coalesce(e.metadata->>'campaign_id', '') <> ''
+        )
+        and e.created_at >= ${input.from.toISOString()}
+        and e.created_at < ${input.to.toISOString()}
+        ${storeId ? sql`and c.store_id = ${storeId}` : sql`and false`}
+      group by 1
+    `);
+    const campaignRows = rowsFromExecute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(campaignEngagement);
+
+    const flowEngagement = await this.db.execute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(sql`
+      select
+        r.flow_id as id,
+        count(*) filter (where e.event_type = 'sent')::int as sent,
+        count(*) filter (where e.event_type = 'opened')::int as opened,
+        count(*) filter (where e.event_type = 'clicked')::int as clicked
+      from email_event e
+      inner join email_flow_run r on r.id = e.flow_run_id
+      inner join email_flow f on f.id = r.flow_id
+      where e.deleted_at is null
+        and r.deleted_at is null
+        and f.deleted_at is null
+        and e.created_at >= ${input.from.toISOString()}
+        and e.created_at < ${input.to.toISOString()}
+        ${storeId ? sql`and f.store_id = ${storeId}` : sql`and false`}
+      group by 1
+    `);
+    const flowRows = rowsFromExecute<{
+      clicked: number;
+      id: string;
+      opened: number;
+      sent: number;
+    }>(flowEngagement);
+
+    const toRate = (count: number, sent: number) =>
+      sent > 0 ? Math.round((count / sent) * 1000) / 10 : 0;
+    const toRpr = (revenue: number, sent: number) =>
+      sent > 0 ? Math.round((revenue / sent) * 100) / 100 : 0;
+
+    const merge = (
+      engagement: Array<{
+        clicked: number;
+        id: string;
+        opened: number;
+        sent: number;
+      }>,
+      revenueMap: Map<string, { orders: number; revenue: number }>,
+    ) => {
+      const ids = new Set<string>([
+        ...engagement.map((row) => row.id),
+        ...revenueMap.keys(),
+      ]);
+      return [...ids]
+        .filter(Boolean)
+        .map((id) => {
+          const row = engagement.find((item) => item.id === id);
+          const sent = Number(row?.sent ?? 0);
+          const opened = Number(row?.opened ?? 0);
+          const clicked = Number(row?.clicked ?? 0);
+          const attributed = revenueMap.get(id) ?? { orders: 0, revenue: 0 };
+          return {
+            attributed_orders: attributed.orders,
+            attributed_revenue: attributed.revenue,
+            click_rate: toRate(clicked, sent),
+            clicked,
+            id,
+            open_rate: toRate(opened, sent),
+            opened,
+            revenue_per_recipient: toRpr(attributed.revenue, sent),
+            sent,
+          };
+        })
+        .sort((a, b) => b.attributed_revenue - a.attributed_revenue);
+    };
+
+    return {
+      campaigns: merge(campaignRows, revenueByCampaign),
+      currency: sales.currency,
+      flows: merge(flowRows, revenueByFlow),
+      range: sales.range,
+      window_days: sales.attribution.window_days,
+    };
   }
 
   async getDeliverabilityAnalytics(input: {
     domainLimit?: number;
     from: Date;
+    storeId?: string;
     to: Date;
   }) {
+    const storeId = input.storeId;
+    // Hard isolation: without a store scope, return empty analytics.
+    const storeEventScope = storeId
+      ? sql`(
+          exists (
+            select 1 from email_campaign c
+            where c.deleted_at is null
+              and c.store_id = ${storeId}
+              and (
+                c.id = ${emailEvents.campaignId}
+                or c.id = ${emailEvents.metadata}->>'campaign_id'
+              )
+          )
+          or exists (
+            select 1
+            from email_flow_run r
+            inner join email_flow f on f.id = r.flow_id
+            where r.id = ${emailEvents.flowRunId}
+              and f.store_id = ${storeId}
+              and r.deleted_at is null
+              and f.deleted_at is null
+          )
+          or exists (
+            select 1 from email_subscriber s
+            where s.store_id = ${storeId}
+              and s.deleted_at is null
+              and lower(s.email) = lower(${emailEvents.subscriberEmail})
+          )
+        )`
+      : sql`false`;
+    const storeConsentScope = storeId
+      ? sql`exists (
+          select 1 from email_subscriber s
+          where s.store_id = ${storeId}
+            and s.deleted_at is null
+            and lower(s.email) = lower(${emailConsentEvents.email})
+        )`
+      : sql`false`;
     const eventConditions = and(
       inArray(emailEvents.eventType, deliverabilityEventTypes),
       gte(emailEvents.createdAt, input.from),
       lt(emailEvents.createdAt, input.to),
       isNull(emailEvents.deletedAt),
+      storeEventScope,
     );
     const consentConditions = and(
       eq(emailConsentEvents.action, "unsubscribed"),
       eq(emailConsentEvents.topic, "marketing"),
       gte(emailConsentEvents.occurredAt, input.from),
       lt(emailConsentEvents.occurredAt, input.to),
+      storeConsentScope,
+    );
+    const subscribeConditions = and(
+      eq(emailConsentEvents.action, "subscribed"),
+      eq(emailConsentEvents.topic, "marketing"),
+      gte(emailConsentEvents.occurredAt, input.from),
+      lt(emailConsentEvents.occurredAt, input.to),
+      storeConsentScope,
     );
     const uniqueMessageCount = sql<number>`
       count(distinct coalesce(${emailEvents.messageId}, ${emailEvents.id}))::int
@@ -3025,6 +4761,8 @@ export class MessagingService {
       totalUnsubscribeRows,
       dailyUnsubscribeRows,
       domainUnsubscribeRows,
+      dailySubscribeRows,
+      totalSubscribeRows,
     ] = await Promise.all([
       this.db
         .select({
@@ -3081,6 +4819,18 @@ export class MessagingService {
         .from(emailConsentEvents)
         .where(consentConditions)
         .groupBy(consentDomain),
+      this.db
+        .select({
+          count: sql<number>`count(*)::int`,
+          date: consentDay,
+        })
+        .from(emailConsentEvents)
+        .where(subscribeConditions)
+        .groupBy(consentDay),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailConsentEvents)
+        .where(subscribeConditions),
     ]);
 
     const totals = emptyDeliverabilityCounts();
@@ -3131,7 +4881,43 @@ export class MessagingService {
         counts.unsubscribed,
       );
 
+    const audienceByDate = new Map<
+      string,
+      { subscribed: number; unsubscribed: number }
+    >();
+    for (const row of dailySubscribeRows) {
+      const current = audienceByDate.get(row.date) ?? {
+        subscribed: 0,
+        unsubscribed: 0,
+      };
+      current.subscribed = Number(row.count ?? 0);
+      audienceByDate.set(row.date, current);
+    }
+    for (const row of dailyUnsubscribeRows) {
+      const current = audienceByDate.get(row.date) ?? {
+        subscribed: 0,
+        unsubscribed: 0,
+      };
+      current.unsubscribed = Number(row.count ?? 0);
+      audienceByDate.set(row.date, current);
+    }
+    const subscribedTotal = Number(totalSubscribeRows[0]?.count ?? 0);
+    const unsubscribedTotal = Number(totalUnsubscribeRows[0]?.count ?? 0);
+
     return {
+      audience: {
+        daily: Array.from(audienceByDate, ([date, counts]) => ({
+          date,
+          net: counts.subscribed - counts.unsubscribed,
+          subscribed: counts.subscribed,
+          unsubscribed: counts.unsubscribed,
+        })).sort((left, right) => left.date.localeCompare(right.date)),
+        totals: {
+          net: subscribedTotal - unsubscribedTotal,
+          subscribed: subscribedTotal,
+          unsubscribed: unsubscribedTotal,
+        },
+      },
       daily: Array.from(daily, ([date, counts]) => ({
         date,
         ...counts,
@@ -3164,27 +4950,30 @@ export class MessagingService {
   }
 
   async getAllTags(storeId?: string) {
-    const subscribers = await this.listEmailSubscribers({
-      subscribed: true,
-      ...(storeId ? { store_id: storeId } : {}),
-    });
-    const tags = new Set<string>();
-    for (const subscriber of subscribers) {
-      const properties =
-        (subscriber.properties as SubscriberProperties | null) ?? {};
-      for (const tag of properties.tags ?? []) {
-        tags.add(tag);
-      }
-    }
-
-    return Array.from(tags).sort();
+    const result = await this.db.execute<{ tag: string }>(sql`
+      select distinct tag
+      from email_subscriber,
+      lateral jsonb_array_elements_text(coalesce(properties->'tags', '[]'::jsonb)) as tag
+      where deleted_at is null
+        and subscribed = true
+        ${storeId ? sql`and store_id = ${storeId}` : sql``}
+      order by 1
+    `);
+    return rowsFromExecute<{ tag: string }>(result)
+      .map((row) => row.tag)
+      .filter((tag) => typeof tag === "string" && tag.length > 0);
   }
 
   async recordSuppression(
     email: string,
     reason: "bounce" | "complaint" | "manual" | "unsubscribe",
     source: string,
+    storeId?: string,
   ) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "message suppression",
+    );
     const normalizedEmail = normalizeEmail(email);
     const [suppression] = await this.db
       .insert(messageSuppressions)
@@ -3193,6 +4982,7 @@ export class MessagingService {
         email: normalizedEmail,
         reason,
         source,
+        storeId: scopedStoreId,
       })
       .onConflictDoUpdate({
         set: {
@@ -3200,6 +4990,7 @@ export class MessagingService {
           source,
         },
         target: [
+          messageSuppressions.storeId,
           messageSuppressions.email,
           messageSuppressions.channel,
           messageSuppressions.reason,
@@ -3213,12 +5004,18 @@ export class MessagingService {
   async clearSuppression(
     email: string,
     reason: "bounce" | "complaint" | "manual" | "unsubscribe",
+    storeId?: string,
   ) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "clear suppression",
+    );
     await this.db
       .update(messageSuppressions)
       .set({ active: false })
       .where(
         and(
+          eq(messageSuppressions.storeId, scopedStoreId),
           eq(messageSuppressions.email, normalizeEmail(email)),
           eq(messageSuppressions.reason, reason),
           eq(messageSuppressions.active, true),
@@ -3228,7 +5025,19 @@ export class MessagingService {
 
   async listMessageSuppressions(filter: AnyRecord = {}) {
     const normalized = normalizeRecord(filter);
-    const conditions: DynamicColumn[] = [];
+    const storeId =
+      typeof normalized.store_id === "string"
+        ? normalized.store_id
+        : typeof normalized.storeId === "string"
+          ? normalized.storeId
+          : undefined;
+    // Hard isolation: never list suppressions across stores.
+    if (!storeId) {
+      return [];
+    }
+    const conditions: DynamicColumn[] = [
+      eq(messageSuppressions.storeId, storeId),
+    ];
 
     if (normalized.active !== undefined) {
       const active = normalized.active === true || normalized.active === "true";
@@ -3271,19 +5080,31 @@ export class MessagingService {
     return suppression ? toPublicRecord(suppression as AnyRecord) : null;
   }
 
-  async getSuppressionState(email: string, messageKind: MessageKind) {
+  async getSuppressionState(
+    email: string,
+    messageKind: MessageKind,
+    storeId?: string,
+  ) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "suppression state",
+    );
     const normalizedEmail = normalizeEmail(email);
     const activeSuppressions = await this.db
       .select()
       .from(messageSuppressions)
       .where(
         and(
+          eq(messageSuppressions.storeId, scopedStoreId),
           eq(messageSuppressions.email, normalizedEmail),
           eq(messageSuppressions.active, true),
         ),
       );
     const subscriber = (
-      await this.listEmailSubscribers({ email: normalizedEmail })
+      await this.listEmailSubscribers({
+        email: normalizedEmail,
+        store_id: scopedStoreId,
+      })
     )[0];
     const properties =
       (subscriber?.properties as SubscriberProperties | null) ?? {};
@@ -3835,32 +5656,113 @@ export class MessagingService {
     };
   }
 
-  async getDashboardStats() {
-    const [events, subscribers, campaigns, flows, suppressions] =
-      await Promise.all([
-        this.db.select({ count: sql<number>`count(*)::int` }).from(emailEvents),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailSubscribers)
-          .where(isNull(emailSubscribers.deletedAt)),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailCampaigns)
-          .where(isNull(emailCampaigns.deletedAt)),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailFlows)
-          .where(isNull(emailFlows.deletedAt)),
-        this.db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(messageSuppressions)
-          .where(eq(messageSuppressions.active, true)),
-      ]);
+  async getDashboardStats(storeId?: string) {
+    if (!storeId) {
+      return {
+        active_subscribers: 0,
+        active_suppressions: 0,
+        campaigns: 0,
+        email_events: 0,
+        flows: 0,
+        subscribers: 0,
+      };
+    }
+    const [
+      events,
+      subscribers,
+      activeSubscribers,
+      campaigns,
+      flows,
+      suppressions,
+    ] = await Promise.all([
+      this.db.execute<{ count: number }>(sql`
+          select count(*)::int as count
+          from email_event e
+          where e.deleted_at is null
+            and (
+              exists (
+                select 1 from email_campaign c
+                where c.deleted_at is null
+                  and c.store_id = ${storeId}
+                  and (
+                    c.id = e.campaign_id
+                    or c.id = e.metadata->>'campaign_id'
+                  )
+              )
+              or exists (
+                select 1
+                from email_flow_run r
+                inner join email_flow f on f.id = r.flow_id
+                where r.id = e.flow_run_id
+                  and f.store_id = ${storeId}
+                  and r.deleted_at is null
+                  and f.deleted_at is null
+              )
+              or exists (
+                select 1 from email_subscriber s
+                where s.store_id = ${storeId}
+                  and s.deleted_at is null
+                  and lower(s.email) = lower(e.subscriber_email)
+              )
+            )
+        `),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailSubscribers)
+        .where(
+          and(
+            isNull(emailSubscribers.deletedAt),
+            eq(emailSubscribers.storeId, storeId),
+          ),
+        ),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailSubscribers)
+        .where(
+          and(
+            isNull(emailSubscribers.deletedAt),
+            eq(emailSubscribers.subscribed, true),
+            eq(emailSubscribers.storeId, storeId),
+          ),
+        ),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailCampaigns)
+        .where(
+          and(
+            isNull(emailCampaigns.deletedAt),
+            eq(emailCampaigns.storeId, storeId),
+          ),
+        ),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(emailFlows)
+        .where(
+          and(isNull(emailFlows.deletedAt), eq(emailFlows.storeId, storeId)),
+        ),
+      this.db.execute<{ count: number }>(sql`
+          select count(*)::int as count
+          from message_suppression m
+          where m.active = true
+            and exists (
+              select 1 from email_subscriber s
+              where s.store_id = ${storeId}
+                and s.deleted_at is null
+                and lower(s.email) = lower(m.email)
+            )
+        `),
+    ]);
+
+    const eventCount =
+      rowsFromExecute<{ count: number }>(events)[0]?.count ?? 0;
+    const suppressionCount =
+      rowsFromExecute<{ count: number }>(suppressions)[0]?.count ?? 0;
 
     return {
-      active_suppressions: suppressions[0]?.count ?? 0,
+      active_subscribers: activeSubscribers[0]?.count ?? 0,
+      active_suppressions: suppressionCount,
       campaigns: campaigns[0]?.count ?? 0,
-      email_events: events[0]?.count ?? 0,
+      email_events: eventCount,
       flows: flows[0]?.count ?? 0,
       subscribers: subscribers[0]?.count ?? 0,
     };
@@ -3984,17 +5886,46 @@ export class MessagingService {
   }
 
   async getEmailTemplateBrandContext(
-    runtime?: MessagingRuntimeSettings,
+    runtimeOrStoreId?: MessagingRuntimeSettings | string,
+    maybeStoreId?: string,
   ): Promise<Record<string, string>> {
+    const runtime =
+      runtimeOrStoreId && typeof runtimeOrStoreId === "object"
+        ? runtimeOrStoreId
+        : undefined;
+    const storeId =
+      typeof runtimeOrStoreId === "string"
+        ? runtimeOrStoreId
+        : typeof maybeStoreId === "string"
+          ? maybeStoreId
+          : undefined;
     const settings = runtime ?? (await this.getRuntimeSettings());
-    const installation = await installationRow();
+    if (storeId) {
+      const store = await storeRow(storeId);
+      const merchant = store.merchant as
+        | { storeName?: string; storefrontUrl?: string; senderName?: string }
+        | null
+        | undefined;
+      return {
+        email_logo_url: settings.emailLogoUrl,
+        store_name:
+          merchant?.storeName ??
+          merchant?.senderName ??
+          store.name ??
+          settings.emailSenderName,
+        store_url:
+          merchant?.storefrontUrl ??
+          (store.shop_domain ? `https://${store.shop_domain}` : null) ??
+          process.env.STOREFRONT_URL?.replace(/\/$/, "") ??
+          "https://example.com",
+      };
+    }
+    // Fail closed for multi-store: callers must pass storeId for branded sends.
     return {
       email_logo_url: settings.emailLogoUrl,
-      store_name: installation.merchant?.storeName ?? settings.emailSenderName,
+      store_name: settings.emailSenderName,
       store_url:
-        installation.merchant?.storefrontUrl ??
-        process.env.STOREFRONT_URL?.replace(/\/$/, "") ??
-        "https://example.com",
+        process.env.STOREFRONT_URL?.replace(/\/$/, "") ?? "https://example.com",
     };
   }
 

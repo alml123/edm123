@@ -10,6 +10,8 @@ export interface CampaignFilter extends JsonRecord {
   exclude_tags?: string[];
   segment_ids?: string[];
   exclude_segment_ids?: string[];
+  list_ids?: string[];
+  exclude_list_ids?: string[];
 }
 
 export interface TriggerCondition {
@@ -92,11 +94,21 @@ export type FlowConditionClause = {
 export type FlowStepCondition = {
   step_id?: string;
   type: "condition";
+  name?: string;
   field?: string;
   operator?: FlowConditionClause["operator"];
   value?: string;
   match?: "all" | "any";
   conditions?: FlowConditionClause[];
+  /**
+   * Live commerce-event check (Klaviyo-style “Has Placed Order?”).
+   * When set, the condition matches if ANY listed event type occurred for the
+   * recipient since the flow started (or context.occurred_at). Profile-field
+   * clauses are ignored for this mode.
+   */
+  check_event_types_since_start?: string[];
+  /** When checking events, ignore the order that triggered this run (default true). */
+  exclude_trigger_order?: boolean;
   true_branch?: FlowStep[];
   false_branch?: FlowStep[];
 };

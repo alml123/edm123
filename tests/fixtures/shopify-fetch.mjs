@@ -38,6 +38,7 @@ globalThis.fetch = async (input, init) => {
           "write_customers",
           "read_products",
           "read_inventory",
+          "read_fulfillments",
           "read_discounts",
           "write_discounts",
           "write_app_proxy",

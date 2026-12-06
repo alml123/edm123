@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search } from "lucide-react";
+import { Copy, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -27,7 +27,11 @@ import {
 import { PageHeader } from "../../components/admin/page-header";
 import { StatusBadge } from "../../components/admin/status-badge";
 import { useMessagingCompatibility } from "../../contract";
-import { useAdminCreate, useEmailTemplates } from "../../use-admin";
+import {
+  useAdminCreate,
+  useDuplicateResource,
+  useEmailTemplates,
+} from "../../use-admin";
 import { useDocumentLocale } from "../../use-document-locale";
 import { displayTemplateName } from "./template-labels";
 
@@ -74,6 +78,9 @@ const copy = {
     noMatch: "没有符合当前筛选条件的模板。",
     noTemplates: "暂无邮件模板。创建一个空白模板开始吧。",
     createFailed: "创建模板失败",
+    duplicate: "复制",
+    duplicated: "模板已复制",
+    duplicateFailed: "复制模板失败",
     createdWithoutId: "模板已创建但缺少 id",
   },
   en: {
@@ -95,6 +102,9 @@ const copy = {
     noTemplates:
       "No email templates yet. Create a blank template to get started.",
     createFailed: "Template creation failed",
+    duplicate: "Duplicate",
+    duplicated: "Template duplicated",
+    duplicateFailed: "Could not duplicate template",
     createdWithoutId: "The template was created without an id",
   },
 } as const;
@@ -164,6 +174,11 @@ export default function TemplateLibraryPage() {
     "email-templates",
     ["email-templates", "dashboard"],
   );
+  const duplicateTemplate = useDuplicateResource<EmailTemplate>(
+    "email-templates",
+    ["email-templates", "dashboard"],
+    "email_template",
+  );
 
   async function create() {
     if (!compatibility.canEdit || createTemplate.isPending) return;
@@ -176,6 +191,19 @@ export default function TemplateLibraryPage() {
       router.push(`/messaging/templates/${encodeURIComponent(id)}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t.createFailed);
+    }
+  }
+
+  async function duplicate(templateId: string) {
+    if (!compatibility.canEdit || duplicateTemplate.isPending) return;
+    try {
+      const created = await duplicateTemplate.mutateAsync(templateId);
+      const id = created?.id;
+      if (!id) throw new Error(t.createdWithoutId);
+      toast.success(t.duplicated);
+      router.push(`/messaging/templates/${encodeURIComponent(id)}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t.duplicateFailed);
     }
   }
 
@@ -304,6 +332,22 @@ export default function TemplateLibraryPage() {
                           </span>
                         ) : null}
                       </div>
+                      <Button
+                        className="w-full"
+                        disabled={
+                          !compatibility.canEdit || duplicateTemplate.isPending
+                        }
+                        size="sm"
+                        variant="outline"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          void duplicate(template.id);
+                        }}
+                      >
+                        <Copy className="size-4" />
+                        {t.duplicate}
+                      </Button>
                     </CardContent>
                   </Card>
                 </Link>

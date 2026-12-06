@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { FlaskConical, Monitor, Smartphone } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "../../../../../../components/ui/button";
 import { Input } from "../../../../../../components/ui/input";
@@ -13,7 +16,19 @@ import {
   SelectValue,
 } from "../../../../../../components/ui/select";
 import { Switch } from "../../../../../../components/ui/switch";
-import { adminFetch } from "../../../../admin-api";
+import { adminFetch, jsonBody } from "../../../../admin-api";
+import type { TemplatePreview } from "../../../../admin-types";
+import { HtmlPreview } from "../../../../components/admin/html-preview";
+import { useFlowDeliveryHistory } from "../../../../use-admin";
+import { useStoreScope } from "../../../../store-scope";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../../../../../../components/ui/table";
 
 type EmailVariant = {
   template_id: string;
@@ -72,12 +87,18 @@ interface StepAnalytics {
   click_rate: number;
 }
 
+interface FlowConversionAnalytics {
+  attributed_orders: number;
+  attributed_revenue: number;
+}
+
 export function EmailDetailPanel({
   data,
   templates,
   onChange,
   flowId,
 }: EmailDetailPanelProps) {
+  const { storeId } = useStoreScope();
   const [templateDetailsResult, setTemplateDetailsResult] = useState<{
     templateId: string;
     details: TemplateDetails | null;
@@ -86,10 +107,18 @@ export function EmailDetailPanel({
     "desktop",
   );
   const [showSubjectEdit, setShowSubjectEdit] = useState(false);
+  const [testEmail, setTestEmail] = useState("");
+  const [testPending, setTestPending] = useState(false);
+  const [testStatus, setTestStatus] = useState<{
+    tone: "ok" | "err";
+    text: string;
+  } | null>(null);
+  const testRequestInFlight = useRef(false);
   const [analyticsResult, setAnalyticsResult] = useState<{
     flowId: string;
     templateId: string;
     analytics: StepAnalytics | null;
+    conversion: FlowConversionAnalytics | null;
   } | null>(null);
 
   const selectedTemplate = templates?.find((t) => t.id === data.template_id);
@@ -103,6 +132,41 @@ export function EmailDetailPanel({
     analyticsResult.templateId === data.template_id
       ? analyticsResult.analytics
       : null;
+  const deliveryHistory = useFlowDeliveryHistory(flowId, {
+    limit: 50,
+    templateId: data.template_id || undefined,
+  });
+  const conversion =
+    analyticsResult && analyticsResult.flowId === flowId
+      ? analyticsResult.conversion
+      : null;
+  const templatePreview = useQuery({
+    enabled: Boolean(data.template_id),
+    queryFn: () =>
+      adminFetch<TemplatePreview>(
+        `email-templates/${encodeURIComponent(data.template_id)}/preview`,
+        jsonBody({
+          context: {
+            subject_override: data.subject_override || undefined,
+            preview_text_override: data.preview_text_override || undefined,
+          },
+        }),
+      ),
+    queryKey: [
+      "messaging",
+      "email-template-preview",
+      data.template_id,
+      data.subject_override ?? "",
+      data.preview_text_override ?? "",
+    ],
+    staleTime: 30_000,
+  });
+  const previewHtml = templatePreview.data?.preview.html ?? "";
+  const previewSubject =
+    data.subject_override ||
+    templatePreview.data?.preview.subject ||
+    templateDetails?.subject ||
+    "";
   const abVariants: Record<string, EmailVariant> = data.ab_variants ?? {
     a: { template_id: data.template_id || "" },
     b: { template_id: "" },
@@ -119,6 +183,55 @@ export function EmailDetailPanel({
         : excludedEventTypes.filter((value) => value !== eventType),
     });
   };
+
+  async function sendTest() {
+    if (testRequestInFlight.current) return;
+    if (!data.template_id) {
+      const text = "Select a template on this step first";
+      setTestStatus({ tone: "err", text });
+      toast.error(text);
+      return;
+    }
+    const email = testEmail.trim();
+    if (!email) {
+      const text = "Enter a recipient email";
+      setTestStatus({ tone: "err", text });
+      toast.error(text);
+      return;
+    }
+    testRequestInFlight.current = true;
+    setTestPending(true);
+    setTestStatus(null);
+    try {
+      const result = await adminFetch<{
+        dry_run?: boolean;
+        message?: string;
+      }>(
+        `email-templates/${encodeURIComponent(data.template_id)}/send-test`,
+        jsonBody({
+          email,
+          request_id: crypto.randomUUID(),
+          context: {
+            subject_override: data.subject_override || undefined,
+            preview_text_override: data.preview_text_override || undefined,
+          },
+          ...(storeId ? { store_id: storeId } : {}),
+        }),
+      );
+      const text =
+        result.message ??
+        (result.dry_run ? "Dry-run test rendered" : `Test sent to ${email}`);
+      setTestStatus({ tone: "ok", text });
+      toast.success(text);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : "Test send failed";
+      setTestStatus({ tone: "err", text });
+      toast.error(text);
+    } finally {
+      testRequestInFlight.current = false;
+      setTestPending(false);
+    }
+  }
 
   const setAbTestEnabled = (checked: boolean) => {
     onChange({
@@ -140,9 +253,7 @@ export function EmailDetailPanel({
     });
   };
 
-  // Fetch analytics when flowId and template_id are available.
-  // The analytics endpoint is not yet implemented in the standalone app — this
-  // degrades gracefully (404 is swallowed) until a getFlowAnalytics endpoint exists.
+  // Fetch step + conversion analytics when flowId and template_id are available.
   useEffect(() => {
     if (!flowId || !data.template_id) return;
 
@@ -152,6 +263,8 @@ export function EmailDetailPanel({
     (async () => {
       try {
         const result = await adminFetch<{
+          attributed_orders?: number;
+          attributed_revenue?: number;
           step_metrics?: Record<string, StepAnalytics>;
         }>(`email-flows/${requestedFlowId}/analytics`);
         const stepData = result.step_metrics?.[requestedTemplateId];
@@ -160,6 +273,10 @@ export function EmailDetailPanel({
             flowId: requestedFlowId,
             templateId: requestedTemplateId,
             analytics: stepData ?? null,
+            conversion: {
+              attributed_orders: Number(result.attributed_orders ?? 0),
+              attributed_revenue: Number(result.attributed_revenue ?? 0),
+            },
           });
         }
       } catch {
@@ -201,6 +318,118 @@ export function EmailDetailPanel({
 
   return (
     <div className="divide-y divide-border">
+      {/* Send test first — above the tall preview so it is always visible */}
+      <div className="space-y-2 p-4">
+        <div>
+          <Label className="text-sm font-medium">Send a test email</Label>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Subject arrives as <span className="font-medium">[TEST] …</span> via
+            this store&apos;s Resend account. Check spam if it does not land.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            aria-label="Test recipient email"
+            className="sm:flex-1"
+            disabled={testPending}
+            onChange={(event) => {
+              setTestEmail(event.target.value);
+              if (testStatus) setTestStatus(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void sendTest();
+              }
+            }}
+            placeholder="you@example.com"
+            type="email"
+            value={testEmail}
+          />
+          <Button
+            disabled={testPending}
+            onClick={() => void sendTest()}
+            type="button"
+          >
+            <FlaskConical className="size-4" />
+            {testPending ? "Sending…" : "Send test"}
+          </Button>
+        </div>
+        {testStatus ? (
+          <p
+            className={
+              testStatus.tone === "ok"
+                ? "text-xs text-emerald-700"
+                : "text-xs text-destructive"
+            }
+            role="status"
+          >
+            {testStatus.text}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Live email preview */}
+      <div className="space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <Label className="text-sm font-medium">Email preview</Label>
+            <p className="truncate text-xs text-muted-foreground">
+              {previewSubject ||
+                selectedTemplate?.name ||
+                "Select a template to preview"}
+            </p>
+          </div>
+          <div className="flex shrink-0 gap-1">
+            <Button
+              aria-label="Desktop preview"
+              size="sm"
+              type="button"
+              variant={previewMode === "desktop" ? "default" : "outline"}
+              onClick={() => setPreviewMode("desktop")}
+            >
+              <Monitor className="size-3.5" />
+            </Button>
+            <Button
+              aria-label="Mobile preview"
+              size="sm"
+              type="button"
+              variant={previewMode === "mobile" ? "default" : "outline"}
+              onClick={() => setPreviewMode("mobile")}
+            >
+              <Smartphone className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+
+        {!data.template_id ? (
+          <div className="grid h-72 place-items-center rounded-md border border-dashed border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground">
+            Choose a template on this step to see the rendered email.
+          </div>
+        ) : templatePreview.isPending ? (
+          <div className="grid h-72 place-items-center rounded-md border border-border bg-muted/40 text-xs text-muted-foreground">
+            Rendering preview…
+          </div>
+        ) : templatePreview.error || !previewHtml ? (
+          <div className="grid h-72 place-items-center rounded-md border border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground">
+            Preview unavailable for this template.
+          </div>
+        ) : (
+          <div className="overflow-auto rounded-md border border-border bg-[#efefef] p-3">
+            <div
+              className={`mx-auto ${previewMode === "mobile" ? "max-w-[390px]" : "max-w-full"}`}
+            >
+              <HtmlPreview
+                className="min-h-[28rem] shadow-sm"
+                device={previewMode}
+                html={previewHtml}
+                title={previewSubject || "Email preview"}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Email Name & Status */}
       <div className="space-y-3 p-4">
         <div className="flex items-start justify-between gap-4">
@@ -253,13 +482,20 @@ export function EmailDetailPanel({
               : "No data yet"}
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div>
+            <p className="text-xs text-muted-foreground">Sent</p>
+            <p className="text-sm font-medium">{analytics?.sent ?? "—"}</p>
+          </div>
           <div>
             <p className="text-xs text-muted-foreground">Open rate</p>
             <p className="text-sm font-medium">
               {analytics && analytics.sent > 0
                 ? `${analytics.open_rate}%`
                 : "—"}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {analytics ? `${analytics.opened} opened` : ""}
             </p>
           </div>
           <div>
@@ -268,6 +504,9 @@ export function EmailDetailPanel({
               {analytics && analytics.sent > 0
                 ? `${analytics.click_rate}%`
                 : "—"}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {analytics ? `${analytics.clicked} clicked` : ""}
             </p>
           </div>
           <div>
@@ -282,7 +521,91 @@ export function EmailDetailPanel({
             <p className="text-xs text-muted-foreground">Skipped</p>
             <p className="text-sm font-medium">{analytics?.skipped ?? 0}</p>
           </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Attributed revenue</p>
+            <p className="text-sm font-medium">
+              {conversion
+                ? conversion.attributed_revenue.toLocaleString(undefined, {
+                    maximumFractionDigits: 2,
+                    style: "currency",
+                    currency: "NZD",
+                  })
+                : "—"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Attributed orders</p>
+            <p className="text-sm font-medium">
+              {conversion ? conversion.attributed_orders.toLocaleString() : "—"}
+            </p>
+          </div>
         </div>
+      </div>
+
+      {/* Recipient delivery history */}
+      <div className="space-y-3 p-4">
+        <div>
+          <Label className="text-sm font-medium">Recipient history</Label>
+          <p className="text-xs text-muted-foreground">
+            {deliveryHistory.isPending
+              ? "Loading recipients…"
+              : deliveryHistory.data
+                ? `${deliveryHistory.data.total.toLocaleString()} recipient${deliveryHistory.data.total === 1 ? "" : "s"}`
+                : "No recipient history yet"}
+          </p>
+        </div>
+        {deliveryHistory.isPending ? (
+          <p className="text-xs text-muted-foreground">Loading…</p>
+        ) : deliveryHistory.error ? (
+          <p className="text-xs text-destructive">Could not load recipients</p>
+        ) : (deliveryHistory.data?.recipients.length ?? 0) === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No sends recorded for this step yet.
+          </p>
+        ) : (
+          <div className="max-h-72 overflow-auto rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Subscriber</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Sent</TableHead>
+                  <TableHead>Opened</TableHead>
+                  <TableHead>Clicked</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {deliveryHistory.data?.recipients.map((row) => (
+                  <TableRow
+                    key={`${row.subscriber_email}:${row.delivery_key ?? row.sent_at}`}
+                  >
+                    <TableCell className="max-w-[12rem] truncate text-xs">
+                      {row.subscriber_email}
+                    </TableCell>
+                    <TableCell className="text-xs capitalize">
+                      {row.status}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                      {row.sent_at
+                        ? new Date(row.sent_at).toLocaleString()
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                      {row.opened_at
+                        ? new Date(row.opened_at).toLocaleString()
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                      {row.clicked_at
+                        ? new Date(row.clicked_at).toLocaleString()
+                        : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
       </div>
 
       {/* Subject and Sender */}
@@ -380,26 +703,7 @@ export function EmailDetailPanel({
 
       {/* Template Selection */}
       <div className="space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <Label className="text-sm font-medium">Template</Label>
-          <div className="flex gap-1">
-            <Button
-              variant={previewMode === "desktop" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setPreviewMode("desktop")}
-            >
-              🖥️
-            </Button>
-            <Button
-              variant={previewMode === "mobile" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setPreviewMode("mobile")}
-            >
-              📱
-            </Button>
-          </div>
-        </div>
-
+        <Label className="text-sm font-medium">Template</Label>
         <Select
           value={data.template_id || ""}
           onValueChange={(value) => onChange({ template_id: value })}
@@ -415,30 +719,6 @@ export function EmailDetailPanel({
             ))}
           </SelectContent>
         </Select>
-
-        {/* Template Preview */}
-        {templateDetails?.html_content ? (
-          <div
-            className="overflow-hidden rounded-lg border border-border bg-white"
-            style={{
-              width: previewMode === "desktop" ? "100%" : "180px",
-              margin: previewMode === "mobile" ? "0 auto" : undefined,
-            }}
-          >
-            <iframe
-              srcDoc={templateDetails.html_content}
-              className="pointer-events-none w-full"
-              style={{
-                height: "200px",
-                transform:
-                  previewMode === "mobile" ? "scale(0.6)" : "scale(0.5)",
-                transformOrigin: "top left",
-                width: previewMode === "desktop" ? "200%" : "300px",
-              }}
-              title="Email preview"
-            />
-          </div>
-        ) : null}
       </div>
 
       {/* A/B Testing */}
