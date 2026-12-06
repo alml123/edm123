@@ -199,6 +199,75 @@ export async function registerWorkers(logger: Logger) {
       await sendCampaignRecipient(service, job.data, logger);
     },
   );
+
+  // Opt-in AML Win-back feeder. Default OFF — set AML_INACTIVE_EMITTER_ENABLED=1
+  // and AML_INACTIVE_EMITTER_STORE_IDS=store_legacy_primary (NZ). AU not scheduled
+  // unless explicitly listed. Still respects draft flows + delivery_enabled=false.
+  const inactiveEnabled = process.env.AML_INACTIVE_EMITTER_ENABLED === "1";
+  const inactiveStoreIds = (process.env.AML_INACTIVE_EMITTER_STORE_IDS ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (inactiveEnabled && inactiveStoreIds.length > 0) {
+    await work(
+      boss,
+      queueNames.emitCustomerInactive,
+      { teamSize: 1 },
+      async () => {
+        const { getPool } = await import("@ermes/db");
+        const {
+          scanCustomerInactive,
+          insertCustomerInactiveEvents,
+        } = await import("@ermes/db");
+        const pool = getPool();
+        const lookbackDays = Number(
+          process.env.AML_INACTIVE_EMITTER_LOOKBACK_DAYS ?? "7",
+        );
+        const dailyLimit = Number(
+          process.env.AML_INACTIVE_EMITTER_DAILY_LIMIT ?? "50",
+        );
+        const minDays = Number(process.env.AML_INACTIVE_EMITTER_MIN_DAYS ?? "89");
+        for (const storeId of inactiveStoreIds) {
+          const summary = await scanCustomerInactive(pool, {
+            storeId,
+            minDaysExclusive: minDays,
+            maxDaysInclusive: minDays + lookbackDays,
+            abandonSkipDays: Number(
+              process.env.AML_INACTIVE_EMITTER_ABANDON_SKIP_DAYS ?? "7",
+            ),
+            limit: dailyLimit,
+          });
+          const result = await insertCustomerInactiveEvents(pool, summary, {
+            enqueue: true,
+          });
+          logger.info(
+            {
+              storeId,
+              deliveryEnabled: summary.deliveryEnabled,
+              winbackFlowStatus: summary.winbackFlowStatus,
+              lapsedPool: summary.lapsedPool,
+              afterLookback: summary.afterLookback,
+              eligibleToEmit: summary.eligibleToEmit,
+              selected: summary.selected.length,
+              ...result,
+            },
+            "customer.inactive emitter run",
+          );
+        }
+      },
+    );
+    const cron = process.env.AML_INACTIVE_EMITTER_CRON ?? "20 3 * * *";
+    const tz = process.env.AML_INACTIVE_EMITTER_TZ ?? "Pacific/Auckland";
+    await boss.schedule(queueNames.emitCustomerInactive, cron, null, { tz });
+    logger.info(
+      { inactiveStoreIds, cron, tz },
+      "customer.inactive emitter schedule registered",
+    );
+  } else {
+    logger.info(
+      "customer.inactive emitter schedule skipped (AML_INACTIVE_EMITTER_ENABLED!=1)",
+    );
+  }
 }
 
 async function work<T>(
