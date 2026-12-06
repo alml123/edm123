@@ -1,6 +1,9 @@
 /**
  * AML NZ+AU: soft-delete old segments/flows and rebuild core lifecycle
  * (draft only; does not enable delivery or activate flows).
+ *
+ * Welcome/Win-back collection EDMs (live products under curated collections)
+ * are maintained by `scripts/aml-fix-hardcoded-products.ts` after rebuild.
  */
 import { randomBytes } from "node:crypto";
 import { getMessagingService } from "../packages/db/src/service.ts";
@@ -28,13 +31,6 @@ type Market = {
   stock: string;
   currencyNote: string;
   logoUrl: string;
-  featured: {
-    title: string;
-    benefit: string;
-    priceLabel: string;
-    imageUrl: string;
-    path: string;
-  };
 };
 
 const markets: Market[] = [
@@ -67,14 +63,6 @@ const markets: Market[] = [
     currencyNote: "NZD",
     logoUrl:
       "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
-    featured: {
-      title: "Magtein® Magnesium L-Threonate",
-      benefit: "Daily support for focus, calm and recovery.",
-      priceLabel: "From NZ$68.95",
-      imageUrl:
-        "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/01-magtein-main.webp?v=1795855140",
-      path: "/products/magnesium",
-    },
   },
   {
     storeId: AU,
@@ -105,14 +93,6 @@ const markets: Market[] = [
     currencyNote: "AUD",
     logoUrl:
       "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
-    featured: {
-      title: "Magtein® Magnesium L-Threonate",
-      benefit: "Daily support for focus, calm and recovery.",
-      priceLabel: "From A$54.95",
-      imageUrl:
-        "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-magtein-main.webp?v=1796035481",
-      path: "/products/magnesium",
-    },
   },
 ];
 
@@ -150,26 +130,6 @@ function itemsBlock() {
     </tr>
     {{/each}}
   </table>
-  </td></tr>`;
-}
-
-function featuredProductBlock(m: Market) {
-  const url = `${m.domain}${m.featured.path}`;
-  return `<tr><td style="padding:8px 32px 24px 32px;font-family:Arial,Helvetica,sans-serif;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #D9D4CD;background:#F7F7F7;">
-      <tr>
-        <td width="160" valign="top" style="padding:16px;width:160px;">
-          <a href="${url}"><img src="${m.featured.imageUrl}" width="128" alt="${escapeHtml(m.featured.title)}" style="display:block;width:128px;height:auto;border:0;" /></a>
-        </td>
-        <td valign="middle" style="padding:16px 16px 16px 0;">
-          <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#A69058;margin-bottom:8px;">Best Seller</div>
-          <p style="margin:0 0 6px 0;font-size:16px;line-height:1.35;color:#111111;font-weight:700;">${escapeHtml(m.featured.title)}</p>
-          <p style="margin:0 0 8px 0;font-size:13px;line-height:1.45;color:#3A3A3A;">${escapeHtml(m.featured.benefit)}</p>
-          <p style="margin:0 0 14px 0;font-size:14px;color:#111111;font-weight:700;">${escapeHtml(m.featured.priceLabel)}</p>
-          <a href="${url}" style="display:inline-block;padding:10px 18px;background:#111111;color:#FFFFFF;text-decoration:none;font-size:12px;font-weight:700;letter-spacing:0.04em;">VIEW PRODUCT</a>
-        </td>
-      </tr>
-    </table>
   </td></tr>`;
 }
 
@@ -267,8 +227,11 @@ function amlEmailHtml(
     input.kind === "cart" || input.kind === "checkout"
       ? `{{#if checkout_url}}{{checkout_url}}{{else}}${fallbackCta}{{/if}}`
       : fallbackCta;
-  const showItems = input.kind === "cart" || input.kind === "checkout";
-  const showFeatured = input.kind === "welcome" || input.kind === "winback";
+  // Cart/checkout + win-back: dynamic items. Welcome: brand + shop CTA only.
+  const showItems =
+    input.kind === "cart" ||
+    input.kind === "checkout" ||
+    input.kind === "winback";
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -284,7 +247,6 @@ function amlEmailHtml(
     <p style="margin:0 0 20px 0;font-size:16px;line-height:1.5;color:#3A3A3A;">${escapeHtml(input.support)}</p>
   </td></tr>
   ${showItems ? itemsBlock() : ""}
-  ${showFeatured ? featuredProductBlock(m) : ""}
   <tr><td style="padding:8px 32px 28px 32px;font-family:Arial,Helvetica,sans-serif;">
     <table role="presentation" cellpadding="0" cellspacing="0"><tr>
       <td style="background:#111111;border-radius:4px;">

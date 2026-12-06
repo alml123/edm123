@@ -3,6 +3,10 @@
  * (deep-blue hero #17263B / ivory #F8F5EF / gold #E1C795, white masthead,
  * centered 600px, horizontal footer nav, visible Unsubscribe button).
  * Does not flip delivery/flow status. Use --market=NZ|AU.
+ *
+ * Welcome / Win-back collection EDMs (live storefront collections + why +
+ * products) are owned by `scripts/aml-fix-hardcoded-products.ts` — this
+ * patch skips those kinds so it cannot wipe curated collection blocks.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -39,13 +43,7 @@ type Market = {
   stock: string;
   currencyNote: string;
   logoUrl: string;
-  featured: {
-    title: string;
-    benefit: string;
-    priceLabel: string;
-    imageUrl: string;
-    path: string;
-  };
+  /** Preview-only fixture for {{#each items}} renders — never written into HTML */
   sampleItems: Array<{
     title: string;
     variant_title?: string;
@@ -100,14 +98,6 @@ const markets: Market[] = [
     currencyNote: "NZD",
     logoUrl:
       "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
-    featured: {
-      title: "Magtein® Magnesium L-Threonate",
-      benefit: "Daily support for focus, calm and recovery.",
-      priceLabel: "From NZ$68.95",
-      imageUrl:
-        "https://alphamenslab.co.nz/cdn/shop/files/01-magtein-main.webp?v=1795855140&width=800",
-      path: "/products/magnesium",
-    },
     sampleItems: [
       {
         title: "Berberine",
@@ -116,7 +106,7 @@ const markets: Market[] = [
         thumbnail:
           "https://alphamenslab.co.nz/cdn/shop/files/01-berberine-main.webp?v=1795945404&width=200",
         image_alt: "Berberine",
-        product_url: "https://alphamenslab.co.nz/products/berberine",
+        product_url: "https://alphamenslab.co.nz/collections/all",
         unit_price: "49.95",
         line_price: "49.95",
       },
@@ -126,7 +116,7 @@ const markets: Market[] = [
         thumbnail:
           "https://alphamenslab.co.nz/cdn/shop/files/creatine.png?v=1751849590&width=200",
         image_alt: "Creatine Monohydrate",
-        product_url: "https://alphamenslab.co.nz/products/creatine",
+        product_url: "https://alphamenslab.co.nz/collections/all",
         unit_price: "24.95",
         line_price: "24.95",
       },
@@ -158,14 +148,6 @@ const markets: Market[] = [
     currencyNote: "AUD",
     logoUrl:
       "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
-    featured: {
-      title: "Magtein® Magnesium L-Threonate",
-      benefit: "Daily support for focus, calm and recovery.",
-      priceLabel: "From A$54.95",
-      imageUrl:
-        "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-magtein-main.webp?v=1796035481",
-      path: "/products/magnesium",
-    },
     sampleItems: [
       {
         title: "Berberine",
@@ -174,7 +156,7 @@ const markets: Market[] = [
         thumbnail:
           "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-berberine-main.webp?v=1795945732",
         image_alt: "Berberine",
-        product_url: "https://alphamenslab.com.au/products/berberine",
+        product_url: "https://alphamenslab.com.au/collections/all",
         unit_price: "39.95",
         line_price: "39.95",
       },
@@ -184,7 +166,7 @@ const markets: Market[] = [
         thumbnail:
           "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-creatine-main.webp?v=1795855451",
         image_alt: "Creatine Monohydrate",
-        product_url: "https://alphamenslab.com.au/products/creatine",
+        product_url: "https://alphamenslab.com.au/collections/all",
         unit_price: "19.95",
         line_price: "19.95",
       },
@@ -270,27 +252,6 @@ function itemsBlock() {
           </td>
         </tr>
         {{/each}}
-      </table>
-    </td>
-  </tr>`;
-}
-
-function featuredProductBlock(m: Market) {
-  const url = `${m.domain}${m.featured.path}`;
-  return `<tr>
-    <td align="center" style="background:${C.ivory};padding:12px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
-      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
-        <tr>
-          <td width="140" valign="middle" align="center" style="padding:20px;width:140px;text-align:center;">
-            <a href="${url}" style="text-decoration:none;"><img src="${m.featured.imageUrl}" width="112" alt="${escapeHtml(m.featured.title)}" style="display:block;width:112px;height:auto;border:0;margin:0 auto;" /></a>
-          </td>
-          <td valign="middle" align="left" style="padding:20px 20px 20px 0;text-align:left;">
-            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:8px;">Best seller</div>
-            <p style="margin:0 0 6px 0;font-size:16px;line-height:1.35;color:${C.navy};font-weight:700;">${escapeHtml(m.featured.title)}</p>
-            <p style="margin:0 0 8px 0;font-size:13px;line-height:1.45;color:${C.muted};">${escapeHtml(m.featured.benefit)}</p>
-            <p style="margin:0;font-size:14px;color:${C.navy};font-weight:700;">${escapeHtml(m.featured.priceLabel)}</p>
-          </td>
-        </tr>
       </table>
     </td>
   </tr>`;
@@ -403,8 +364,11 @@ function amlEmailHtml(
     input.kind === "cart" || input.kind === "checkout"
       ? `{{#if checkout_url}}{{checkout_url}}{{else}}${fallbackCta}{{/if}}`
       : fallbackCta;
-  const showItems = input.kind === "cart" || input.kind === "checkout";
-  const showFeatured = input.kind === "welcome" || input.kind === "winback";
+  // Cart/checkout + win-back: dynamic line items only. Welcome: no product cards.
+  const showItems =
+    input.kind === "cart" ||
+    input.kind === "checkout" ||
+    input.kind === "winback";
   const ctaLabel =
     input.kind === "cart" || input.kind === "checkout"
       ? `${escapeHtml(input.ctaLabel)}&nbsp;&rarr;`
@@ -420,7 +384,6 @@ function amlEmailHtml(
   ${logoHeader(m)}
   ${deepBlueHero(eyebrowFor(input.kind), input.headline, escapeHtml(input.support))}
   ${showItems ? itemsBlock() : ""}
-  ${showFeatured ? featuredProductBlock(m) : ""}
   ${
     input.secondary
       ? `<tr><td align="center" style="background:${C.ivory};padding:8px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${C.muted};text-align:center;">${escapeHtml(input.secondary)}</td></tr>`
@@ -589,6 +552,14 @@ async function main() {
 
   for (const m of selected) {
     for (const spec of specs) {
+      // Collection EDMs for Welcome/Win-back: live products under curated
+      // collections — maintained by aml-fix-hardcoded-products.ts only.
+      if (spec.kind === "welcome" || spec.kind === "winback") {
+        console.error(
+          `skip ${m.label} · ${spec.nameSuffix} (use scripts/aml-fix-hardcoded-products.ts)`,
+        );
+        continue;
+      }
       const name = `${m.label} · ${spec.nameSuffix}`;
       const { rows } = await pool.query(
         `SELECT id, name FROM email_template

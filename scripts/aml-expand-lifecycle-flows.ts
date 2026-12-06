@@ -68,13 +68,7 @@ type Market = {
   logoUrl: string;
   senderName: string;
   senderEmail: string;
-  featured: {
-    title: string;
-    benefit: string;
-    priceLabel: string;
-    imageUrl: string;
-    path: string;
-  };
+  /** Preview-only fixture for {{#each items}} — never written into HTML */
   sampleItems: Array<{
     title: string;
     variant_title?: string;
@@ -120,14 +114,6 @@ const markets: Market[] = [
       "https://alphamenslab.co.nz/cdn/shop/files/Alphamens_Lab__logo_2.pdf.png?v=1785217115&width=360",
     senderName: "AlphaMens Lab NZ",
     senderEmail: "info@alphamenslab.co.nz",
-    featured: {
-      title: "Magtein® Magnesium L-Threonate",
-      benefit: "Daily support for focus, calm and recovery.",
-      priceLabel: "From NZ$68.95",
-      imageUrl:
-        "https://alphamenslab.co.nz/cdn/shop/files/01-magtein-main.webp?v=1795855140&width=800",
-      path: "/products/magnesium",
-    },
     sampleItems: [
       {
         title: "Berberine",
@@ -136,7 +122,7 @@ const markets: Market[] = [
         thumbnail:
           "https://alphamenslab.co.nz/cdn/shop/files/01-berberine-main.webp?v=1795945404&width=200",
         image_alt: "Berberine",
-        product_url: "https://alphamenslab.co.nz/products/berberine",
+        product_url: "https://alphamenslab.co.nz/collections/all",
         unit_price: "49.95",
         line_price: "49.95",
       },
@@ -166,14 +152,6 @@ const markets: Market[] = [
       "https://alphamenslab.com.au/cdn/shop/files/Alphamens_Lab__logo_2.pdf.avif?v=1786606476&width=360",
     senderName: "AlphaMens Lab AU",
     senderEmail: "info@alphamenslab.com.au",
-    featured: {
-      title: "Magtein® Magnesium L-Threonate",
-      benefit: "Daily support for focus, calm and recovery.",
-      priceLabel: "From A$54.95",
-      imageUrl:
-        "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-magtein-main.webp?v=1796035481",
-      path: "/products/magnesium",
-    },
     sampleItems: [
       {
         title: "Berberine",
@@ -182,7 +160,7 @@ const markets: Market[] = [
         thumbnail:
           "https://cdn.shopify.com/s/files/1/0623/6569/6230/files/01-berberine-main.webp?v=1795945732",
         image_alt: "Berberine",
-        product_url: "https://alphamenslab.com.au/products/berberine",
+        product_url: "https://alphamenslab.com.au/collections/all",
         unit_price: "39.95",
         line_price: "39.95",
       },
@@ -278,27 +256,6 @@ function itemsBlock() {
   </tr>`;
 }
 
-function featuredProductBlock(m: Market) {
-  const url = `${m.domain}${m.featured.path}`;
-  return `<tr>
-    <td align="center" style="background:${C.ivory};padding:12px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
-      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
-        <tr>
-          <td width="140" valign="middle" align="center" style="padding:20px;width:140px;text-align:center;">
-            <a href="${url}" style="text-decoration:none;"><img src="${m.featured.imageUrl}" width="112" alt="${escapeHtml(m.featured.title)}" style="display:block;width:112px;height:auto;border:0;margin:0 auto;" /></a>
-          </td>
-          <td valign="middle" align="left" style="padding:20px 20px 20px 0;text-align:left;">
-            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:8px;">Best seller</div>
-            <p style="margin:0 0 6px 0;font-size:16px;line-height:1.35;color:${C.navy};font-weight:700;">${escapeHtml(m.featured.title)}</p>
-            <p style="margin:0 0 8px 0;font-size:13px;line-height:1.45;color:${C.muted};">${escapeHtml(m.featured.benefit)}</p>
-            <p style="margin:0;font-size:14px;color:${C.navy};font-weight:700;">${escapeHtml(m.featured.priceLabel)}</p>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>`;
-}
-
 function primaryCta(label: string, href: string, shipLine: string) {
   return `<tr>
     <td align="center" style="background:${C.ivory};padding:28px 32px 12px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
@@ -376,12 +333,10 @@ function amlEmailHtml(
     secondary?: string;
     kind: Kind;
     showItems?: boolean;
-    showFeatured?: boolean;
   },
 ) {
   const fallbackCta = `${m.domain}${input.ctaPath.startsWith("/") ? input.ctaPath : `/${input.ctaPath}`}`;
   const showItems = Boolean(input.showItems);
-  const showFeatured = input.showFeatured !== false;
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -393,7 +348,6 @@ function amlEmailHtml(
   ${logoHeader(m)}
   ${deepBlueHero(eyebrowFor(input.kind), input.headline, input.support)}
   ${showItems ? itemsBlock() : ""}
-  ${showFeatured ? featuredProductBlock(m) : ""}
   ${
     input.secondary
       ? `<tr><td align="center" style="background:${C.ivory};padding:8px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${C.muted};text-align:center;">${input.secondary}</td></tr>`
@@ -418,7 +372,6 @@ type TplSpec = {
   path: string;
   kind: Kind;
   showItems?: boolean;
-  showFeatured?: boolean;
 };
 
 function templateSpecs(m: Market): TplSpec[] {
@@ -437,7 +390,6 @@ function templateSpecs(m: Market): TplSpec[] {
       path: "/collections/all",
       kind: "first_purchase",
       showItems: true,
-      showFeatured: false,
     },
     {
       key: "fp2",
@@ -446,11 +398,11 @@ function templateSpecs(m: Market): TplSpec[] {
       preview: "Consistency beats complexity.",
       headline: "Building a routine that sticks",
       support:
-        "Consistency beats complexity. If this formula is working for your routine, reorder anytime — or choose Subscribe &amp; save on the product page when you want automatic top-ups.",
-      cta: "VIEW PRODUCT",
+        "Consistency beats complexity. If these formulas are working for your routine, reorder anytime — or choose Subscribe &amp; save on the product page when you want automatic top-ups.",
+      cta: "VIEW YOUR PRODUCTS",
       path: "/collections/all",
       kind: "first_purchase",
-      showFeatured: true,
+      showItems: true,
     },
     {
       key: "rp1",
@@ -462,10 +414,10 @@ function templateSpecs(m: Market): TplSpec[] {
         "Based on a typical routine, you may be ready to restock. Reorder the same product, or browse neighbours if you want to adjust your stack.",
       secondary:
         "Timing is a planning guide from label servings — not a claim that you have run out.",
-      cta: "REORDER NOW",
+      cta: "REORDER YOUR PRODUCTS",
       path: "/collections/all",
       kind: "replenishment",
-      showFeatured: true,
+      showItems: true,
     },
     {
       key: "rp2",
@@ -474,11 +426,11 @@ function templateSpecs(m: Market): TplSpec[] {
       preview: "Your product page is ready when you are.",
       headline: "Still need a top-up?",
       support:
-        "If you already reordered, you can ignore this. Otherwise your product page is ready when you are.",
-      cta: "VIEW PRODUCT",
+        "If you already reordered, you can ignore this. Otherwise your products are ready when you are.",
+      cta: "VIEW YOUR PRODUCTS",
       path: "/collections/all",
       kind: "replenishment",
-      showFeatured: true,
+      showItems: true,
     },
     {
       key: "ss1",
@@ -493,7 +445,6 @@ function templateSpecs(m: Market): TplSpec[] {
       cta: "KEEP ME UPDATED",
       path: "/collections/all",
       kind: "sunset",
-      showFeatured: false,
     },
   ];
 }
@@ -595,7 +546,6 @@ async function upsertTemplate(
     secondary: spec.secondary,
     kind: spec.kind,
     showItems: spec.showItems,
-    showFeatured: spec.showFeatured,
   });
   const text = [
     spec.headline.replace(/<[^>]+>/g, ""),
@@ -722,7 +672,6 @@ async function writeAllPreviewsOffline() {
         secondary: spec.secondary,
         kind: spec.kind,
         showItems: spec.showItems,
-        showFeatured: spec.showFeatured,
       });
       slugs.push(writePreview(m, spec, "preview-only", html));
     }
