@@ -12,20 +12,14 @@ import {
 export const dynamic = "force-dynamic";
 
 type ResendWebhookPayload = {
-  type:
-    | "email.sent"
-    | "email.delivered"
-    | "email.opened"
-    | "email.clicked"
-    | "email.bounced"
-    | "email.complained";
-  created_at: string;
-  data: {
-    email_id: string;
-    from: string;
-    to: string[];
+  type: string;
+  created_at?: string;
+  data?: {
+    email_id?: string;
+    from?: string;
+    to?: string | string[];
     subject?: string;
-    created_at: string;
+    created_at?: string;
     click?: {
       link: string;
       timestamp: string;
@@ -49,6 +43,20 @@ const resendEventMap: Record<
 };
 
 export async function POST(request: NextRequest) {
+  try {
+    return await handleResendWebhook(request);
+  } catch (error) {
+    console.error("[resend.webhook] unhandled error", error);
+    // Stable 503 (not opaque 500) so Resend retries instead of treating the
+    // endpoint as permanently broken during brief outages.
+    return NextResponse.json(
+      { message: "Webhook temporarily unavailable" },
+      { status: 503 },
+    );
+  }
+}
+
+async function handleResendWebhook(request: NextRequest) {
   const rawBody = await request.text();
   const headers = {
     svixId: request.headers.get("svix-id") ?? undefined,
@@ -56,15 +64,7 @@ export async function POST(request: NextRequest) {
     svixTimestamp: request.headers.get("svix-timestamp") ?? undefined,
   };
   const isProduction = process.env.NODE_ENV === "production";
-  const secrets = [
-    ...new Set(
-      [
-        await getCredential("resendWebhookSecret"),
-        process.env.RESEND_WEBHOOK_SECRET,
-        ...(await listResendWebhookSecrets()),
-      ].filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  const secrets = await loadWebhookSecrets();
 
   const accepted =
     secrets.length === 0
@@ -84,18 +84,20 @@ export async function POST(request: NextRequest) {
   try {
     payload = JSON.parse(rawBody) as ResendWebhookPayload;
   } catch {
-    return NextResponse.json({ message: "Invalid JSON body" }, { status: 400 });
+    // Valid signature but unusable body — acknowledge so Resend does not
+    // accumulate endpoint failures from malformed retries.
+    return NextResponse.json({ ignored: true, received: true, reason: "invalid_json" });
   }
 
-  if (
-    !payload.data ||
-    !Array.isArray(payload.data.to) ||
-    typeof payload.data.email_id !== "string"
-  ) {
-    return NextResponse.json(
-      { message: "Invalid webhook payload" },
-      { status: 400 },
-    );
+  const recipients = normalizeRecipients(payload.data?.to);
+  const emailId =
+    typeof payload.data?.email_id === "string" ? payload.data.email_id : "";
+  if (!payload.data || !emailId || recipients.length === 0) {
+    return NextResponse.json({
+      ignored: true,
+      received: true,
+      reason: "invalid_payload",
+    });
   }
 
   const eventType = resendEventMap[payload.type];
@@ -111,95 +113,102 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const subscriberEmail = payload.data.to[0]
-    ? normalizeEmail(payload.data.to[0])
-    : "";
+  const subscriberEmail = normalizeEmail(recipients[0] ?? "");
   if (!subscriberEmail) {
-    return NextResponse.json(
-      { message: "No recipient email" },
-      { status: 400 },
-    );
-  }
-
-  const service = getMessagingService();
-  const attribution = await service.resolveEmailSendAttribution({
-    messageId: payload.data.email_id,
-  });
-  const providerEventId = request.headers.get("svix-id");
-  const metadata: Record<string, unknown> = {
-    from: payload.data.from,
-    provider: "resend",
-    resend_created_at: payload.data.created_at,
-    subject: payload.data.subject,
-  };
-
-  if (payload.type === "email.clicked" && payload.data.click) {
-    metadata.click_timestamp = payload.data.click.timestamp;
-    metadata.click_url = payload.data.click.link;
-  }
-
-  if (payload.type === "email.bounced" && payload.data.bounce) {
-    metadata.bounce_message = payload.data.bounce.message;
-  }
-
-  await service.logEmailEvent({
-    campaign_id: attribution?.campaign_id ?? null,
-    flow_step_key: attribution?.flow_step_key ?? null,
-    event_type: eventType,
-    flow_run_id: attribution?.flow_run_id ?? null,
-    message_id: payload.data.email_id,
-    metadata,
-    provider_event_id: providerEventId,
-    subscriber_email: subscriberEmail,
-    template_id: attribution?.template_id ?? null,
-    template_version_id: attribution?.template_version_id ?? null,
-  });
-
-  if (payload.type === "email.bounced" || payload.type === "email.complained") {
-    const issueType =
-      payload.type === "email.bounced" ? "bounced" : "complained";
-    const storeId = await resolveStoreIdForResendEvent(service, {
-      campaignId: attribution?.campaign_id ?? null,
-      flowRunId: attribution?.flow_run_id ?? null,
-      from: payload.data.from,
-      subscriberEmail,
+    return NextResponse.json({
+      ignored: true,
+      received: true,
+      reason: "no_recipient",
     });
-    if (!storeId) {
-      return NextResponse.json({
-        event_logged: eventType,
-        received: true,
-        suppression_skipped: "store_id unresolved",
-      });
-    }
-    await service.recordSuppression(
-      subscriberEmail,
-      issueType === "bounced" ? "bounce" : "complaint",
-      "resend",
-      storeId,
-    );
-
-    const subscriber = (
-      await service.listEmailSubscribers({
-        email: subscriberEmail,
-        store_id: storeId,
-      })
-    )[0];
-    if (subscriber) {
-      const properties =
-        (subscriber.properties as Record<string, unknown> | null) ?? {};
-      await service.updateEmailSubscribers({
-        id: subscriber.id,
-        properties: {
-          ...properties,
-          email_status: issueType,
-          issue_count: Number(properties.issue_count ?? 0) + 1,
-          last_issue_at: new Date().toISOString(),
-        },
-      });
-    }
   }
 
-  return NextResponse.json({ event_logged: eventType, received: true });
+  try {
+    const service = getMessagingService();
+    const attribution = await service.resolveEmailSendAttribution({
+      messageId: emailId,
+    });
+    const providerEventId = request.headers.get("svix-id");
+    const metadata: Record<string, unknown> = {
+      from: payload.data.from,
+      provider: "resend",
+      resend_created_at: payload.data.created_at,
+      subject: payload.data.subject,
+    };
+
+    if (payload.type === "email.clicked" && payload.data.click) {
+      metadata.click_timestamp = payload.data.click.timestamp;
+      metadata.click_url = payload.data.click.link;
+    }
+
+    if (payload.type === "email.bounced" && payload.data.bounce) {
+      metadata.bounce_message = payload.data.bounce.message;
+    }
+
+    await service.logEmailEvent({
+      campaign_id: attribution?.campaign_id ?? null,
+      flow_step_key: attribution?.flow_step_key ?? null,
+      event_type: eventType,
+      flow_run_id: attribution?.flow_run_id ?? null,
+      message_id: emailId,
+      metadata,
+      provider_event_id: providerEventId,
+      subscriber_email: subscriberEmail,
+      template_id: attribution?.template_id ?? null,
+      template_version_id: attribution?.template_version_id ?? null,
+    });
+
+    if (payload.type === "email.bounced" || payload.type === "email.complained") {
+      const issueType =
+        payload.type === "email.bounced" ? "bounced" : "complained";
+      const storeId = await resolveStoreIdForResendEvent(service, {
+        campaignId: attribution?.campaign_id ?? null,
+        flowRunId: attribution?.flow_run_id ?? null,
+        from: payload.data.from ?? "",
+        subscriberEmail,
+      });
+      if (!storeId) {
+        return NextResponse.json({
+          event_logged: eventType,
+          received: true,
+          suppression_skipped: "store_id unresolved",
+        });
+      }
+      await service.recordSuppression(
+        subscriberEmail,
+        issueType === "bounced" ? "bounce" : "complaint",
+        "resend",
+        storeId,
+      );
+
+      const subscriber = (
+        await service.listEmailSubscribers({
+          email: subscriberEmail,
+          store_id: storeId,
+        })
+      )[0];
+      if (subscriber) {
+        const properties =
+          (subscriber.properties as Record<string, unknown> | null) ?? {};
+        await service.updateEmailSubscribers({
+          id: subscriber.id,
+          properties: {
+            ...properties,
+            email_status: issueType,
+            issue_count: Number(properties.issue_count ?? 0) + 1,
+            last_issue_at: new Date().toISOString(),
+          },
+        });
+      }
+    }
+
+    return NextResponse.json({ event_logged: eventType, received: true });
+  } catch (error) {
+    console.error("[resend.webhook] processing failed", error);
+    return NextResponse.json(
+      { message: "Webhook processing failed" },
+      { status: 503 },
+    );
+  }
 }
 
 export function GET() {
@@ -207,6 +216,39 @@ export function GET() {
     message: "Resend webhook endpoint active",
     status: "ok",
   });
+}
+
+export function HEAD() {
+  return new NextResponse(null, { status: 200 });
+}
+
+async function loadWebhookSecrets(): Promise<string[]> {
+  const secrets: string[] = [];
+  // Env first so signature verification still works if Postgres is briefly down.
+  if (process.env.RESEND_WEBHOOK_SECRET) {
+    secrets.push(process.env.RESEND_WEBHOOK_SECRET);
+  }
+  try {
+    const installationSecret = await getCredential("resendWebhookSecret");
+    if (installationSecret) secrets.push(installationSecret);
+  } catch (error) {
+    console.warn("[resend.webhook] installation secret unavailable", error);
+  }
+  try {
+    secrets.push(...(await listResendWebhookSecrets()));
+  } catch (error) {
+    console.warn("[resend.webhook] store secrets unavailable", error);
+  }
+  return [...new Set(secrets.filter(Boolean))];
+}
+
+function normalizeRecipients(to: string | string[] | undefined): string[] {
+  if (!to) return [];
+  if (Array.isArray(to)) {
+    return to.filter((value): value is string => typeof value === "string");
+  }
+  if (typeof to === "string") return [to];
+  return [];
 }
 
 async function resolveStoreIdForResendEvent(
