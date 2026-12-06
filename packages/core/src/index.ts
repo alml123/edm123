@@ -15,6 +15,7 @@ export * from "./queue.js";
 export * from "./preference-token.js";
 export * from "./rate-limit.js";
 export * from "./segment-types.js";
+export * from "./recommendations.js";
 export * from "./render-template.js";
 export * from "./signup-form-schema.js";
 export * from "./trigger-catalog.js";

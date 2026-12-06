@@ -50,6 +50,10 @@
       "types": "./dist/queue.d.ts",
       "default": "./dist/queue.js"
     },
+    "./recommendations": {
+      "types": "./dist/recommendations.d.ts",
+      "default": "./dist/recommendations.js"
+    },
     "./render-template": {
       "types": "./dist/render-template.d.ts",
       "default": "./dist/render-template.js"
@@ -58,6 +62,7 @@
       "types": "./dist/trigger-catalog.d.ts",
       "default": "./dist/trigger-catalog.js"
     },
+
     "./validation": {
       "types": "./dist/validation.d.ts",
       "default": "./dist/validation.js"

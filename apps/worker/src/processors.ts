@@ -44,6 +44,7 @@ import {
   checkShopifyRecoveryEligibility,
   createCommercePromotion,
 } from "./commerce.js";
+import { enrichPersonalizationContext } from "./personalization.js";
 
 type Job<T> = {
   data: T;
@@ -657,7 +658,7 @@ async function executeEmailStep(
     return;
   }
 
-  const context = {
+  let context: Record<string, unknown> = {
     ...((run.context as Record<string, unknown>) ?? {}),
     ...(await service.getEmailTemplateBrandContext()),
   };
@@ -755,6 +756,23 @@ async function executeEmailStep(
     throw new Error(`Template ${templateId} is not active`);
   }
 
+  const flow = await service.retrieveEmailFlow(String(run.flow_id));
+  context = await enrichPersonalizationContext({
+    context: {
+      ...context,
+      __template_name: String(template.name ?? ""),
+      store_id:
+        context.store_id ??
+        (typeof flow.store_id === "string" ? flow.store_id : undefined),
+    },
+    templateHtml: String(template.html_content ?? ""),
+    templateText:
+      typeof template.text_content === "string" ? template.text_content : null,
+    subscriberEmail,
+    storeId: typeof flow.store_id === "string" ? flow.store_id : null,
+    logger,
+  });
+
   const renderStep = selectedVariant
     ? {
         ...step,
@@ -774,7 +792,6 @@ async function executeEmailStep(
     html = insertBeforeBodyClose(html, buildUnsubscribeFooter(unsubscribeUrl));
   }
 
-  const flow = await service.retrieveEmailFlow(String(run.flow_id));
   const delivery = await sendRenderedEmail(service, {
     context,
     flowRunId: String(run.id),
