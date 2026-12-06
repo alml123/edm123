@@ -48,9 +48,15 @@ export const WEBHOOK_TOPICS = new Set([
 export async function receiveWebhook(body: Buffer, headers: Headers) {
   if (body.length > 2 * 1024 * 1024)
     throw new Error("Shopify webhook is too large");
-  const credentials = await loadShopifyCredentials();
+  // Multi-store: verify with the destination shop's own app secret, not the
+  // legacy singleton installation row (which may belong to a different store).
+  const shopDomain = (headers.get("x-shopify-shop-domain") ?? "").toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopDomain))
+    throw new Error("Invalid Shopify signature");
+  const credentials = await loadShopifyCredentials(shopDomain);
   if (
-    headers.get("x-shopify-shop-domain") !== credentials.shop ||
+    !credentials.clientSecret ||
+    credentials.shop.toLowerCase() !== shopDomain ||
     !verifyWebhook(
       body,
       headers.get("x-shopify-hmac-sha256") ?? "",

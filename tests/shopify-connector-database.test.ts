@@ -721,3 +721,68 @@ test(
     );
   },
 );
+
+test(
+  "webhook HMAC uses per-shop store credentials, not the singleton installation",
+  enabled,
+  async () => {
+    const { seal } = await import("../packages/core/dist/secret-box.js");
+    const otherShop = "second-store-fixture.myshopify.com";
+    const otherSecret = "synthetic-second-store-shopify-secret";
+    await query(
+      `INSERT INTO ermes_store(id,name,shop_domain,credentials)
+       VALUES($1,'Second fixture',$2,$3::jsonb)
+       ON CONFLICT (id) DO UPDATE SET shop_domain=$2, credentials=$3::jsonb`,
+      [
+        "store_webhook_fixture_second",
+        otherShop,
+        JSON.stringify({
+          shopifyClientId: seal("second-client", "shopifyClientId"),
+          shopifyClientSecret: seal(otherSecret, "shopifyClientSecret"),
+        }),
+      ],
+    );
+    await query(
+      "INSERT INTO shopify_connector(shop_domain,enabled,started_at) VALUES($1,true,now()-interval '1 day') ON CONFLICT DO NOTHING",
+      [otherShop],
+    );
+    const body = Buffer.from(
+      JSON.stringify({
+        id: 99101,
+        email: "second-store-order@example.com",
+        created_at: iso(),
+        updated_at: iso(),
+        total_price: "10.00",
+        currency: "NZD",
+      }),
+    );
+    const headersFor = (domain, hmacSecret) =>
+      new Headers({
+        "x-shopify-shop-domain": domain,
+        "x-shopify-topic": "orders/create",
+        "x-shopify-event-id": `multi-store-${domain}-${Date.now()}`,
+        "x-shopify-hmac-sha256": createHmac("sha256", hmacSecret)
+          .update(body)
+          .digest("base64"),
+      });
+    // Signed with the second store secret must verify even though installation is the first shop.
+    const accepted = await receiveWebhook(
+      body,
+      headersFor(otherShop, otherSecret),
+    );
+    assert.equal(accepted.accepted, true);
+    assert.equal(accepted.duplicate, false);
+    const stored = (
+      await query(
+        "SELECT shop_domain, topic FROM shopify_webhook WHERE shop_domain=$1 AND topic='orders/create' ORDER BY received_at DESC LIMIT 1",
+        [otherShop],
+      )
+    ).rows[0];
+    assert.equal(stored?.shop_domain, otherShop);
+    // Wrong secret (installation/primary) must still be rejected for the second shop.
+    await assert.rejects(
+      receiveWebhook(body, headersFor(otherShop, secret)),
+      /signature/,
+    );
+  },
+);
