@@ -376,6 +376,11 @@ export async function syncResourcePage(
       if (orderEmail) {
         await getMessagingService().recomputeSubscriberSpend({
           email: orderEmail,
+          // Only this shop's orders, written only to this shop's store.
+          storeId: await resolveStoreId({
+            shopDomain: shop,
+            fallbackToPrimary: false,
+          }),
         });
       }
     }

@@ -7,6 +7,9 @@ import {
   type FlowStepCondition,
   type FlowStepDiscount,
   type FlowStepEmail,
+  assertAudienceFilterNarrowed,
+  isAudienceConfigError,
+  resolveCampaignSendAudience,
   calculateFlowDelay,
   evaluateFlowCondition,
   flowStepAtPath,
@@ -1274,51 +1277,77 @@ async function sendCampaign(
     return;
   }
 
-  const revision = await service.ensureCampaignSendRevision(campaignId);
-  const template = await service.resolveCampaignRevisionTemplate(
-    String(revision.id),
-  );
-  if (!template.is_active) {
-    throw new Error("Campaign template is inactive");
-  }
-
-  const subscribers = await service.getFilteredSubscribers(
-    revision.audience_definition as Record<string, unknown> | null,
-    typeof campaign.store_id === "string" ? campaign.store_id : undefined,
-  );
-  const recipients = await service.snapshotCampaignRecipients(
-    campaignId,
-    String(revision.id),
-    subscribers,
-  );
-  await service.updateEmailCampaigns({
-    id: campaignId,
-    recipient_count: recipients.length,
-    status: "sending",
-  });
-
-  let queuedRecipients = 0;
-  for (const recipient of recipients) {
-    if (!["pending", "failed"].includes(String(recipient.state))) {
-      continue;
-    }
-    await sendJob(
-      queueNames.sendCampaignRecipient,
-      { campaignId, recipientId: recipient.id },
-      retryOptions(),
+  try {
+    const revision = await service.ensureCampaignSendRevision(campaignId);
+    const template = await service.resolveCampaignRevisionTemplate(
+      String(revision.id),
     );
-    queuedRecipients++;
-  }
+    if (!template.is_active) {
+      throw new Error("Campaign template is inactive");
+    }
 
-  if (queuedRecipients === 0) {
-    await finalizeCampaignFromRecipients(service, campaignId);
-  } else {
-    await service.refreshCampaignCounts(campaignId);
+    const storeId =
+      typeof campaign.store_id === "string" ? campaign.store_id : undefined;
+    // Fail closed: a missing/empty audience must never fan out to the store.
+    const audienceFilter = resolveCampaignSendAudience({ campaign, revision });
+    const subscribers = await service.getFilteredSubscribers(
+      audienceFilter,
+      storeId,
+    );
+    if (storeId) {
+      const subscribed = await service.listEmailSubscribers({
+        subscribed: true,
+        store_id: storeId,
+      });
+      assertAudienceFilterNarrowed({
+        campaignId,
+        filter: audienceFilter,
+        matchedCount: subscribers.length,
+        subscribedCount: subscribed.length,
+      });
+    }
+    const recipients = await service.snapshotCampaignRecipients(
+      campaignId,
+      String(revision.id),
+      subscribers,
+    );
+    await service.updateEmailCampaigns({
+      id: campaignId,
+      recipient_count: recipients.length,
+      status: "sending",
+    });
+
+    let queuedRecipients = 0;
+    for (const recipient of recipients) {
+      if (!["pending", "failed"].includes(String(recipient.state))) {
+        continue;
+      }
+      await sendJob(
+        queueNames.sendCampaignRecipient,
+        { campaignId, recipientId: recipient.id },
+        retryOptions(),
+      );
+      queuedRecipients++;
+    }
+
+    if (queuedRecipients === 0) {
+      await finalizeCampaignFromRecipients(service, campaignId);
+    } else {
+      await service.refreshCampaignCounts(campaignId);
+    }
+    logger.info(
+      { campaignId, recipientCount: recipients.length },
+      "campaign recipient jobs queued",
+    );
+  } catch (error) {
+    if (!isAudienceConfigError(error)) throw error;
+    // Misconfiguration must not be recorded as a successful send or retried.
+    await service.updateEmailCampaigns({ id: campaignId, status: "failed" });
+    logger.error(
+      { campaignId, err: error },
+      "campaign aborted: audience configuration error",
+    );
   }
-  logger.info(
-    { campaignId, recipientCount: recipients.length },
-    "campaign recipient jobs queued",
-  );
 }
 
 async function sendCampaignRecipient(

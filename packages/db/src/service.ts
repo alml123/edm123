@@ -285,6 +285,7 @@ const tableConfigs = {
 const keyAliases: Record<string, string> = {
   alert_type: "alertType",
   attempt_count: "attemptCount",
+  audience_definition: "audienceDefinition",
   audience_snapshotted_at: "audienceSnapshottedAt",
   attributed_order_id: "attributedOrderId",
   attributed_revenue: "attributedRevenue",
@@ -3866,27 +3867,33 @@ export class MessagingService {
    * Recompute order_count / total_spent / last_order_at on subscribers from
    * Shopify order objects. Used after sync and for one-shot backfills.
    */
-  async recomputeSubscriberSpend(
-    options: {
-      email?: string;
-      storeId?: string;
-    } = {},
-  ) {
+  async recomputeSubscriberSpend(options: { email?: string; storeId: string }) {
+    // Hard isolation: order stats are always computed from ONE shop's orders and
+    // written only to that store's subscribers. Unscoped calls used to merge
+    // NZ/AU/Matchá orders onto every store's profile for the same email.
+    const storeId = requireMessagingStoreId(
+      { store_id: options?.storeId },
+      "subscriber spend",
+    );
+    const shopDomain = (await storeRow(storeId)).shop_domain ?? null;
+    if (!shopDomain) {
+      return { ok: true, skipped: "store has no shop domain" };
+    }
     const emailFilter = options.email
       ? sql`and lower(payload->>'email') = ${normalizeEmail(options.email)}`
       : sql``;
-    const shopDomain = options.storeId
-      ? ((await storeRow(options.storeId)).shop_domain ?? null)
-      : null;
-    const shopFilter = shopDomain
-      ? sql`and shop_domain = ${shopDomain}`
-      : options.storeId
-        ? sql`and false`
-        : sql``;
-    const storeFilter = options.storeId
-      ? sql`and s.store_id = ${options.storeId}`
+    const customerEmailFilter = options.email
+      ? sql`and lower(payload->'defaultEmailAddress'->>'emailAddress') = ${normalizeEmail(options.email)}`
       : sql``;
-    await this.db.execute(sql`
+    const subscriberEmailFilter = options.email
+      ? sql`and lower(s.email) = ${normalizeEmail(options.email)}`
+      : sql``;
+    // A single-order refresh may run before the customer object is updated, so
+    // it never lowers stored values. A full-store recompute is authoritative
+    // (Shopify customer totals + synced orders) and replaces them, which also
+    // heals values that were previously leaked from another store.
+    const fullRecompute = !options.email;
+    const statsSource = sql`
       with order_stats as (
         select
           lower(payload->>'email') as email,
@@ -3896,11 +3903,11 @@ export class MessagingService {
           max(payload->'currentTotalPriceSet'->'shopMoney'->>'currencyCode') as currency
         from shopify_object
         where kind = 'order'
+          and shop_domain = ${shopDomain}
           and payload->>'email' is not null
           and payload->>'email' <> ''
           and payload->>'cancelledAt' is null
           ${emailFilter}
-          ${shopFilter}
         group by 1
       ),
       customer_last as (
@@ -3912,8 +3919,9 @@ export class MessagingService {
           payload->'amountSpent'->>'currencyCode' as currency
         from shopify_object
         where kind = 'customer'
+          and shop_domain = ${shopDomain}
           and payload->'defaultEmailAddress'->>'emailAddress' is not null
-          ${shopFilter}
+          ${customerEmailFilter}
       ),
       merged as (
         select
@@ -3934,11 +3942,72 @@ export class MessagingService {
               then o.last_order_at
             else c.last_order_at
           end as last_order_at,
-          coalesce(o.currency, c.currency, 'NZD') as currency
+          coalesce(o.currency, c.currency) as currency
         from order_stats o
         full outer join customer_last c on o.email = c.email
         where coalesce(o.email, c.email) is not null
-      )
+      )`;
+    if (fullRecompute) {
+      await this.db.execute(sql`
+        ${statsSource}
+        update email_subscriber s
+        set
+          properties = (
+            coalesce(s.properties, '{}'::jsonb)
+              - 'order_count' - 'total_spent' - 'last_order_at' - 'currency'
+          ) || jsonb_strip_nulls(jsonb_build_object(
+            'order_count', m.order_count,
+            'total_spent', m.total_spent,
+            'last_order_at', m.last_order_at,
+            'currency', coalesce(m.currency, s.properties->>'currency')
+          )),
+          updated_at = now()
+        from merged m
+        where s.deleted_at is null
+          and s.store_id = ${storeId}
+          and lower(s.email) = m.email
+      `);
+      // Heal profiles that only carry order stats because another store's
+      // orders were merged onto them: no customer/order for this email in this
+      // shop, but there is one in a different shop.
+      await this.db.execute(sql`
+        with local_emails as (
+          select distinct lower(coalesce(
+            payload->'defaultEmailAddress'->>'emailAddress',
+            payload->>'email'
+          )) as email
+          from shopify_object
+          where shop_domain = ${shopDomain}
+            and kind in ('customer', 'order')
+        ),
+        foreign_emails as (
+          select distinct lower(coalesce(
+            payload->'defaultEmailAddress'->>'emailAddress',
+            payload->>'email'
+          )) as email
+          from shopify_object
+          where shop_domain <> ${shopDomain}
+            and kind in ('customer', 'order')
+        )
+        update email_subscriber s
+        set
+          properties = s.properties
+            - 'order_count' - 'total_spent' - 'last_order_at' - 'currency',
+          updated_at = now()
+        where s.deleted_at is null
+          and s.store_id = ${storeId}
+          and (
+            s.properties ? 'order_count'
+            or s.properties ? 'total_spent'
+            or s.properties ? 'last_order_at'
+          )
+          and lower(s.email) in (select email from foreign_emails where email is not null)
+          and lower(s.email) not in (select email from local_emails where email is not null)
+      `);
+      return { ok: true };
+    }
+    await this.db.execute(sql`
+      ${statsSource}
       update email_subscriber s
       set
         properties = coalesce(s.properties, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
@@ -3954,13 +4023,14 @@ export class MessagingService {
             m.last_order_at,
             s.properties->>'last_order_at'
           ),
-          'currency', coalesce(m.currency, s.properties->>'currency', 'NZD')
+          'currency', coalesce(m.currency, s.properties->>'currency')
         )),
         updated_at = now()
       from merged m
       where s.deleted_at is null
+        and s.store_id = ${storeId}
         and lower(s.email) = m.email
-        ${storeFilter}
+        ${subscriberEmailFilter}
     `);
     return { ok: true };
   }

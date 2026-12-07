@@ -187,6 +187,7 @@ const copy = {
     scheduleCancelled: "活动排期已取消",
     cancelFailed: "取消失败",
     allSubscribersLabel: "全部订阅者",
+    audienceMissingLabel: "受众未设置（发送会被拒绝，请重建）",
     includeTags: (tags: string) => `包含 ${tags}`,
     excludeTags: (tags: string) => `排除 ${tags}`,
     includedSegments: (count: number) => `已包含 ${count} 个分群`,
@@ -301,6 +302,7 @@ const copy = {
     scheduleCancelled: "Campaign schedule cancelled",
     cancelFailed: "Cancel failed",
     allSubscribersLabel: "All subscribers",
+    audienceMissingLabel: "No audience set (send will be refused; recreate)",
     includeTags: (tags: string) => `Include ${tags}`,
     excludeTags: (tags: string) => `Exclude ${tags}`,
     includedSegments: (count: number) => `${count} included segment(s)`,
@@ -345,7 +347,7 @@ function buildAudienceFilter(
   includeLists: string[],
   excludeLists: string[],
 ): CampaignAudienceFilter | null {
-  if (mode === "all") return null;
+  if (mode === "all") return { audience_mode: "all" };
 
   const filter: CampaignAudienceFilter = {};
   if (mode === "tags") {
@@ -383,7 +385,9 @@ function tagList(
     includeLists.length === 0 &&
     excludeLists.length === 0
   )
-    return t.allSubscribersLabel;
+    return filter?.audience_mode === "all"
+      ? t.allSubscribersLabel
+      : t.audienceMissingLabel;
   const parts = [];
   if (include.length > 0) parts.push(t.includeTags(include.join(", ")));
   if (exclude.length > 0) parts.push(t.excludeTags(exclude.join(", ")));
