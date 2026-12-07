@@ -124,7 +124,9 @@ const markets: Market[] = [
     currencyNote: "NZD",
     currencyPrefix: "NZ$",
     // Square mark PNG — email-safe (Shopify .avif/.webp often blank in clients).
-    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
+    logoUrl:
+      process.env.AML_EMAIL_LOGO_URL ??
+      "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/Alphamens_Lab__logo_2.pdf.webp?v=1785828854",
     welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
     winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [
@@ -161,7 +163,9 @@ const markets: Market[] = [
     ship: "Free shipping A$99+",
     currencyNote: "AUD",
     currencyPrefix: "A$",
-    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
+    logoUrl:
+      process.env.AML_EMAIL_LOGO_URL ??
+      "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/Alphamens_Lab__logo_2.pdf.webp?v=1785828854",
     welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
     winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [

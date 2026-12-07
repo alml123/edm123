@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 340 340" width="340" height="340">
+  <title>AlphaMens Lab</title>
+  <!-- Placeholder BIMI mark (geometry only). Replace with official brand SVG Tiny PS before CMC/VMC. -->
+  <rect x="0" y="0" width="340" height="340" fill="#17263B"/>
+  <circle cx="170" cy="170" r="120" fill="#F4F7FA"/>
+  <rect x="105" y="95" width="36" height="150" fill="#17263B"/>
+  <polygon points="141,95 235,95 235,131 177,131 235,245 195,245 141,145" fill="#17263B"/>
+</svg>
