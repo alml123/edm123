@@ -39,3 +39,17 @@ test("the generated popup asset is a valid classic browser script", () => {
 
   assert.doesNotThrow(() => new Function(asset));
 });
+
+test("built welcome-popup asset persists soft-dismiss by Auckland calendar day", () => {
+  const asset = readFileSync(
+    new URL(
+      "../extensions/welcome-popup/assets/welcome-popup.js",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  assert.match(asset, /soft-dismiss-day/);
+  assert.match(asset, /Pacific\/Auckland/);
+  assert.match(asset, /fromTeaser/);
+});

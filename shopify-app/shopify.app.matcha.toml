@@ -1,5 +1,7 @@
 # The Matchá NZ (nsevu4-fg.myshopify.com)
 # Deploy: shopify app deploy --config matcha --allow-updates
+# Welcome popup: tip assets include Auckland soft-dismiss-day (cross-page teaser).
+# After deploy, live CDN must show soft-dismiss-day in welcome-popup.js (not only keepTeaser).
 client_id = "49c0c9b17c0255edc6841136fa59f792"
 name = "Ermes The Matchá"
 application_url = "https://web-production-239ab321.up.railway.app/onboarding"
