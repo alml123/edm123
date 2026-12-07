@@ -368,11 +368,19 @@ function assertAuSideImage(url: string) {
       "Set AU_POPUP_SIDE_IMAGE to an AU Shopify Files CDN URL before seeding the popup.",
     );
   }
-  if (url.includes(NZ_FILES_CDN_MARKER) || /klaviyomail\.com/i.test(url) || /alphamenslabnz/i.test(url)) {
-    throw new Error("Refusing NZ/Klaviyo side image URL for AU popup (hard isolation).");
+  if (
+    url.includes(NZ_FILES_CDN_MARKER) ||
+    /klaviyomail\.com/i.test(url) ||
+    /alphamenslabnz/i.test(url)
+  ) {
+    throw new Error(
+      "Refusing NZ/Klaviyo side image URL for AU popup (hard isolation).",
+    );
   }
   if (!/^https:\/\/cdn\.shopify\.com\/s\/files\//i.test(url)) {
-    throw new Error("AU popup side image must be a Shopify Files CDN https URL.");
+    throw new Error(
+      "AU popup side image must be a Shopify Files CDN https URL.",
+    );
   }
 }
 

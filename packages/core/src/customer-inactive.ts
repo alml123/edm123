@@ -47,7 +47,8 @@ export function isInactiveEligible(input: {
   minDaysExclusive?: number;
   maxDaysInclusive?: number | null;
 }): boolean {
-  const minDays = input.minDaysExclusive ?? CUSTOMER_INACTIVE_MIN_DAYS_EXCLUSIVE;
+  const minDays =
+    input.minDaysExclusive ?? CUSTOMER_INACTIVE_MIN_DAYS_EXCLUSIVE;
   if (!(input.orderCount > 0)) return false;
   if (!Number.isFinite(input.daysSinceLastOrder)) return false;
   if (!(input.daysSinceLastOrder > minDays)) return false;

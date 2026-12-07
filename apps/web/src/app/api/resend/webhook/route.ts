@@ -86,7 +86,11 @@ async function handleResendWebhook(request: NextRequest) {
   } catch {
     // Valid signature but unusable body — acknowledge so Resend does not
     // accumulate endpoint failures from malformed retries.
-    return NextResponse.json({ ignored: true, received: true, reason: "invalid_json" });
+    return NextResponse.json({
+      ignored: true,
+      received: true,
+      reason: "invalid_json",
+    });
   }
 
   const recipients = normalizeRecipients(payload.data?.to);
@@ -157,7 +161,10 @@ async function handleResendWebhook(request: NextRequest) {
       template_version_id: attribution?.template_version_id ?? null,
     });
 
-    if (payload.type === "email.bounced" || payload.type === "email.complained") {
+    if (
+      payload.type === "email.bounced" ||
+      payload.type === "email.complained"
+    ) {
       const issueType =
         payload.type === "email.bounced" ? "bounced" : "complained";
       const storeId = await resolveStoreIdForResendEvent(service, {
