@@ -380,6 +380,7 @@ export async function recoveryEligibility(
     return no("Customer purchased after starting this cart or checkout");
   const storeId = await resolveStoreId({
     shopDomain: String(row.shop_domain),
+    fallbackToPrimary: false,
   });
   const local = (
     await getMessagingService().listEmailSubscribers({
