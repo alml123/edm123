@@ -1,5 +1,4 @@
-import { getStore } from "@ermes/db";
-
+import { BrandHeader, storeBrand } from "@/lib/store-brand";
 import { resolveUnsubscribeTarget } from "@/lib/unsubscribe-token";
 
 export const dynamic = "force-dynamic";
@@ -14,43 +13,6 @@ export default function UnsubscribePage({
     <main className="auth-page">
       <UnsubscribePanel searchParams={paramsPromise} />
     </main>
-  );
-}
-
-interface StoreBrand {
-  logoUrl: string;
-  name: string;
-  url: string;
-}
-
-async function storeBrand(storeId?: string): Promise<StoreBrand | null> {
-  if (!storeId) return null;
-  try {
-    const store = await getStore(storeId);
-    const merchant = (store.merchant ?? null) as {
-      logoUrl?: string;
-      storeName?: string;
-      storefrontUrl?: string;
-    } | null;
-    return {
-      logoUrl: merchant?.logoUrl ?? "",
-      name: merchant?.storeName || store.name || "",
-      url:
-        merchant?.storefrontUrl ||
-        (store.shopDomain ? `https://${store.shopDomain}` : ""),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function BrandHeader({ brand }: { brand: StoreBrand | null }) {
-  if (!brand) return null;
-  return brand.logoUrl ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img alt={brand.name} className="unsubscribe-logo" src={brand.logoUrl} />
-  ) : (
-    <p className="eyebrow">{brand.name}</p>
   );
 }
 
