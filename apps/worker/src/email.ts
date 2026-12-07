@@ -1,6 +1,8 @@
 import type { MessagingService } from "@ermes/db";
 import { Resend } from "resend";
 
+import { signClickRedirect } from "@ermes/core/click-signature";
+
 import {
   type FlowStepEmail,
   type MessageKind,
@@ -30,6 +32,12 @@ interface SendRenderedEmailInput {
   oneClickUnsubscribeUrl?: string;
   text?: string;
   unsubscribeUrl?: string;
+}
+
+/** Same derivation as the web click route; both read PREFERENCE_TOKEN_SECRET. */
+function clickSigningSecret() {
+  const secret = process.env.PREFERENCE_TOKEN_SECRET ?? "";
+  return secret ? `${secret}:click-redirect` : "";
 }
 
 async function resolveStoreIdForSend(
@@ -153,6 +161,9 @@ export async function sendRenderedEmail(
       ? injectEmailEngagementTracking(input.html, {
           clickBaseUrl: `${appUrl}/api/t/click`,
           openUrl: `${appUrl}/api/t/open`,
+          signClickUrl: clickSigningSecret()
+            ? (key, url) => signClickRedirect(clickSigningSecret(), key, url)
+            : undefined,
           trackingKey: input.idempotencyKey,
         })
       : input.html;
