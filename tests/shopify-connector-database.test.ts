@@ -487,7 +487,9 @@ test(
               pageInfo: { hasNextPage: false },
             },
           }
-        : { node, abandonmentByAbandonedCheckoutId: abandonment },
+        : q.includes("ErmesRecoveryAbandonment")
+          ? { abandonmentByAbandonedCheckoutId: abandonment }
+          : { node },
     );
     await reconcileCheckouts(fake);
     const row = (
@@ -512,6 +514,15 @@ test(
     node.completedAt = null;
     abandonment.isMostSignificantAbandonment = false;
     assert.equal((await recoveryEligibility(fake, row, email)).allowed, false);
+    abandonment.isMostSignificantAbandonment = true;
+    const soft = client((q) => {
+      if (q.includes("ErmesRecoveryAbandonment"))
+        throw new Error(
+          "Shopify could not complete the request (BAD_REQUEST). Check app scopes and protected customer data access.",
+        );
+      return { node };
+    });
+    assert.equal((await recoveryEligibility(soft, row, email)).allowed, true);
     const broken = client(() => {
       throw new Error("Synthetic API outage");
     });

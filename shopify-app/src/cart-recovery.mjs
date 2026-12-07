@@ -1,4 +1,5 @@
-// Identify only consented, known shoppers. Cart contents arrive through Shopify webhooks.
+// Identify consented shoppers and snapshot Ajax cart line items (webhooks alone
+// often arrive without usable line_items after processing).
 export function createCartRecovery({ window, document, fetch }) {
   const storageKey = "ermes-messaging:recovery-identity";
   let pendingIdentity = null;
@@ -51,6 +52,17 @@ export function createCartRecovery({ window, document, fetch }) {
       const consent = allowed();
       if (consent && lastToken === current.token && lastIdentity === identity)
         return;
+      const line_items = Array.isArray(current.items)
+        ? current.items.slice(0, 50).map((item) => ({
+            product_id: item.product_id,
+            variant_id: item.variant_id,
+            title: item.product_title || item.title,
+            variant_title: item.variant_title,
+            quantity: item.quantity,
+            price: item.price,
+            sku: item.sku,
+          }))
+        : [];
       const response = await fetch("/apps/ermes/recovery/identify", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -58,6 +70,9 @@ export function createCartRecovery({ window, document, fetch }) {
           cart_token: current.token,
           identity_token: identity,
           marketing_allowed: consent,
+          currency: current.currency,
+          cart_created_at: current.created_at || null,
+          line_items,
         }),
         signal: AbortSignal.timeout(4000),
       });

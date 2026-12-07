@@ -19,6 +19,24 @@ const identity = z.object({
   cart_token: z.string().min(1).max(1024),
   identity_token: z.string().max(150).nullable().optional(),
   marketing_allowed: z.boolean(),
+  currency: z.string().max(8).nullable().optional(),
+  cart_created_at: z.string().max(64).nullable().optional(),
+  line_items: z
+    .array(
+      z
+        .object({
+          product_id: z.union([z.string(), z.number()]).optional(),
+          variant_id: z.union([z.string(), z.number()]).optional(),
+          title: z.string().max(500).optional(),
+          variant_title: z.string().max(500).nullable().optional(),
+          quantity: z.number().int().positive().max(999).optional(),
+          price: z.union([z.string(), z.number()]).optional(),
+          sku: z.string().max(255).nullable().optional(),
+        })
+        .passthrough(),
+    )
+    .max(50)
+    .optional(),
 });
 export async function POST(
   request: NextRequest,

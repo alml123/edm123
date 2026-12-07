@@ -34,7 +34,21 @@ function harness({ consent = true, loggedIn = false } = {}) {
       ok: true,
       json: async () =>
         url.endsWith("cart.js")
-          ? { token: "private-cart-token" }
+          ? {
+              token: "private-cart-token",
+              currency: "AUD",
+              items: [
+                {
+                  product_id: 11,
+                  variant_id: 22,
+                  product_title: "Fixture",
+                  variant_title: "Default",
+                  quantity: 1,
+                  price: 1995,
+                  sku: "SKU-1",
+                },
+              ],
+            }
           : { identified: true, identity_token: "opaque-id" },
     };
   };
@@ -73,6 +87,8 @@ test("known shoppers bind through app proxy without sending email and withdraw t
   assert.equal(h.calls[0].url, "/it/cart.js");
   assert.equal(h.calls[1].url, "/apps/ermes/recovery/identify");
   assert.equal("email" in h.calls[1].body, false);
+  assert.equal(h.calls[1].body.line_items?.[0]?.variant_id, 22);
+  assert.equal(h.calls[1].body.currency, "AUD");
   assert.equal(h.storage.size, 1);
   h.setConsent(false);
   h.listeners.visitorConsentCollected();
