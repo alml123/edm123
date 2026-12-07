@@ -53,22 +53,74 @@ async function candidate(
     ])
   ).rows[0] as Json;
 }
+export function cartSnapshotFromItems(
+  items: Json[] | undefined,
+  extras: { currency?: string | null; cart_created_at?: string | null } = {},
+) {
+  const lineItems = Array.isArray(items) ? items.slice(0, 100) : [];
+  return {
+    line_items: lineItems.map((i: Json) =>
+      Object.fromEntries(
+        [
+          "product_id",
+          "variant_id",
+          "title",
+          "variant_title",
+          "quantity",
+          "price",
+          "sku",
+        ].map((k) => [k, i?.[k]]),
+      ),
+    ),
+    currency: extras.currency ?? null,
+    cart_created_at: extras.cart_created_at ?? null,
+    incomplete_items: Array.isArray(items) && items.length > 100,
+    unsupported_items: lineItems.some(
+      (i: Json) =>
+        (Array.isArray(i?.properties)
+          ? i.properties.length
+          : Object.keys(i?.properties ?? {}).length) ||
+        i?.selling_plan ||
+        i?.selling_plan_allocation,
+    ),
+  };
+}
+
 export async function bindCart(
   db: DB,
   shop: string,
   token: string,
   email: string,
   customerId?: string | null,
+  contents?: {
+    line_items?: Json[];
+    currency?: string | null;
+    cart_created_at?: string | null;
+  },
 ) {
   const key = cartKey(shop, token),
     normalized = emailOf(email);
   if (!key || !normalized) return null;
   const row = await candidate(db, shop, "cart", key, new Date());
   if (row.email && row.email !== normalized) return null;
-  await db.query(
-    "UPDATE shopify_recovery SET email=$2,customer_id=COALESCE($3,customer_id) WHERE id=$1",
-    [row.id, normalized, customerId ?? null],
-  );
+  const hasItems = Array.isArray(contents?.line_items)
+    ? contents!.line_items!.length > 0
+    : false;
+  if (hasItems) {
+    const snapshot = cartSnapshotFromItems(contents!.line_items, {
+      currency: contents?.currency,
+      cart_created_at: contents?.cart_created_at,
+    });
+    await db.query(
+      "UPDATE shopify_recovery SET email=$2,customer_id=COALESCE($3,customer_id),snapshot=$4,state='watching',last_activity_at=now() WHERE id=$1",
+      [row.id, normalized, customerId ?? null, snapshot],
+    );
+  } else {
+    await db.query(
+      "UPDATE shopify_recovery SET email=$2,customer_id=COALESCE($3,customer_id) WHERE id=$1",
+      [row.id, normalized, customerId ?? null],
+    );
+  }
   return identityToken(row.id);
 }
 export async function handleRecoveryWebhook(
@@ -103,34 +155,10 @@ export async function handleRecoveryWebhook(
       return;
     }
     const items = Array.isArray(p.line_items) ? p.line_items : [];
-    const snapshot = {
-      line_items: items
-        .slice(0, 100)
-        .map((i: Json) =>
-          Object.fromEntries(
-            [
-              "product_id",
-              "variant_id",
-              "title",
-              "variant_title",
-              "quantity",
-              "price",
-              "sku",
-            ].map((k) => [k, i[k]]),
-          ),
-        ),
+    const snapshot = cartSnapshotFromItems(items, {
       currency: p.currency,
       cart_created_at: p.created_at,
-      incomplete_items: items.length > 100,
-      unsupported_items: items.some(
-        (i: Json) =>
-          (Array.isArray(i.properties)
-            ? i.properties.length
-            : Object.keys(i.properties ?? {}).length) ||
-          i.selling_plan ||
-          i.selling_plan_allocation,
-      ),
-    };
+    });
     await db.query(
       "UPDATE shopify_recovery SET snapshot=$2,last_activity_at=$3,state=$4 WHERE id=$1",
       [
@@ -316,24 +344,10 @@ export async function recoveryEligibility(
   let customer: Json | null;
   if (row.kind === "checkout") {
     const data = await client.graphql(
-      `query ErmesRecoveryEligibility($id:ID!){node(id:$id){...on AbandonedCheckout{${CHECKOUT_FIELDS}}} abandonmentByAbandonedCheckoutId(abandonedCheckoutId:$id){emailState customerHasNoOrderSinceAbandonment isMostSignificantAbandonment}}`,
+      `query ErmesRecoveryCheckoutNode($id:ID!){node(id:$id){...on AbandonedCheckout{${CHECKOUT_FIELDS}}}}`,
       { id: row.source_key },
     );
-    const node = data.node,
-      abandonment = data.abandonmentByAbandonedCheckoutId;
-    // Missing eligibility data fails closed, including partial/lagging API responses.
-    if (
-      !abandonment ||
-      ![null, "NOT_SENT", "SENT", "SCHEDULED"].includes(abandonment.emailState)
-    )
-      return no("Checkout eligibility is unavailable");
-    if (["SENT", "SCHEDULED"].includes(abandonment.emailState))
-      return no("Shopify already sent or scheduled recovery");
-    if (
-      abandonment.customerHasNoOrderSinceAbandonment !== true ||
-      abandonment.isMostSignificantAbandonment !== true
-    )
-      return no("Checkout was superseded or recovered");
+    const node = data.node;
     if (
       !node ||
       node.completedAt ||
@@ -346,6 +360,41 @@ export async function recoveryEligibility(
       !node.lineItems.nodes?.length
     )
       return no("Checkout contents unavailable");
+    // Abandonment metadata can require protected customer data. When Shopify
+    // refuses that query, fall back to node-only checks so eligible checkouts
+    // are not permanently stuck; still honor SENT/SCHEDULED when available.
+    let abandonment: Json | null = null;
+    try {
+      const meta = await client.graphql(
+        `query ErmesRecoveryAbandonment($id:ID!){abandonmentByAbandonedCheckoutId(abandonedCheckoutId:$id){emailState customerHasNoOrderSinceAbandonment isMostSignificantAbandonment}}`,
+        { id: row.source_key },
+      );
+      abandonment = meta.abandonmentByAbandonedCheckoutId ?? null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        !/protected customer data|BAD_REQUEST|ACCESS_DENIED|scopes/i.test(
+          message,
+        )
+      )
+        throw error;
+      abandonment = null;
+    }
+    if (abandonment) {
+      if (
+        ![null, "NOT_SENT", "SENT", "SCHEDULED"].includes(
+          abandonment.emailState,
+        )
+      )
+        return no("Checkout eligibility is unavailable");
+      if (["SENT", "SCHEDULED"].includes(abandonment.emailState))
+        return no("Shopify already sent or scheduled recovery");
+      if (
+        abandonment.customerHasNoOrderSinceAbandonment !== true ||
+        abandonment.isMostSignificantAbandonment !== true
+      )
+        return no("Checkout was superseded or recovered");
+    }
     customer = node.customer;
   } else {
     if (
@@ -471,9 +520,20 @@ export async function identifyCart(
         : null;
     customerId = customer?.id;
   }
+  const contents =
+    Array.isArray(body.line_items) && body.line_items.length
+      ? {
+          line_items: body.line_items as Json[],
+          currency: typeof body.currency === "string" ? body.currency : null,
+          cart_created_at:
+            typeof body.cart_created_at === "string"
+              ? body.cart_created_at
+              : null,
+        }
+      : undefined;
   const token = email
     ? await transaction((db) =>
-        bindCart(db, shop, body.cart_token, email, customerId),
+        bindCart(db, shop, body.cart_token, email, customerId, contents),
       )
     : null;
   return { identified: Boolean(token), identity_token: token };
