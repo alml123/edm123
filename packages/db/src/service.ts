@@ -6015,12 +6015,15 @@ export class MessagingService {
           }
         | null
         | undefined;
+      // The global logo (settings / EMAIL_LOGO_URL) belongs to the primary
+      // store. Other stores use only their own logo so one brand's logo never
+      // appears in another brand's email.
+      const ownLogo = merchant?.logoUrl?.trim() ?? "";
+      const emailLogoUrl =
+        ownLogo ||
+        (storeId === (await primaryStoreId()) ? settings.emailLogoUrl : "");
       return {
-        // A configured store uses only its own logo; the global logo belongs
-        // to whichever store was set up first and must not leak across brands.
-        email_logo_url: merchant
-          ? (merchant.logoUrl ?? "")
-          : settings.emailLogoUrl,
+        email_logo_url: emailLogoUrl,
         store_name:
           merchant?.storeName ??
           merchant?.senderName ??
