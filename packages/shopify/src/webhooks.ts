@@ -1,4 +1,4 @@
-import { getPool, getMessagingService } from "@ermes/db";
+import { getPool, getMessagingService, resolveStoreId } from "@ermes/db";
 import {
   type ShopifyClient,
   type Json,
@@ -148,7 +148,11 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
       const email = emailOf(
         p.email || cached?.defaultEmailAddress?.emailAddress,
       );
-      if (email) await getMessagingService().unsubscribe(email);
+      if (email)
+        await getMessagingService().unsubscribe(
+          email,
+          await resolveStoreId({ shopDomain: shop, fallbackToPrimary: false }),
+        );
       await getPool().query(
         "DELETE FROM shopify_object WHERE shop_domain=$1 AND kind='customer' AND external_id=$2",
         [shop, customerId],
@@ -197,6 +201,11 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
         if (orderEmail) {
           await getMessagingService().recomputeSubscriberSpend({
             email: orderEmail,
+            // Only this shop's orders, written only to this shop's store.
+            storeId: await resolveStoreId({
+              shopDomain: shop,
+              fallbackToPrimary: false,
+            }),
           });
         }
       }

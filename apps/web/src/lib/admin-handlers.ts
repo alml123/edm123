@@ -9,6 +9,8 @@ import {
   buildMergeTagContext,
   resolveFlowMessageKind,
   type SegmentRuleGroup,
+  isAudienceConfigError,
+  resolveCampaignSendAudience,
 } from "@ermes/core";
 import { queueNames, sendJob } from "@ermes/core/queue";
 import {
@@ -407,6 +409,9 @@ export async function dispatchAdminPOST(
     if (path[0] === "sales-analytics" && path[1] === "recompute") {
       const storeId =
         typeof body.store_id === "string" ? body.store_id : undefined;
+      if (!storeId) {
+        throw new HttpError("store_id is required", 400);
+      }
       await service.recomputeSubscriberSpend({ storeId });
       const range = {
         from: new Date(Date.now() - 90 * 86400000),
@@ -592,6 +597,19 @@ export async function dispatchAdminPOST(
         throw new HttpError("Campaign schedule is invalid", 400);
       }
 
+      try {
+        // Refuse up front (before freezing a send revision) instead of
+        // failing later in the worker.
+        resolveCampaignSendAudience({ campaign, revision: null });
+      } catch (error) {
+        if (isAudienceConfigError(error)) {
+          throw new HttpError(
+            "Campaign audience is not set. Choose All subscribers or at least one tag, segment or list.",
+            400,
+          );
+        }
+        throw error;
+      }
       await service.ensureCampaignSendRevision(campaignId);
       await service.updateEmailCampaigns({
         id: campaignId,

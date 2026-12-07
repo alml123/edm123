@@ -211,6 +211,8 @@ export interface EmailTemplate {
 }
 
 export interface CampaignAudienceFilter extends JsonRecord {
+  /** Explicit full-store send; the worker refuses an empty audience. */
+  audience_mode?: "all";
   tags?: string[];
   exclude_tags?: string[];
   segment_ids?: string[];
