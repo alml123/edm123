@@ -452,9 +452,6 @@ export async function checkRecoveryEligibility(
   email: string,
   activityAt: string,
 ) {
-  const client = await shopifyClient();
-  if (!(await connector(client.credentials.shop))?.enabled)
-    return { allowed: false, reason: "Shopify syncing is paused" };
   const row = (
     await getPool().query("SELECT * FROM shopify_recovery WHERE id=$1", [
       recoveryId,
@@ -465,6 +462,12 @@ export async function checkRecoveryEligibility(
       allowed: false,
       reason: "Cart or checkout changed after this flow started",
     };
+  // Multi-store: bind Shopify credentials to the recovery's shop_domain.
+  // Default shopifyClient() resolves the primary installation and fails AU
+  // recoveries with "Recovery identity does not match".
+  const client = await shopifyClient(String(row.shop_domain));
+  if (!(await connector(client.credentials.shop))?.enabled)
+    return { allowed: false, reason: "Shopify syncing is paused" };
   const result = await recoveryEligibility(client, row, email.toLowerCase());
   // A webhook may cancel/refresh the cart while the Shopify API requests are in flight.
   const current = (
