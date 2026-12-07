@@ -157,7 +157,10 @@ export async function syncCustomer(shop: string, customer: Json) {
   if (!saved.changed && saved.previous) customer = saved.previous;
   const email = emailOf(customer.defaultEmailAddress?.emailAddress);
   if (!email) return;
-  const storeId = await resolveStoreId({ shopDomain: shop });
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    fallbackToPrimary: false,
+  });
   const optedIn = customer.defaultEmailAddress?.marketingState === "SUBSCRIBED";
   await transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
