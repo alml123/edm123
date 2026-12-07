@@ -74,3 +74,12 @@ test("ensureTextUnsubscribe appends the opt-out link once", () => {
   assert.equal(ensureTextUnsubscribe(text, url, "Alpha Mens Lab"), text);
   assert.equal(ensureTextUnsubscribe(undefined, url), undefined);
 });
+
+test("ProviderSendError marks only temporary failures as retryable", async () => {
+  const { ProviderSendError } = await import("../src/email.ts");
+  assert.equal(new ProviderSendError("rate", 429).retryable, true);
+  assert.equal(new ProviderSendError("down", 503).retryable, true);
+  assert.equal(new ProviderSendError("timeout", null).retryable, true);
+  assert.equal(new ProviderSendError("bad from", 422).retryable, false);
+  assert.equal(new ProviderSendError("auth", 401).retryable, false);
+});

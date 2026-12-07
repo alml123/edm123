@@ -1988,6 +1988,7 @@ export class MessagingService {
   }
 
   async claimMarketingSendWindow(input: {
+    deliveryKey?: string;
     email: string;
     hours: number;
     now?: Date;
@@ -2002,22 +2003,32 @@ export class MessagingService {
     const now = input.now ?? new Date();
     const hours = Math.max(1, Math.floor(input.hours));
     const threshold = new Date(now.getTime() - hours * 60 * 60 * 1000);
+    const deliveryKey = input.deliveryKey?.trim() || null;
+    // A retry of the same delivery (same idempotency key, e.g. after a Resend
+    // 429/5xx) must pass its own window; any other send still waits it out.
     const [claimed] = await this.db
       .insert(emailMarketingSendStates)
       .values({
         email: normalizedEmail,
         storeId,
         lastAttemptAt: now,
+        lastDeliveryKey: deliveryKey,
         lastSource: input.source,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         set: {
           lastAttemptAt: now,
+          lastDeliveryKey: deliveryKey,
           lastSource: input.source,
           updatedAt: now,
         },
-        setWhere: lte(emailMarketingSendStates.lastAttemptAt, threshold),
+        setWhere: deliveryKey
+          ? or(
+              lte(emailMarketingSendStates.lastAttemptAt, threshold),
+              eq(emailMarketingSendStates.lastDeliveryKey, deliveryKey),
+            )
+          : lte(emailMarketingSendStates.lastAttemptAt, threshold),
         target: [
           emailMarketingSendStates.storeId,
           emailMarketingSendStates.email,
@@ -2050,6 +2061,7 @@ export class MessagingService {
   }
 
   async recordMarketingSendAttempt(input: {
+    deliveryKey?: string;
     email: string;
     now?: Date;
     source: string;
@@ -2061,18 +2073,21 @@ export class MessagingService {
     );
     const normalizedEmail = normalizeEmail(input.email);
     const now = input.now ?? new Date();
+    const deliveryKey = input.deliveryKey?.trim() || null;
     const [state] = await this.db
       .insert(emailMarketingSendStates)
       .values({
         email: normalizedEmail,
         storeId,
         lastAttemptAt: now,
+        lastDeliveryKey: deliveryKey,
         lastSource: input.source,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         set: {
           lastAttemptAt: now,
+          lastDeliveryKey: deliveryKey,
           lastSource: input.source,
           updatedAt: now,
         },

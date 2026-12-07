@@ -251,6 +251,37 @@ test(
       true,
     );
 
+    // A provider failure must not lock its own retry out of the window.
+    const retryEmail = `smart-retry-${suffix}@example.com`;
+    const retryAt = new Date();
+    const firstAttempt = await service.claimMarketingSendWindow({
+      deliveryKey: `campaign/x/${suffix}`,
+      email: retryEmail,
+      hours: 16,
+      now: retryAt,
+      source: "campaign:x",
+      storeId,
+    });
+    assert.equal(firstAttempt.allowed, true);
+    const sameDeliveryRetry = await service.claimMarketingSendWindow({
+      deliveryKey: `campaign/x/${suffix}`,
+      email: retryEmail,
+      hours: 16,
+      now: new Date(retryAt.getTime() + 60_000),
+      source: "campaign:x",
+      storeId,
+    });
+    assert.equal(sameDeliveryRetry.allowed, true);
+    const otherDelivery = await service.claimMarketingSendWindow({
+      deliveryKey: `campaign/y/${suffix}`,
+      email: retryEmail,
+      hours: 16,
+      now: new Date(retryAt.getTime() + 120_000),
+      source: "campaign:y",
+      storeId,
+    });
+    assert.equal(otherDelivery.allowed, false);
+
     const eventFilterEmail = `event-filter-${suffix}@example.com`;
     const eventFilterSince = new Date(Date.now() - 60_000);
     await service.insertCommerceEvent({

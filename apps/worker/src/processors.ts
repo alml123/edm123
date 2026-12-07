@@ -45,6 +45,7 @@ import {
   ensureTextUnsubscribe,
   htmlHasBrandUnsubscribe,
   insertBeforeBodyClose,
+  ProviderSendError,
   sendRenderedEmail,
 } from "./email.js";
 import {
@@ -198,9 +199,15 @@ export async function registerWorkers(logger: Logger) {
   await work(
     boss,
     queueNames.sendCampaignRecipient,
-    { teamSize: 10 },
+    // includeMetadata exposes retryCount (pg-boss 10+ ignores teamSize).
+    { includeMetadata: true, teamSize: 10 },
     async (job: Job<SendCampaignRecipientJob>) => {
-      await sendCampaignRecipient(service, job.data, logger);
+      await sendCampaignRecipient(
+        service,
+        job.data,
+        logger,
+        job.retryCount ?? 0,
+      );
     },
   );
 
@@ -1362,6 +1369,7 @@ async function sendCampaignRecipient(
   service: MessagingService,
   data: SendCampaignRecipientJob,
   logger: Logger,
+  retryCount = 0,
 ) {
   const recipient = await service.claimCampaignRecipient(data.recipientId);
   if (!recipient) {
@@ -1509,6 +1517,25 @@ async function sendCampaignRecipient(
       await service.releaseCampaignRecipient(data.recipientId);
       throw error;
     }
+    // A rate limit or provider outage is temporary: hand the recipient back
+    // and let the job retry with backoff instead of marking it failed forever.
+    if (
+      error instanceof ProviderSendError &&
+      error.retryable &&
+      retryCount < CAMPAIGN_RECIPIENT_RETRY_LIMIT
+    ) {
+      logger.warn(
+        {
+          campaignId: data.campaignId,
+          recipientId: data.recipientId,
+          retryCount,
+          statusCode: error.statusCode,
+        },
+        "campaign recipient send will retry",
+      );
+      await service.releaseCampaignRecipient(data.recipientId);
+      throw error;
+    }
     const message = error instanceof Error ? error.message : String(error);
     await service.completeCampaignRecipient(data.recipientId, "failed", {
       error: message,
@@ -1565,8 +1592,14 @@ async function queueNextSnapshotStep(
   await queueStep({ flowRunId, stepPath: next }, options);
 }
 
+const CAMPAIGN_RECIPIENT_RETRY_LIMIT = 5;
+
 function retryOptions() {
-  return { retryBackoff: true, retryDelay: 30, retryLimit: 5 };
+  return {
+    retryBackoff: true,
+    retryDelay: 30,
+    retryLimit: CAMPAIGN_RECIPIENT_RETRY_LIMIT,
+  };
 }
 
 function terminalPath(currentPath: string): string {
