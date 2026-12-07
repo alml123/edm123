@@ -117,7 +117,9 @@ import { createCartRecovery } from "./cart-recovery.mjs";
     }
   };
 
-  // NZ store calendar day — soft-dismiss suppresses auto-open until tomorrow.
+  // NZ / Matchá Auckland calendar day — soft-dismiss suppresses auto-open until tomorrow
+  // (cross-page teaser only). Matchá live needs `shopify app deploy --config matcha`
+  // after this lands so ermes-the-matcha-* picks up soft-dismiss-day.
   const calendarDayInTimeZone = (timeZone = "Pacific/Auckland") =>
     new Intl.DateTimeFormat("en-CA", {
       timeZone,
