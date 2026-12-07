@@ -124,7 +124,9 @@ const markets: Market[] = [
     currencyNote: "NZD",
     currencyPrefix: "NZ$",
     // Square mark PNG — email-safe (Shopify .avif/.webp often blank in clients).
-    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
+    logoUrl:
+      process.env.AML_EMAIL_LOGO_URL ??
+      "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/Alphamens_Lab__logo_2.pdf.webp?v=1785828854",
     welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
     winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [
@@ -161,7 +163,9 @@ const markets: Market[] = [
     ship: "Free shipping A$99+",
     currencyNote: "AUD",
     currencyPrefix: "A$",
-    logoUrl: `${(process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app").replace(/\/$/, "")}/aml-email-logo-mark.png`,
+    logoUrl:
+      process.env.AML_EMAIL_LOGO_URL ??
+      "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/Alphamens_Lab__logo_2.pdf.webp?v=1785828854",
     welcomeHandles: ["best-sellers", "metabolic-health", "performance-muscle"],
     winbackHandles: ["best-sellers", "longevity-wellness"],
     sampleItems: [
@@ -303,55 +307,65 @@ function itemsBlock() {
   </tr>`;
 }
 
-/** Send-time Handlebars block — filled by worker enrichPersonalizationContext. */
+/**
+ * Send-time Handlebars block — filled by worker enrichPersonalizationContext.
+ * Keep ALL Handlebars tags inside a single <td> so raw/unrendered previews do
+ * not hoist `{{#if}}…` text above the header (browsers relocate illegal table text).
+ */
 function collectionsBlockDynamic(sectionEyebrow: string) {
-  return `{{#if recommended_collections.[0]}}
-<tr>
-    <td align="center" style="background:${C.ivory};padding:20px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
-      <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:4px;">${escapeHtml(sectionEyebrow)}</div>
-      <p style="margin:0;font-size:13px;line-height:1.45;color:${C.muted};">Science-led formulas. Clear labels. Premium sourcing.</p>
-    </td>
-  </tr>
+  return `<tr>
+    <td align="center" style="background:${C.ivory};padding:0;font-family:Arial,Helvetica,sans-serif;text-align:center;">
+{{#if recommended_collections}}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+        <tr>
+          <td align="center" style="background:${C.ivory};padding:20px 32px 0 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
+            <div style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:4px;">${escapeHtml(sectionEyebrow)}</div>
+            <p style="margin:0;font-size:13px;line-height:1.45;color:${C.muted};">Science-led formulas. Clear labels. Premium sourcing.</p>
+          </td>
+        </tr>
 {{#each recommended_collections}}
-<tr>
-    <td align="center" style="background:${C.ivory};padding:16px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
-      <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
         <tr>
-          <td align="left" style="padding:18px 16px 6px 16px;text-align:left;">
-            <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:8px;">{{title}}</div>
-            <p style="margin:0 0 4px 0;font-size:13px;line-height:1.5;color:${C.muted};">{{why}}</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
-              {{#each products}}
+          <td align="center" style="background:${C.ivory};padding:16px 32px 4px 32px;font-family:Arial,Helvetica,sans-serif;text-align:center;">
+            <table role="presentation" width="536" cellpadding="0" cellspacing="0" border="0" align="center" style="width:536px;max-width:100%;margin:0 auto;border-collapse:collapse;border:1px solid ${C.divider};background:${C.white};">
               <tr>
-          <td width="72" valign="middle" align="center" style="padding:14px 12px 14px 16px;width:72px;text-align:center;border-bottom:1px solid ${C.divider};">
-            <a href="{{url}}" style="text-decoration:none;"><img src="{{image}}" width="56" height="56" alt="{{title}}" style="display:block;width:56px;height:56px;object-fit:contain;border:0;margin:0 auto;background:${C.white};" /></a>
-          </td>
-          <td valign="middle" align="left" style="padding:14px 8px;text-align:left;border-bottom:1px solid ${C.divider};">
-            <p style="margin:0 0 4px 0;font-size:14px;line-height:1.35;color:${C.navy};font-weight:700;"><a href="{{url}}" style="color:${C.navy};text-decoration:none;">{{title}}</a></p>
-            <p style="margin:0;font-size:12px;color:${C.muted};">{{priceLabel}}</p>
-          </td>
-          <td width="72" valign="middle" align="right" style="padding:14px 16px 14px 0;text-align:right;border-bottom:1px solid ${C.divider};">
-            <a href="{{url}}" style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;">View</a>
-          </td>
-        </tr>
-              {{/each}}
+                <td align="left" style="padding:18px 16px 6px 16px;text-align:left;">
+                  <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:${C.gold};font-weight:700;margin-bottom:8px;">{{title}}</div>
+                  <p style="margin:0 0 4px 0;font-size:13px;line-height:1.5;color:${C.muted};">{{why}}</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:0;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                    {{#each products}}
+                    <tr>
+                <td width="72" valign="middle" align="center" style="padding:14px 12px 14px 16px;width:72px;text-align:center;border-bottom:1px solid ${C.divider};">
+                  <a href="{{url}}" style="text-decoration:none;"><img src="{{image}}" width="56" height="56" alt="{{title}}" style="display:block;width:56px;height:56px;object-fit:contain;border:0;margin:0 auto;background:${C.white};" /></a>
+                </td>
+                <td valign="middle" align="left" style="padding:14px 8px;text-align:left;border-bottom:1px solid ${C.divider};">
+                  <p style="margin:0 0 4px 0;font-size:14px;line-height:1.35;color:${C.navy};font-weight:700;"><a href="{{url}}" style="color:${C.navy};text-decoration:none;">{{title}}</a></p>
+                  <p style="margin:0;font-size:12px;color:${C.muted};">{{priceLabel}}</p>
+                </td>
+                <td width="72" valign="middle" align="right" style="padding:14px 16px 14px 0;text-align:right;border-bottom:1px solid ${C.divider};">
+                  <a href="{{url}}" style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${C.navy};text-decoration:none;">View</a>
+                </td>
+              </tr>
+                    {{/each}}
+                  </table>
+                </td>
+              </tr>
+              <tr>
+                <td align="center" style="padding:12px 16px 18px 16px;text-align:center;">
+                  <a href="{{url}}" style="display:inline-block;padding:11px 18px;border:1px solid ${C.navy};font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${C.navy};text-decoration:none;">Shop {{title}}&nbsp;&rarr;</a>
+                </td>
+              </tr>
             </table>
           </td>
         </tr>
-        <tr>
-          <td align="center" style="padding:12px 16px 18px 16px;text-align:center;">
-            <a href="{{url}}" style="display:inline-block;padding:11px 18px;border:1px solid ${C.navy};font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${C.navy};text-decoration:none;">Shop {{title}}&nbsp;&rarr;</a>
-          </td>
-        </tr>
-      </table>
-    </td>
-  </tr>
 {{/each}}
-{{/if}}`;
+      </table>
+{{/if}}
+    </td>
+  </tr>`;
 }
 
 function offerCodeBlock(offer: {

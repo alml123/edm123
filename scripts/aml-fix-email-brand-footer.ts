@@ -1,23 +1,24 @@
 /**
- * Hotfix AML email brand: PNG logo mark + From display name AlphaMens Lab.
+ * Hotfix AML email brand: Shopify CDN header logo + From AlphaMens Lab.
  * NZ/AU templates stay store-scoped (hard isolation).
+ * Note: HTML top logo ≠ inbox sender avatar (BIMI/Gravatar) — see store docs.
  *
  * Usage:
- *   DATABASE_URL=… APP_URL=… npx tsx scripts/aml-fix-email-brand-footer.ts
+ *   DATABASE_URL=… npx tsx scripts/aml-fix-email-brand-footer.ts
  */
 import { getPool } from "../packages/db/src/client.ts";
 
 const NZ = "store_legacy_primary";
 const AU = "store_9ed8cf180f344320b8366d1f5a4dfb46";
 
-const LOGO_URL = `${(
-  process.env.APP_URL ?? "https://web-production-239ab321.up.railway.app"
-).replace(/\/$/, "")}/aml-email-logo-mark.png`;
+/** NZ Files CDN wordmark (AU may later swap to AU Files for hard isolation). */
+const LOGO_URL =
+  process.env.AML_EMAIL_LOGO_URL ??
+  "https://cdn.shopify.com/s/files/1/0740/1986/4887/files/Alphamens_Lab__logo_2.pdf.webp?v=1785828854";
 
 const OLD_LOGO_SNIPPETS = [
+  "aml-email-logo-mark.png",
   "Alphamens_Lab__logo_2.pdf.avif",
-  "Alphamens_Lab__logo_2.pdf.webp",
-  "Alphamens_Lab__logo_2.pdf.png",
   "email_logo_url",
 ];
 

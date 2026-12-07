@@ -1,0 +1,25 @@
+# Copy to shopify.app.toml; replace the client ID and every example URL.
+client_id = "6f11a3f245f46dc743d6f821712cd633"
+name = "Ermes"
+application_url = "https://web-production-239ab321.up.railway.app/onboarding"
+embedded = false
+
+[access_scopes]
+scopes = "read_orders,read_customers,read_products,write_customers,read_inventory,read_fulfillments,read_discounts,write_discounts,write_app_proxy"
+
+[auth]
+redirect_urls = ["https://web-production-239ab321.up.railway.app/onboarding"]
+
+[webhooks]
+api_version = "2026-07"
+
+[[webhooks.subscriptions]]
+topics = ["carts/create", "carts/update", "checkouts/create", "checkouts/update", "checkouts/delete", "orders/create", "orders/paid", "orders/updated", "orders/cancelled", "refunds/create", "fulfillments/create", "fulfillments/update", "customers/create", "customers/update", "customers/delete", "customers_email_marketing_consent/update", "products/create", "products/update", "products/delete", "inventory_levels/update", "inventory_levels/connect", "inventory_levels/disconnect", "app/uninstalled"]
+# Absolute URI — relative "/api/…" under application_url=/onboarding becomes
+# /onboarding/api/shopify/webhooks and 404s in Partners "Webhook failures".
+uri = "https://web-production-239ab321.up.railway.app/api/shopify/webhooks"
+
+[app_proxy]
+url = "https://web-production-239ab321.up.railway.app/api/shopify/storefront"
+subpath = "ermes"
+prefix = "apps"

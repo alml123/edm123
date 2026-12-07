@@ -58,7 +58,7 @@ api_version = ${JSON.stringify(API_VERSION)}
 
 [[webhooks.subscriptions]]
 topics = ${JSON.stringify([...WEBHOOK_TOPICS])}
-uri = "/api/shopify/webhooks"
+uri = ${JSON.stringify(`${origin}/api/shopify/webhooks`)}
 
 [app_proxy]
 url = ${JSON.stringify(`${origin}/api/shopify/storefront`)}
