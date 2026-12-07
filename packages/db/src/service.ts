@@ -6007,11 +6007,20 @@ export class MessagingService {
     if (storeId) {
       const store = await storeRow(storeId);
       const merchant = store.merchant as
-        | { storeName?: string; storefrontUrl?: string; senderName?: string }
+        | {
+            logoUrl?: string;
+            storeName?: string;
+            storefrontUrl?: string;
+            senderName?: string;
+          }
         | null
         | undefined;
       return {
-        email_logo_url: settings.emailLogoUrl,
+        // A configured store uses only its own logo; the global logo belongs
+        // to whichever store was set up first and must not leak across brands.
+        email_logo_url: merchant
+          ? (merchant.logoUrl ?? "")
+          : settings.emailLogoUrl,
         store_name:
           merchant?.storeName ??
           merchant?.senderName ??
