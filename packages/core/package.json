@@ -77,6 +77,10 @@
     "./secret-box": {
       "types": "./dist/secret-box.d.ts",
       "default": "./dist/secret-box.js"
+    },
+    "./click-signature": {
+      "types": "./dist/click-signature.d.ts",
+      "default": "./dist/click-signature.js"
     }
   },
   "scripts": {

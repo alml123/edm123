@@ -288,6 +288,7 @@ const keyAliases: Record<string, string> = {
   audience_snapshotted_at: "audienceSnapshottedAt",
   attributed_order_id: "attributedOrderId",
   attributed_revenue: "attributedRevenue",
+  campaign_id: "campaignId",
   campaign_revision_id: "campaignRevisionId",
   claim_expires_at: "claimExpiresAt",
   claimed_at: "claimedAt",
@@ -3428,7 +3429,8 @@ export class MessagingService {
     }>(sql`
       with enriched as (
         select
-          e.event_type,
+          e.event_type::text as event_type,
+          coalesce(e.message_id, e.id) as msg_key,
           coalesce(
             e.template_id,
             (
@@ -3452,11 +3454,20 @@ export class MessagingService {
           and r.deleted_at is null
           and r.flow_id = ${flowId}
       )
+      -- Unique per delivered message (Klaviyo-style unique opens/clicks).
+      -- First-party pixel/redirect and Resend webhooks can both report the
+      -- same open, and a click always implies an open.
       select
         template_id,
         event_type,
-        count(*)::int as count
-      from enriched
+        count(distinct msg_key)::int as count
+      from (
+        select template_id, event_type, msg_key from enriched
+        union all
+        select template_id, 'opened' as event_type, msg_key
+        from enriched
+        where event_type = 'clicked'
+      ) counted
       where template_id is not null
       group by template_id, event_type
     `);
@@ -3543,22 +3554,32 @@ export class MessagingService {
   }
 
   async getCampaignAnalytics(campaignId: string) {
-    const rows = await this.db
-      .select({
-        count: sql<number>`count(*)::int`,
-        eventType: emailEvents.eventType,
-      })
-      .from(emailEvents)
-      .where(
-        and(
-          sql`(
-            ${emailEvents.campaignId} = ${campaignId}
-            or ${emailEvents.metadata}->>'campaign_id' = ${campaignId}
-          )`,
-          isNull(emailEvents.deletedAt),
-        ),
-      )
-      .groupBy(emailEvents.eventType);
+    // Unique per delivered message; a click also counts as an open.
+    const rows = rowsFromExecute<{ count: number; eventType: string }>(
+      await this.db.execute(sql`
+        select event_type as "eventType", count(distinct msg_key)::int as count
+        from (
+          select e.event_type::text as event_type,
+            coalesce(e.message_id, e.id) as msg_key
+          from email_event e
+          where e.deleted_at is null
+            and (
+              e.campaign_id = ${campaignId}
+              or e.metadata->>'campaign_id' = ${campaignId}
+            )
+          union all
+          select 'opened', coalesce(e.message_id, e.id)
+          from email_event e
+          where e.deleted_at is null
+            and e.event_type = 'clicked'
+            and (
+              e.campaign_id = ${campaignId}
+              or e.metadata->>'campaign_id' = ${campaignId}
+            )
+        ) counted
+        group by event_type
+      `),
+    );
 
     const analytics = {
       attributed_orders: 0,
@@ -4555,9 +4576,12 @@ export class MessagingService {
           nullif(e.campaign_id, ''),
           nullif(e.metadata->>'campaign_id', '')
         ) as id,
-        count(*) filter (where e.event_type = 'sent')::int as sent,
-        count(*) filter (where e.event_type = 'opened')::int as opened,
-        count(*) filter (where e.event_type = 'clicked')::int as clicked
+        count(distinct coalesce(e.message_id, e.id))
+          filter (where e.event_type = 'sent')::int as sent,
+        count(distinct coalesce(e.message_id, e.id))
+          filter (where e.event_type in ('opened', 'clicked'))::int as opened,
+        count(distinct coalesce(e.message_id, e.id))
+          filter (where e.event_type = 'clicked')::int as clicked
       from email_event e
       inner join email_campaign c
         on c.deleted_at is null
@@ -4590,9 +4614,12 @@ export class MessagingService {
     }>(sql`
       select
         r.flow_id as id,
-        count(*) filter (where e.event_type = 'sent')::int as sent,
-        count(*) filter (where e.event_type = 'opened')::int as opened,
-        count(*) filter (where e.event_type = 'clicked')::int as clicked
+        count(distinct coalesce(e.message_id, e.id))
+          filter (where e.event_type = 'sent')::int as sent,
+        count(distinct coalesce(e.message_id, e.id))
+          filter (where e.event_type in ('opened', 'clicked'))::int as opened,
+        count(distinct coalesce(e.message_id, e.id))
+          filter (where e.event_type = 'clicked')::int as clicked
       from email_event e
       inner join email_flow_run r on r.id = e.flow_run_id
       inner join email_flow f on f.id = r.flow_id
