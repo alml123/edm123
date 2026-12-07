@@ -80,7 +80,9 @@
   };
 
   const teaserEl = () =>
-    document.querySelector("aside.ermes-welcome-teaser, [data-ermes-welcome-teaser]");
+    document.querySelector(
+      "aside.ermes-welcome-teaser, [data-ermes-welcome-teaser]",
+    );
   const rootEl = () => document.querySelector("[data-ermes-welcome]");
 
   let intentionalOpen = false;
@@ -99,7 +101,8 @@
   const showTeaser = () => {
     const teaser = teaserEl();
     const root = rootEl();
-    if (!(teaser instanceof HTMLElement) || !(root instanceof HTMLElement)) return;
+    if (!(teaser instanceof HTMLElement) || !(root instanceof HTMLElement))
+      return;
     const content = teaser.querySelector("[data-ermes-welcome-teaser-content]");
     if (!(content instanceof HTMLElement) || !content.childElementCount) return;
     if (
@@ -234,7 +237,11 @@
       const teaser = teaserEl();
       const content =
         teaser && teaser.querySelector("[data-ermes-welcome-teaser-content]");
-      if (content && content.childElementCount && current instanceof HTMLElement) {
+      if (
+        content &&
+        content.childElementCount &&
+        current instanceof HTMLElement
+      ) {
         if (isSoftDismissedToday()) {
           if (!current.hidden) hidePopupKeepTeaser();
           else showTeaser();

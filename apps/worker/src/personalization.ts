@@ -55,8 +55,7 @@ function asRecord(value: unknown): Json {
 function needsPersonalization(templateHtml: string, templateText?: string) {
   const blob = `${templateHtml}\n${templateText ?? ""}`;
   return (
-    blob.includes("recommended_collections") ||
-    blob.includes("{{#each items}}")
+    blob.includes("recommended_collections") || blob.includes("{{#each items}}")
   );
 }
 
@@ -67,7 +66,8 @@ function detectMode(
   const trigger = String(context.__trigger_event ?? "");
   if (trigger === "customer.inactive") return "winback";
   if (trigger === "newsletter.subscribed") return "welcome";
-  if (/win-?back/i.test(String(context.__template_name ?? ""))) return "winback";
+  if (/win-?back/i.test(String(context.__template_name ?? "")))
+    return "winback";
   if (/welcome/i.test(String(context.__template_name ?? ""))) return "welcome";
   // Template shape fallback: win-back hybrid uses both items + collections
   if (
@@ -125,7 +125,10 @@ function mapLineItem(raw: Json, currencyFallback: string) {
   };
 }
 
-async function lastOrderItemsFromCommerceEvent(email: string, shopDomain?: string) {
+async function lastOrderItemsFromCommerceEvent(
+  email: string,
+  shopDomain?: string,
+) {
   const pool = getPool();
   const { rows } = await pool.query(
     `
@@ -160,9 +163,10 @@ async function lastOrderItemsFromCommerceEvent(email: string, shopDomain?: strin
         typeof row.variant_title === "string" ? row.variant_title : undefined,
       quantity: Number(row.quantity ?? 1) || 1,
       sku: typeof row.sku === "string" ? row.sku : undefined,
-      handle: productHandleFromUrl(
-        typeof row.product_url === "string" ? row.product_url : null,
-      ) ?? undefined,
+      handle:
+        productHandleFromUrl(
+          typeof row.product_url === "string" ? row.product_url : null,
+        ) ?? undefined,
       product_url:
         typeof row.product_url === "string" ? row.product_url : undefined,
       thumbnail: typeof row.thumbnail === "string" ? row.thumbnail : undefined,
@@ -329,7 +333,10 @@ async function fetchStorefrontCatalog(
       }>;
     };
     const products: RecommendationProduct[] = (prodJson.products ?? [])
-      .filter((p) => p.handle && p.title && p.images?.[0]?.src && p.variants?.[0]?.price)
+      .filter(
+        (p) =>
+          p.handle && p.title && p.images?.[0]?.src && p.variants?.[0]?.price,
+      )
       .slice(0, 4)
       .map((p) => ({
         title: p.title,
@@ -373,7 +380,9 @@ export async function enrichPersonalizationContext(input: {
   logger?: { warn: (obj: unknown, msg?: string) => void };
 }): Promise<Record<string, unknown>> {
   const context = { ...input.context };
-  if (!needsPersonalization(input.templateHtml, input.templateText ?? undefined)) {
+  if (
+    !needsPersonalization(input.templateHtml, input.templateText ?? undefined)
+  ) {
     return context;
   }
 

@@ -62,7 +62,6 @@
       "types": "./dist/trigger-catalog.d.ts",
       "default": "./dist/trigger-catalog.js"
     },
-
     "./validation": {
       "types": "./dist/validation.d.ts",
       "default": "./dist/validation.js"

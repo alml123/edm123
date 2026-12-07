@@ -16,8 +16,7 @@ import { shopifyClientForStore } from "../packages/shopify/src/client.ts";
 
 const MATCHA_STORE_ID = "store_56c01479c0c8482c947876cabd0f4350";
 const ASSET_FILENAME = "assets/ermes-teaser-soft-dismiss.js";
-const LIQUID_SNIPPET =
-  `<script src="{{ 'ermes-teaser-soft-dismiss.js' | asset_url }}" defer></script>`;
+const LIQUID_SNIPPET = `<script src="{{ 'ermes-teaser-soft-dismiss.js' | asset_url }}" defer></script>`;
 
 const dryRun = process.argv.includes("--dry-run");
 
@@ -28,7 +27,9 @@ const assetSource = readFileSync(
 
 async function main() {
   if (!process.env.DATABASE_URL) {
-    throw new Error("DATABASE_URL is required (Ermes Postgres with sealed Shopify creds)");
+    throw new Error(
+      "DATABASE_URL is required (Ermes Postgres with sealed Shopify creds)",
+    );
   }
 
   const client = await shopifyClientForStore(MATCHA_STORE_ID);
@@ -114,20 +115,23 @@ async function main() {
   const liquidNode = read.theme?.files?.nodes?.[0];
   const liquid = liquidNode?.body?.content as string | undefined;
   if (!liquid) {
-    console.warn("Could not read layout/theme.liquid; asset uploaded — add script tag manually.");
+    console.warn(
+      "Could not read layout/theme.liquid; asset uploaded — add script tag manually.",
+    );
     return;
   }
   if (liquid.includes("ermes-teaser-soft-dismiss.js")) {
-    console.log("layout/theme.liquid already includes ermes-teaser-soft-dismiss.js");
+    console.log(
+      "layout/theme.liquid already includes ermes-teaser-soft-dismiss.js",
+    );
     return;
   }
   if (!liquid.includes("</body>")) {
-    throw new Error("layout/theme.liquid has no </body> to inject script before");
+    throw new Error(
+      "layout/theme.liquid has no </body> to inject script before",
+    );
   }
-  const patched = liquid.replace(
-    "</body>",
-    `  ${LIQUID_SNIPPET}\n</body>`,
-  );
+  const patched = liquid.replace("</body>", `  ${LIQUID_SNIPPET}\n</body>`);
   const liquidUpsert = await client.graphql(
     `mutation UpsertThemeLiquid($themeId: ID!, $files: [OnlineStoreThemeFilesUpsertFileInput!]!) {
       themeFilesUpsert(themeId: $themeId, files: $files) {
@@ -147,7 +151,9 @@ async function main() {
   );
   const liquidErrors = liquidUpsert.themeFilesUpsert?.userErrors || [];
   if (liquidErrors.length) {
-    throw new Error(`theme.liquid upsert errors: ${JSON.stringify(liquidErrors)}`);
+    throw new Error(
+      `theme.liquid upsert errors: ${JSON.stringify(liquidErrors)}`,
+    );
   }
   console.log("injected script into layout/theme.liquid");
   console.log(
