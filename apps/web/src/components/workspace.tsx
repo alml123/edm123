@@ -37,7 +37,6 @@ function StoreSwitcher() {
         {stores.map((row) => (
           <option key={row.id} value={row.id}>
             {row.name}
-            {row.shopDomain ? ` · ${row.shopDomain}` : ""}
           </option>
         ))}
       </select>
@@ -53,35 +52,70 @@ function StoreSwitcher() {
 function NavLinks() {
   const { t } = usePreferences();
   const path = usePathname();
-  const links = [
-    ["", t("navOverview")],
-    ["templates", t("navTemplates")],
-    ["campaigns", t("navCampaigns")],
-    ["flows", t("navFlows")],
-    ["forms", t("navForms")],
-    ["profiles", t("navSubscribers")],
-    ["lists", t("navLists")],
-    ["segments", t("navSegments")],
-    ["events", t("navEvents")],
-    ["suppressions", t("navSuppressions")],
-    ["runtime", t("navRuntime")],
+  const groups = [
+    [t("navGroupInsights"), [["", t("navOverview")]]],
+    [
+      t("navGroupMarketing"),
+      [
+        ["campaigns", t("navCampaigns")],
+        ["flows", t("navFlows")],
+        ["templates", t("navTemplates")],
+        ["forms", t("navForms")],
+      ],
+    ],
+    [
+      t("navGroupAudience"),
+      [
+        ["profiles", t("navSubscribers")],
+        ["lists", t("navLists")],
+        ["segments", t("navSegments")],
+        ["suppressions", t("navSuppressions")],
+      ],
+    ],
+    [
+      t("navGroupSystem"),
+      [
+        ["events", t("navEvents")],
+        ["runtime", t("navRuntime")],
+      ],
+    ],
   ] as const;
   return (
     <nav aria-label="primary">
-      {links.map(([route, label]) => (
-        <Link
-          key={route}
-          href={`/messaging${route ? "/" + route : ""}`}
-          aria-current={
-            path === `/messaging${route ? "/" + route : ""}`
-              ? "page"
-              : undefined
-          }
-        >
-          {label}
-        </Link>
+      {groups.map(([group, links]) => (
+        <div className="nav-group" key={group}>
+          <span className="nav-group-label">{group}</span>
+          {links.map(([route, label]) => {
+            const href = `/messaging${route ? "/" + route : ""}`;
+            const current = route
+              ? path === href || path.startsWith(`${href}/`)
+              : path === href;
+            return (
+              <Link
+                key={route}
+                href={href}
+                aria-current={current ? "page" : undefined}
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </div>
       ))}
     </nav>
+  );
+}
+
+/** Always-visible reminder of which store every action applies to. */
+function OperatingStoreBadge() {
+  const { t } = usePreferences();
+  const { store } = useStoreScope();
+  if (!store) return <span />;
+  return (
+    <span className="operating-store">
+      <span className="operating-store-dot" aria-hidden />
+      {t("operatingStore")} · <strong>{store.name}</strong>
+    </span>
   );
 }
 
@@ -114,9 +148,9 @@ export function Workspace({
                 </Link>
                 <p className="eyebrow">{t("workspaceEyebrow")}</p>
                 <StoreSwitcher />
-                <PreferenceControls compact />
                 <NavLinks />
                 <div className="nav-bottom">
+                  <PreferenceControls compact />
                   <Link href="/onboarding">{t("installSettings")}</Link>
                   <a href="https://github.com/giaggiola/Ermes">
                     {t("sourceCode")}
@@ -141,7 +175,7 @@ export function Workspace({
                 }
               >
                 <div className="workspace-top">
-                  <span>{t("privateWorkspace")}</span>
+                  <OperatingStoreBadge />
                   <Link href="/onboarding">{t("installSettings")}</Link>
                 </div>
                 {children}
