@@ -214,19 +214,46 @@ export async function syncCustomer(shop: string, customer: Json) {
           ],
         );
     } else {
+      // Shopify may create a customer as NOT_SUBSCRIBED then flip to SUBSCRIBED
+      // at checkout. The old `subscribed AND optedIn` ratchet could never lift a
+      // shopify-originated false, so marketing flows stayed suppressed forever.
+      // Still never reverse a local Ermes opt-out (preferences / non-shopify).
+      let nextSubscribed = Boolean(existing.subscribed) && optedIn;
+      let liftedShopifyOptIn = false;
+      if (optedIn && !existing.subscribed) {
+        const localOptOut = (
+          await db.query(
+            `SELECT 1 FROM message_suppression
+             WHERE store_id=$1 AND email=$2 AND active=true AND reason='unsubscribe'
+               AND source NOT IN ('shopify-sync','shopify-import')
+             LIMIT 1`,
+            [storeId, email],
+          )
+        ).rowCount;
+        if (!localOptOut) {
+          nextSubscribed = true;
+          liftedShopifyOptIn = true;
+        }
+      }
       await db.query(
-        "UPDATE email_subscriber SET first_name=COALESCE($2,first_name),last_name=COALESCE($3,last_name),properties=COALESCE(properties,'{}') || $4::jsonb,subscribed=subscribed AND $5,unsubscribed_at=CASE WHEN subscribed AND NOT $5 THEN now() ELSE unsubscribed_at END,updated_at=now() WHERE id=$1",
+        "UPDATE email_subscriber SET first_name=COALESCE($2,first_name),last_name=COALESCE($3,last_name),properties=COALESCE(properties,'{}') || $4::jsonb,subscribed=$5,subscribed_at=CASE WHEN $6 THEN COALESCE(subscribed_at,now()) ELSE subscribed_at END,unsubscribed_at=CASE WHEN $5 THEN NULL WHEN subscribed AND NOT $5 THEN now() ELSE unsubscribed_at END,updated_at=now() WHERE id=$1",
         [
           existing.id,
           customer.firstName ?? null,
           customer.lastName ?? null,
           properties,
-          optedIn,
+          nextSubscribed,
+          liftedShopifyOptIn,
         ],
       );
       if (existing.subscribed && !optedIn)
         await db.query(
           "INSERT INTO email_consent_event(email,action,source,metadata,store_id) VALUES($1,'unsubscribed','shopify-sync',$2,$3)",
+          [email, { customer_id: customer.id }, storeId],
+        );
+      if (liftedShopifyOptIn)
+        await db.query(
+          "INSERT INTO email_consent_event(email,action,source,metadata,store_id) VALUES($1,'subscribed','shopify-sync',$2,$3)",
           [email, { customer_id: customer.id }, storeId],
         );
     }
@@ -238,6 +265,16 @@ export async function syncCustomer(shop: string, customer: Json) {
       "shopify-sync",
       storeId,
     );
+  else {
+    // Only clear shopify-originated unsubscribe suppressions. Local
+    // preferences/list-unsub suppressions must survive a Shopify SUBSCRIBED sync.
+    await getPool().query(
+      `UPDATE message_suppression SET active=false
+       WHERE store_id=$1 AND email=$2 AND active=true AND reason='unsubscribe'
+         AND source IN ('shopify-sync','shopify-import')`,
+      [storeId, email],
+    );
+  }
 }
 export async function syncProduct(
   client: ShopifyClient,
