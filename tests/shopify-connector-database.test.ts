@@ -129,6 +129,60 @@ test(
 );
 
 test(
+  "Shopify SUBSCRIBED sync lifts shopify-originated opt-outs but not local preferences",
+  enabled,
+  async () => {
+    const service = getMessagingService();
+    const storeId = await primaryStoreId();
+    const email = "shopify-lift-fixture@example.com";
+    await syncCustomer(
+      shop,
+      customer(email, {
+        defaultEmailAddress: {
+          emailAddress: email,
+          marketingState: "NOT_SUBSCRIBED",
+          marketingUpdatedAt: iso(),
+        },
+      }),
+    );
+    assert.equal(
+      (await service.listEmailSubscribers({ email, store_id: storeId }))[0]
+        .subscribed,
+      false,
+    );
+    await syncCustomer(shop, customer(email, { updatedAt: iso() }));
+    const lifted = (
+      await service.listEmailSubscribers({ email, store_id: storeId })
+    )[0];
+    assert.equal(lifted.subscribed, true);
+    assert.equal(
+      (
+        await query(
+          `SELECT count(*)::int AS n FROM message_suppression
+           WHERE store_id=$1 AND email=$2 AND active=true AND reason='unsubscribe'`,
+          [storeId, email],
+        )
+      ).rows[0].n,
+      0,
+    );
+
+    const localEmail = "local-optout-fixture@example.com";
+    await syncCustomer(shop, customer(localEmail));
+    await service.unsubscribe(localEmail, storeId);
+    await syncCustomer(shop, customer(localEmail, { updatedAt: iso() }));
+    assert.equal(
+      (
+        await service.listEmailSubscribers({
+          email: localEmail,
+          store_id: storeId,
+        })
+      )[0].subscribed,
+      false,
+    );
+  },
+);
+
+test(
   "sync pagination retries failed pages without moving its watermark",
   enabled,
   async () => {

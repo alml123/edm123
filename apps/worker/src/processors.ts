@@ -215,10 +215,8 @@ export async function registerWorkers(logger: Logger) {
       { teamSize: 1 },
       async () => {
         const { getPool } = await import("@ermes/db");
-        const {
-          scanCustomerInactive,
-          insertCustomerInactiveEvents,
-        } = await import("@ermes/db");
+        const { scanCustomerInactive, insertCustomerInactiveEvents } =
+          await import("@ermes/db");
         const pool = getPool();
         const lookbackDays = Number(
           process.env.AML_INACTIVE_EMITTER_LOOKBACK_DAYS ?? "7",
@@ -226,7 +224,9 @@ export async function registerWorkers(logger: Logger) {
         const dailyLimit = Number(
           process.env.AML_INACTIVE_EMITTER_DAILY_LIMIT ?? "50",
         );
-        const minDays = Number(process.env.AML_INACTIVE_EMITTER_MIN_DAYS ?? "89");
+        const minDays = Number(
+          process.env.AML_INACTIVE_EMITTER_MIN_DAYS ?? "89",
+        );
         for (const storeId of inactiveStoreIds) {
           const summary = await scanCustomerInactive(pool, {
             storeId,
@@ -962,9 +962,10 @@ async function executeEmailStep(
       const eventType = excludedBy
         ? String(excludedBy.event_type)
         : "order.placed";
-      const reason = profileOrdered && !excludedBy
-        ? "profile last_order_at is after this flow started"
-        : `${eventType} occurred after this flow started`;
+      const reason =
+        profileOrdered && !excludedBy
+          ? "profile last_order_at is after this flow started"
+          : `${eventType} occurred after this flow started`;
       await logFlowEmailSkip(service, {
         category: "event_filter",
         messageKind,
@@ -1180,10 +1181,7 @@ async function executeConditionStep(
 }
 
 /** True when profile last_order_at is strictly after the flow/window start. */
-function profileOrderedAfter(
-  properties: unknown,
-  since: Date,
-): boolean {
+function profileOrderedAfter(properties: unknown, since: Date): boolean {
   if (!properties || typeof properties !== "object" || Number.isNaN(+since)) {
     return false;
   }
@@ -1399,10 +1397,7 @@ async function sendCampaignRecipient(
       String(revision.subject || template.subject),
       context,
     );
-    let html = renderHandlebarsTemplate(
-      String(template.html_content),
-      context,
-    );
+    let html = renderHandlebarsTemplate(String(template.html_content), context);
     if (!htmlHasBrandUnsubscribe(html)) {
       const storeLabel = stringValue(context.store_name) || "our store";
       html = insertBeforeBodyClose(

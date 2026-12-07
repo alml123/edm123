@@ -498,8 +498,13 @@ function specsFor(m: Market): FixSpec[] {
       cta: "Explore all collections",
       path: "/collections/all",
       mode: "welcome_collections",
-      // Popup success copy promises a welcome offer; NZ ACTIVE evergreen code.
+      // Popup success copy promises a welcome offer; per-store ACTIVE evergreen codes.
       offerNz: {
+        code: "WELCOME10",
+        percentLabel: "10% off",
+        detail: "10% off one-time purchase products · Welcome offer",
+      },
+      offerAu: {
         code: "WELCOME10",
         percentLabel: "10% off",
         detail: "10% off one-time purchase products · Welcome offer",
