@@ -284,24 +284,66 @@ export function buildEmailForStep(
 export function buildUnsubscribeFooter(
   unsubscribeUrl: string,
   storeName = "our store",
+  storeUrl?: string,
 ): string {
   const safeName = escapeHtmlAttribute(storeName.trim() || "our store");
+  const safeUnsubscribe = escapeHtmlAttribute(unsubscribeUrl);
+  const safeStoreUrl =
+    storeUrl && /^https:\/\//i.test(storeUrl)
+      ? escapeHtmlAttribute(storeUrl)
+      : "";
+  const storeLabel = safeStoreUrl
+    ? `<a href="${safeStoreUrl}" style="color:#666666;text-decoration:underline;">${safeName}</a>`
+    : safeName;
   return `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#efefef;border-collapse:collapse;">
   <tr>
     <td style="padding:20px 40px;text-align:center;">
       <p style="margin:0;color:#666666;font-family:'Gill Sans','Gill Sans MT',Arial,sans-serif;font-size:11px;line-height:1.6;">
-        You're receiving this because you signed up at ${safeName}.<br/>
-        <a href="${unsubscribeUrl}" style="color:#1c1c1c;text-decoration:underline;">Unsubscribe</a>
+        You're receiving this because you signed up at ${storeLabel}.<br/>
+        <a href="${safeUnsubscribe}" style="color:#1c1c1c;text-decoration:underline;">Unsubscribe</a>
       </p>
     </td>
   </tr>
 </table>`;
 }
 
-/** True when the rendered HTML already has a brand unsubscribe control. */
-export function htmlHasBrandUnsubscribe(html: string): boolean {
+/**
+ * Plain-text parts are read by some clients and by spam filters; a marketing
+ * text part must carry its own opt-out link.
+ */
+export function ensureTextUnsubscribe(
+  text: string | undefined,
+  unsubscribeUrl: string,
+  storeName = "our store",
+): string | undefined {
+  if (!text || !text.trim()) return text;
+  if (text.includes(unsubscribeUrl)) return text;
+  return `${text.trimEnd()}\n\n--\nYou're receiving this because you signed up at ${storeName.trim() || "our store"}.\nUnsubscribe: ${unsubscribeUrl}\n`;
+}
+
+/**
+ * True when the rendered HTML already has a brand unsubscribe control.
+ *
+ * When the send's own unsubscribe URL is passed, only a control that carries
+ * this recipient's token counts. Templates imported from Klaviyo or Mailchimp
+ * often keep a hard-coded unsubscribe link to the old provider; that link no
+ * longer works, so the footer must still be added.
+ */
+export function htmlHasBrandUnsubscribe(
+  html: string,
+  unsubscribeUrl?: string,
+): boolean {
   if (!html) return false;
+  if (unsubscribeUrl) {
+    let token: string | null = null;
+    try {
+      token = new URL(unsubscribeUrl).searchParams.get("token");
+    } catch {
+      token = null;
+    }
+    return Boolean(token) && html.includes(token as string);
+  }
   // Match common brand controls: button/link copy or an unsubscribe href.
   if (/href=["'][^"']*unsubscribe[^"']*["']/i.test(html)) return true;
   if (

@@ -42,6 +42,7 @@ import {
   addUtmParameters,
   buildEmailForStep,
   buildUnsubscribeFooter,
+  ensureTextUnsubscribe,
   htmlHasBrandUnsubscribe,
   insertBeforeBodyClose,
   sendRenderedEmail,
@@ -1038,26 +1039,33 @@ async function executeEmailStep(
     unsubscribeUrl = links.confirmationUrl;
     oneClickUnsubscribeUrl = links.oneClickUrl;
     // Fill brand {{unsubscribe_url}} before render so the template button works.
+    // {{preferences_url}} (and Mailchimp's *|UPDATE_PROFILE|*) points at the
+    // same store-scoped page; without it imported templates render an empty href.
     context = {
       ...context,
+      preferences_url: unsubscribeUrl,
       unsubscribe_url: unsubscribeUrl,
     };
   }
   const built = buildEmailForStep(renderStep, template, context, run);
   let html = built.html;
-  if (
-    messageKind === "marketing" &&
-    unsubscribeUrl &&
-    !htmlHasBrandUnsubscribe(html)
-  ) {
+  let text = built.text;
+  if (messageKind === "marketing" && unsubscribeUrl) {
     const storeLabel =
       stringValue(context.store_name) ||
       stringValue((context as Record<string, unknown>).brand) ||
       "our store";
-    html = insertBeforeBodyClose(
-      html,
-      buildUnsubscribeFooter(unsubscribeUrl, storeLabel),
-    );
+    if (!htmlHasBrandUnsubscribe(html, unsubscribeUrl)) {
+      html = insertBeforeBodyClose(
+        html,
+        buildUnsubscribeFooter(
+          unsubscribeUrl,
+          storeLabel,
+          stringValue(context.store_url),
+        ),
+      );
+    }
+    text = ensureTextUnsubscribe(text, unsubscribeUrl, storeLabel);
   }
 
   const delivery = await sendRenderedEmail(service, {
@@ -1091,7 +1099,7 @@ async function executeEmailStep(
       typeof template.template_version_id === "string"
         ? template.template_version_id
         : undefined,
-    text: built.text,
+    text,
     unsubscribeUrl,
   });
   if (delivery.skipped) {
@@ -1420,6 +1428,7 @@ async function sendCampaignRecipient(
       ...mergeTags,
       current_year: String(new Date().getFullYear()),
       ...(await service.getEmailTemplateBrandContext(runtime, campaignStoreId)),
+      preferences_url: unsubscribeUrl,
       unsubscribe_url: unsubscribeUrl,
     };
     const subject = renderHandlebarsTemplate(
@@ -1427,11 +1436,15 @@ async function sendCampaignRecipient(
       context,
     );
     let html = renderHandlebarsTemplate(String(template.html_content), context);
-    if (!htmlHasBrandUnsubscribe(html)) {
-      const storeLabel = stringValue(context.store_name) || "our store";
+    const storeLabel = stringValue(context.store_name) || "our store";
+    if (!htmlHasBrandUnsubscribe(html, unsubscribeUrl)) {
       html = insertBeforeBodyClose(
         html,
-        buildUnsubscribeFooter(unsubscribeUrl, storeLabel),
+        buildUnsubscribeFooter(
+          unsubscribeUrl,
+          storeLabel,
+          stringValue(context.store_url),
+        ),
       );
     }
     const utm =
@@ -1454,10 +1467,13 @@ async function sendCampaignRecipient(
             : "campaign",
       });
     }
-    const text =
+    const text = ensureTextUnsubscribe(
       typeof template.text_content === "string"
         ? renderHandlebarsTemplate(template.text_content, context)
-        : undefined;
+        : undefined,
+      unsubscribeUrl,
+      storeLabel,
+    );
 
     const delivery = await sendRenderedEmail(service, {
       campaignId: data.campaignId,

@@ -6007,11 +6007,23 @@ export class MessagingService {
     if (storeId) {
       const store = await storeRow(storeId);
       const merchant = store.merchant as
-        | { storeName?: string; storefrontUrl?: string; senderName?: string }
+        | {
+            logoUrl?: string;
+            storeName?: string;
+            storefrontUrl?: string;
+            senderName?: string;
+          }
         | null
         | undefined;
+      // The global logo (settings / EMAIL_LOGO_URL) belongs to the primary
+      // store. Other stores use only their own logo so one brand's logo never
+      // appears in another brand's email.
+      const ownLogo = merchant?.logoUrl?.trim() ?? "";
+      const emailLogoUrl =
+        ownLogo ||
+        (storeId === (await primaryStoreId()) ? settings.emailLogoUrl : "");
       return {
-        email_logo_url: settings.emailLogoUrl,
+        email_logo_url: emailLogoUrl,
         store_name:
           merchant?.storeName ??
           merchant?.senderName ??
