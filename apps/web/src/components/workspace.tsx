@@ -9,7 +9,11 @@ import {
   StoreScopeProvider,
   useStoreScope,
 } from "@ermes/ui";
-import { PreferenceControls, usePreferences } from "@/lib/preferences";
+import {
+  PreferenceControls,
+  QuickPreferenceToggles,
+  usePreferences,
+} from "@/lib/preferences";
 import { StandaloneErmesProvider } from "./image-picker";
 
 function StoreSwitcher() {
@@ -148,9 +152,9 @@ export function Workspace({
                 </Link>
                 <p className="eyebrow">{t("workspaceEyebrow")}</p>
                 <StoreSwitcher />
+                <PreferenceControls compact />
                 <NavLinks />
                 <div className="nav-bottom">
-                  <PreferenceControls compact />
                   <Link href="/onboarding">{t("installSettings")}</Link>
                   <a href="https://github.com/giaggiola/Ermes">
                     {t("sourceCode")}
@@ -176,7 +180,10 @@ export function Workspace({
               >
                 <div className="workspace-top">
                   <OperatingStoreBadge />
-                  <Link href="/onboarding">{t("installSettings")}</Link>
+                  <div className="workspace-top-actions">
+                    <QuickPreferenceToggles />
+                    <Link href="/onboarding">{t("installSettings")}</Link>
+                  </div>
                 </div>
                 {children}
               </main>
