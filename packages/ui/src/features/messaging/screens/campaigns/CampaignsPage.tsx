@@ -98,7 +98,7 @@ const rangeOptions = [7, 30, 90] as const;
 
 const copy = {
   zh: {
-    title: "活动",
+    title: "群发活动",
     description: "撰写、排期、发送并查看一次性营销活动。",
     compose: "撰写",
     createCampaign: "新建活动",
@@ -128,7 +128,7 @@ const copy = {
     audienceEstimateUnavailable: "无法获取受众估算。审核加载完成前将无法发送。",
     estimatedEligible: (count: number) => `预计 ${count} 位符合条件的订阅者`,
     saveDraft: "保存草稿",
-    campaigns: "活动",
+    campaigns: "活动列表",
     loadingCampaigns: "加载活动",
     name: "活动",
     status: "状态",
@@ -863,13 +863,15 @@ export default function CampaignsPage() {
                         <TableCell>
                           <div className="grid gap-1">
                             <StatusBadge value={campaign.status} />
-                            <span className="text-xs text-muted-foreground">
-                              {t.sentFailed(
-                                campaign.sent_count,
-                                campaign.recipient_count,
-                                campaign.failed_count,
-                              )}
-                            </span>
+                            {campaign.recipient_count > 0 ? (
+                              <span className="text-xs text-muted-foreground">
+                                {t.sentFailed(
+                                  campaign.sent_count,
+                                  campaign.recipient_count,
+                                  campaign.failed_count,
+                                )}
+                              </span>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
@@ -934,26 +936,28 @@ export default function CampaignsPage() {
                               )}
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
+                          <div className="flex flex-wrap justify-end gap-1.5">
                             <Button
-                              size="sm"
+                              aria-label={t.history}
+                              size="icon-sm"
+                              title={t.history}
                               variant="ghost"
                               onClick={() => setHistoryCampaign(campaign)}
                             >
                               <BarChart3 className="size-4" />
-                              {t.history}
                             </Button>
                             <Button
+                              aria-label={t.duplicate}
                               disabled={
                                 !compatibility.canEdit ||
                                 duplicateCampaign.isPending
                               }
-                              size="sm"
+                              size="icon-sm"
+                              title={t.duplicate}
                               variant="ghost"
                               onClick={() => void duplicate(campaign.id)}
                             >
                               <Copy className="size-4" />
-                              {t.duplicate}
                             </Button>
                             {["draft", "failed"].includes(campaign.status) ? (
                               <>

@@ -163,3 +163,48 @@ export function PreferenceControls({ compact = false }: { compact?: boolean }) {
     </div>
   );
 }
+
+/**
+ * One-click language and light/dark switches for the workspace header, so
+ * both are visible on every page without opening the sidebar selects.
+ */
+export function QuickPreferenceToggles() {
+  const { locale, theme, setLocale, setTheme, t } = usePreferences();
+  const [dark, setDark] = useState(theme === "dark");
+  useEffect(() => {
+    setDark(theme === "system" ? resolveDark(theme) : theme === "dark");
+  }, [theme]);
+  return (
+    <div className="quick-prefs">
+      <div
+        className="quick-prefs-segment"
+        role="group"
+        aria-label={t("language")}
+      >
+        <button
+          type="button"
+          aria-pressed={locale === "zh"}
+          onClick={() => setLocale("zh")}
+        >
+          中
+        </button>
+        <button
+          type="button"
+          aria-pressed={locale === "en"}
+          onClick={() => setLocale("en")}
+        >
+          EN
+        </button>
+      </div>
+      <button
+        type="button"
+        className="quick-prefs-theme"
+        aria-label={dark ? t("themeLight") : t("themeDark")}
+        title={dark ? t("themeLight") : t("themeDark")}
+        onClick={() => setTheme(dark ? "light" : "dark")}
+      >
+        {dark ? "☀" : "☾"}
+      </button>
+    </div>
+  );
+}

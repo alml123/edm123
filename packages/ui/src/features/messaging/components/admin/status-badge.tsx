@@ -1,5 +1,35 @@
 import { Badge } from "../../../../components/ui/badge";
 import { cn } from "../../../../lib/utils";
+import { useDocumentLocale } from "../../use-document-locale";
+
+const zhLabels: Record<string, string> = {
+  active: "有效",
+  archived: "已归档",
+  bounced: "退信",
+  cancelled: "已取消",
+  clicked: "已点击",
+  complained: "投诉",
+  completed: "已完成",
+  delivered: "已送达",
+  disabled: "已停用",
+  draft: "草稿",
+  enabled: "已启用",
+  failed: "失败",
+  live: "运行中",
+  manual: "手动",
+  opened: "已打开",
+  paused: "已暂停",
+  pending: "等待中",
+  published: "已发布",
+  running: "运行中",
+  scheduled: "已排期",
+  sending: "发送中",
+  sent: "已发送",
+  skipped: "已跳过",
+  subscribed: "已订阅",
+  unknown: "未知",
+  unsubscribed: "已退订",
+};
 
 const tones: Record<string, string> = {
   active:
@@ -48,6 +78,7 @@ export function StatusBadge({
   label?: string;
   value: string | boolean | null | undefined;
 }) {
+  const locale = useDocumentLocale();
   const label =
     value === true
       ? "enabled"
@@ -65,7 +96,9 @@ export function StatusBadge({
       {dotClassName ? (
         <span className={cn("size-1.5 rounded-full", dotClassName)} />
       ) : null}
-      {(labelOverride ?? label).replaceAll("_", " ")}
+      {labelOverride ??
+        (locale === "zh" ? zhLabels[label] : undefined) ??
+        label.replaceAll("_", " ")}
     </Badge>
   );
 }

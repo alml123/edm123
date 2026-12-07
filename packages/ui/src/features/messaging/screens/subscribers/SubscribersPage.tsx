@@ -89,6 +89,7 @@ const copy = {
     addProfile: "添加资料",
     total: "总计",
     active: "有效",
+    spend: "消费（订单数）",
     unsubscribed: "已退订",
     profiles: "资料库",
     searchPlaceholder: "按邮箱、姓名或来源搜索",
@@ -163,6 +164,7 @@ const copy = {
     addProfile: "Add profile",
     total: "Total",
     active: "Active",
+    spend: "Spend (orders)",
     unsubscribed: "Unsubscribed",
     profiles: "Profiles",
     searchPlaceholder: "Search by email, name, or source",
@@ -670,7 +672,7 @@ export default function SubscribersPage() {
                     <TableHead>{t.source}</TableHead>
                     <TableHead>{t.status}</TableHead>
                     <TableHead>{t.tags}</TableHead>
-                    <TableHead>Spend</TableHead>
+                    <TableHead>{t.spend}</TableHead>
                     <TableHead>{t.subscribed}</TableHead>
                     <TableHead className="text-right">{t.actions}</TableHead>
                   </TableRow>
