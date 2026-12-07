@@ -59,7 +59,10 @@ test("event id is stable per store+email+last-order day (reentry friendly)", () 
   });
   assert.equal(a, b);
   assert.notEqual(a, c);
-  assert.match(a, /^customer\.inactive:store_legacy_primary:ada@example.com:2025-01-15$/);
+  assert.match(
+    a,
+    /^customer\.inactive:store_legacy_primary:ada@example.com:2025-01-15$/,
+  );
 });
 
 test("envelope carries nested customer fields for trigger_conditions", () => {

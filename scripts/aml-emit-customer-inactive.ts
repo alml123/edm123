@@ -86,8 +86,7 @@ async function main() {
         selected: summary.selected.length,
       },
       safety: {
-        note:
-          "Draft Win-back + delivery_enabled=false ⇒ processCommerceEvent will not send mail",
+        note: "Draft Win-back + delivery_enabled=false ⇒ processCommerceEvent will not send mail",
         sampleEventIds: summary.selected.slice(0, 5).map((row) => row.eventId),
       },
     };
