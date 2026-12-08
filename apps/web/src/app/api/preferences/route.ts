@@ -61,9 +61,11 @@ export async function POST(request: NextRequest) {
 
     return redirectOrJson(
       request,
+      // Keep the token so the page can show the saved state for this store.
       {
         status: "saved",
         success: true,
+        token,
       },
       "/preferences",
     );

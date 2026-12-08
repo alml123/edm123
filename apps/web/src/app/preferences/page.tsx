@@ -1,3 +1,9 @@
+import { getMessagingService } from "@ermes/db";
+
+import { BrandHeader, storeBrand } from "@/lib/store-brand";
+
+export const dynamic = "force-dynamic";
+
 export default function PreferencesPage({
   searchParams,
 }: {
@@ -5,7 +11,7 @@ export default function PreferencesPage({
 }) {
   const paramsPromise = searchParams ?? Promise.resolve({});
   return (
-    <main className="shell">
+    <main className="auth-page">
       <PreferencesPanel searchParams={paramsPromise} />
     </main>
   );
@@ -20,65 +26,93 @@ async function PreferencesPanel({
   const token = typeof params.token === "string" ? params.token : "";
   const legacyEmail = typeof params.email === "string" ? params.email : "";
   const status = typeof params.status === "string" ? params.status : "";
-  const claims = verifyPreferenceToken({
-    previousSecret: process.env.PREFERENCE_TOKEN_PREVIOUS_SECRET,
-    purpose: "preferences",
-    secret: process.env.PREFERENCE_TOKEN_SECRET ?? "",
-    token,
-  });
-  const subscriber = claims
-    ? (
-        await getMessagingService().listEmailSubscribers({
-          email: claims.email,
-        })
-      )[0]
+  const service = getMessagingService();
+  // Links are store-scoped opaque tokens (see /api/preferences/link). The
+  // old signed tokens carry no store, so they cannot change anything.
+  const link = token
+    ? await service.resolveEmailPreferenceLink(token, "preferences")
     : null;
+  const storeId =
+    link && typeof link.storeId === "string" ? link.storeId : undefined;
+  const brand = await storeBrand(storeId);
+  const fromName = brand?.name || "this store";
+  const subscriber =
+    link && storeId
+      ? ((
+          await service.listEmailSubscribers({
+            email: link.email,
+            store_id: storeId,
+          })
+        )[0] ?? null)
+      : null;
 
-  return (
-    <section className="panel narrow">
-      <h1>Preferences</h1>
-      {status === "saved" ? <p className="notice">Preferences saved.</p> : null}
-      {status === "link-sent" ? (
-        <p className="notice">
-          If that address is subscribed, a secure link will arrive shortly.
+  if (link && storeId) {
+    return (
+      <section className="auth-card unsubscribe-card">
+        <BrandHeader brand={brand} />
+        <h1>Email preferences</h1>
+        {status === "saved" ? (
+          <p className="notice">Your preferences are saved.</p>
+        ) : null}
+        <p className="muted">
+          Choose what <strong>{link.email}</strong> receives from {fromName}.
+          Order and shipping updates always arrive.
         </p>
-      ) : null}
-      {claims ? (
         <form className="form" method="post" action="/api/preferences">
           <input name="token" type="hidden" value={token} />
           <label className="checkboxRow">
             <input
               name="marketing_email"
               type="checkbox"
-              defaultChecked={subscriber?.subscribed !== false}
+              defaultChecked={
+                Boolean(subscriber) && subscriber?.subscribed !== false
+              }
             />
-            Marketing email
+            News, launches and offers from {fromName}
           </label>
-          <button type="submit">Save</button>
+          <button className="primary" type="submit">
+            Save preferences
+          </button>
         </form>
+        {brand?.url ? (
+          <p className="muted">
+            <a href={brand.url}>Back to {brand.name}</a>
+          </p>
+        ) : null}
+      </section>
+    );
+  }
+
+  return (
+    <section className="auth-card unsubscribe-card">
+      <h1>Email preferences</h1>
+      {status === "link-sent" ? (
+        <p className="notice">
+          If that address is subscribed, a secure link will arrive shortly.
+        </p>
+      ) : token || status === "link-invalid" ? (
+        <p className="notice">
+          This link has expired. Enter your email and we&apos;ll send you a new
+          one.
+        </p>
       ) : (
-        <>
-          {token ? (
-            <p className="notice">
-              This secure link is no longer valid. Request a new one below.
-            </p>
-          ) : null}
-          <form className="form" method="post" action="/api/preferences/link">
-            <label>
-              Email
-              <input
-                name="email"
-                type="email"
-                required
-                defaultValue={legacyEmail}
-              />
-            </label>
-            <button type="submit">Send secure link</button>
-          </form>
-        </>
+        <p className="muted">
+          Enter your email and we&apos;ll send you a secure link to manage your
+          subscription.
+        </p>
       )}
+      <form className="form" method="post" action="/api/preferences/link">
+        <label>
+          Email
+          <input
+            name="email"
+            type="email"
+            required
+            defaultValue={legacyEmail}
+          />
+        </label>
+        <button type="submit">Send secure link</button>
+      </form>
     </section>
   );
 }
-import { verifyPreferenceToken } from "@ermes/core";
-import { getMessagingService } from "@ermes/db";
