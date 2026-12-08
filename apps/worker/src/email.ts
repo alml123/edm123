@@ -1,4 +1,4 @@
-import type { MessagingService } from "@ermes/db";
+import { storeLinkBaseUrl, type MessagingService } from "@ermes/db";
 import { Resend } from "resend";
 
 import { signClickRedirect } from "@ermes/core/click-signature";
@@ -175,7 +175,7 @@ export async function sendRenderedEmail(
     }
   }
 
-  const appUrl = process.env.APP_URL?.replace(/\/$/, "");
+  const appUrl = await storeLinkBaseUrl(storeId);
   const trackedHtml =
     appUrl && input.html
       ? injectEmailEngagementTracking(input.html, {

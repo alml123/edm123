@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
       body.marketing_email === "on";
 
     if (!target?.storeId) {
-      return redirectOrJson(
+      return await redirectOrJson(
         request,
         { status: "link-invalid", success: true },
         "/preferences",
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
       await service.unsubscribe(target.email, target.storeId);
     }
 
-    return redirectOrJson(
+    return await redirectOrJson(
       request,
       // Keep the token so the page can show the saved state for this store.
       {

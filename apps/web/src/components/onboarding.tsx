@@ -379,6 +379,23 @@ export function Onboarding({
                 />
                 <small>{t("logoHint")}</small>
               </label>
+              <label>
+                {t("trackingBaseUrl")}{" "}
+                <span className="optional">{t("optional")}</span>
+                <input
+                  name="trackingBaseUrl"
+                  type="url"
+                  value={merchant.trackingBaseUrl ?? ""}
+                  onChange={(event) =>
+                    setMerchant((current) => ({
+                      ...current,
+                      trackingBaseUrl: event.target.value,
+                    }))
+                  }
+                  placeholder="https://email.yourbrand.com"
+                />
+                <small>{t("trackingBaseUrlHint")}</small>
+              </label>
               <button className="primary" disabled={busy}>
                 {busy
                   ? t("saving")

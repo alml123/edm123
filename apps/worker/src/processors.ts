@@ -33,6 +33,7 @@ import {
 import {
   getMessagingService,
   listStores,
+  storeLinkBaseUrl,
   type MessagingService,
 } from "@ermes/db";
 import { EmailDeliveryDisabledError } from "@ermes/core/installation";
@@ -1678,7 +1679,7 @@ async function createUnsubscribeLinks(
     "unsubscribe",
     { storeId },
   );
-  const base = process.env.APP_URL;
+  const base = await storeLinkBaseUrl(storeId);
   if (!base) throw new Error("APP_URL is required for unsubscribe links");
   return {
     confirmationUrl: `${base}/unsubscribe?token=${encodeURIComponent(token)}`,
