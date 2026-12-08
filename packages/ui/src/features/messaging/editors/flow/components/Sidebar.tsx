@@ -13,6 +13,7 @@ import {
 
 import { Button } from "../../../../../components/ui/button";
 
+import { useFlowT } from "../flow-i18n";
 interface StepItemProps {
   collapsed: boolean;
   type: string;
@@ -21,6 +22,7 @@ interface StepItemProps {
 }
 
 function StepItem({ collapsed, type, label, icon }: StepItemProps) {
+  const t = useFlowT();
   const onDragStart = (event: DragEvent) => {
     event.dataTransfer.setData("application/reactflow", type);
     event.dataTransfer.effectAllowed = "move";
@@ -31,7 +33,11 @@ function StepItem({ collapsed, type, label, icon }: StepItemProps) {
       className="flex cursor-grab items-center gap-3 rounded-lg border border-border bg-muted p-3 transition-all hover:border-foreground/20 hover:bg-accent active:cursor-grabbing"
       draggable
       onDragStart={onDragStart}
-      title={collapsed ? `Drag ${label} onto the canvas` : undefined}
+      title={
+        collapsed
+          ? t("Drag {label} onto the canvas", { label: t(label) })
+          : undefined
+      }
     >
       {icon}
       <span
@@ -39,13 +45,14 @@ function StepItem({ collapsed, type, label, icon }: StepItemProps) {
           collapsed ? "sr-only" : "text-sm font-medium text-foreground"
         }
       >
-        {label}
+        {t(label)}
       </span>
     </div>
   );
 }
 
 export function Sidebar() {
+  const t = useFlowT();
   const [collapsed, setCollapsed] = useState(false);
   const stepTypes = [
     {
@@ -84,19 +91,21 @@ export function Sidebar() {
       >
         {!collapsed ? (
           <div>
-            <p className="font-semibold text-foreground">Add steps</p>
+            <p className="font-semibold text-foreground">{t("Add steps")}</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Drag a step onto the canvas
+              {t("Drag a step onto the canvas")}
             </p>
           </div>
         ) : null}
         <Button
           aria-label={
-            collapsed ? "Expand step palette" : "Collapse step palette"
+            collapsed ? t("Expand step palette") : t("Collapse step palette")
           }
           onClick={() => setCollapsed((value) => !value)}
           size="icon-sm"
-          title={collapsed ? "Expand step palette" : "Collapse step palette"}
+          title={
+            collapsed ? t("Expand step palette") : t("Collapse step palette")
+          }
           variant="ghost"
         >
           {collapsed ? (
@@ -116,8 +125,8 @@ export function Sidebar() {
       {!collapsed ? (
         <div className="mt-auto border-t border-border pt-4">
           <p className="text-xs text-muted-foreground">
-            <strong>Tip:</strong> Connect nodes by dragging from one handle to
-            another.
+            <strong>{t("Tip:")}</strong>{" "}
+            {t("Connect nodes by dragging from one handle to another.")}
           </p>
         </div>
       ) : null}

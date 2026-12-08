@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "../../../../../components/ui/select";
 
+import { useFlowT } from "../flow-i18n";
 export interface EmailNodeData {
   template_id: string;
   templates: Array<{ id: string; name: string }>;
@@ -18,6 +19,7 @@ export interface EmailNodeData {
 }
 
 export function EmailNode({ data, selected }: NodeProps) {
+  const t = useFlowT();
   const nodeData = data as unknown as EmailNodeData;
   const templateName = nodeData.templates?.find(
     (t) => t.id === nodeData.template_id,
@@ -37,7 +39,9 @@ export function EmailNode({ data, selected }: NodeProps) {
 
       <div className="flex items-center gap-2 rounded-t-md border-b border-border bg-muted px-3 py-2">
         <Mail className="size-4 text-primary" />
-        <span className="text-sm font-medium text-foreground">Send Email</span>
+        <span className="text-sm font-medium text-foreground">
+          {t("Send Email")}
+        </span>
       </div>
 
       <div className="p-3">
@@ -48,7 +52,7 @@ export function EmailNode({ data, selected }: NodeProps) {
           }
         >
           <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select template..." />
+            <SelectValue placeholder={t("Select template...")} />
           </SelectTrigger>
           <SelectContent>
             {(nodeData.templates || []).map((t) => (

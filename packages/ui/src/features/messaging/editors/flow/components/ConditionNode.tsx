@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "../../../../../components/ui/select";
 
+import { useFlowT } from "../flow-i18n";
 export interface ConditionClause {
   field: string;
   operator: "equals" | "not_equals" | "contains" | "greater_than" | "less_than";
@@ -59,6 +60,7 @@ function normalizedConditions(data: ConditionNodeData): ConditionClause[] {
 }
 
 export function ConditionNode({ data, selected }: NodeProps) {
+  const t = useFlowT();
   const nodeData = data as unknown as ConditionNodeData;
   const conditions = normalizedConditions(nodeData);
   const first = conditions[0] ?? { field: "", operator: "equals", value: "" };
@@ -90,15 +92,15 @@ export function ConditionNode({ data, selected }: NodeProps) {
         <span className="text-sm font-medium text-foreground">
           {nodeData.name ||
             (nodeData.check_event_types_since_start?.includes("order.placed")
-              ? "Has Placed Order?"
-              : "Condition")}
+              ? t("Has Placed Order?")
+              : t("Condition"))}
         </span>
       </div>
 
       <div className="space-y-2 p-3">
         {nodeData.check_event_types_since_start?.length ? (
           <p className="rounded-md bg-muted/60 px-2 py-1.5 text-xs text-muted-foreground">
-            Live since start:{" "}
+            {t("Live since start:")}{" "}
             {nodeData.check_event_types_since_start.join(", ")}
           </p>
         ) : null}
@@ -113,8 +115,8 @@ export function ConditionNode({ data, selected }: NodeProps) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Match All</SelectItem>
-              <SelectItem value="any">Match Any</SelectItem>
+              <SelectItem value="all">{t("Match All")}</SelectItem>
+              <SelectItem value="any">{t("Match Any")}</SelectItem>
             </SelectContent>
           </Select>
         ) : null}
@@ -124,12 +126,12 @@ export function ConditionNode({ data, selected }: NodeProps) {
           onValueChange={(value) => updateFirst({ field: value })}
         >
           <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select field..." />
+            <SelectValue placeholder={t("Select field...")} />
           </SelectTrigger>
           <SelectContent>
             {fieldOptions.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
+                {t(opt.label)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -147,7 +149,7 @@ export function ConditionNode({ data, selected }: NodeProps) {
           <SelectContent>
             {operatorOptions.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
+                {t(opt.label)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -156,7 +158,7 @@ export function ConditionNode({ data, selected }: NodeProps) {
         <Input
           value={first.value || ""}
           onChange={(e) => updateFirst({ value: e.target.value })}
-          placeholder="Value..."
+          placeholder={t("Value...")}
         />
 
         {conditions.length > 1 ? (

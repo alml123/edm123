@@ -12,12 +12,14 @@ import {
   SelectValue,
 } from "../../../../../components/ui/select";
 
+import { useFlowT } from "../flow-i18n";
 export interface TriggerNodeData {
   trigger_event: string;
   onDataChange?: (data: Partial<TriggerNodeData>) => void;
 }
 
 export function TriggerNode({ data, selected }: NodeProps) {
+  const t = useFlowT();
   const nodeData = data as unknown as TriggerNodeData;
 
   return (
@@ -26,7 +28,9 @@ export function TriggerNode({ data, selected }: NodeProps) {
     >
       <div className="flex items-center gap-2 rounded-t-md border-b border-border bg-muted px-3 py-2">
         <Zap className="size-4 text-primary" />
-        <span className="text-sm font-medium text-foreground">Trigger</span>
+        <span className="text-sm font-medium text-foreground">
+          {t("Trigger")}
+        </span>
       </div>
 
       <div className="p-3">
@@ -37,14 +41,14 @@ export function TriggerNode({ data, selected }: NodeProps) {
           }
         >
           <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select trigger...">
+            <SelectValue placeholder={t("Select trigger...")}>
               {triggerLabel(nodeData.trigger_event)}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {TRIGGER_CATALOG.map((trigger) => (
               <SelectItem key={trigger.value} value={trigger.value}>
-                {trigger.label}
+                {t(trigger.label)}
               </SelectItem>
             ))}
           </SelectContent>

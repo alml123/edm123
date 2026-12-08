@@ -67,6 +67,7 @@ import {
   type FlowStep,
 } from "./components/flowUtils";
 
+import { useFlowT } from "./flow-i18n";
 interface FlowState {
   id?: string;
   name: string;
@@ -93,6 +94,7 @@ function normalizeTags(value: unknown): string[] {
 }
 
 export default function FlowEditorPage() {
+  const t = useFlowT();
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
@@ -219,7 +221,7 @@ export default function FlowEditorPage() {
         );
       } catch (err) {
         if (!cancelled)
-          setError(err instanceof Error ? err.message : "Unknown error");
+          setError(err instanceof Error ? err.message : t("Unknown error"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -355,14 +357,14 @@ export default function FlowEditorPage() {
   const handleSave = async (): Promise<string | null> => {
     if (!compatibility.canEdit) return null;
     if (!triggerChosen) {
-      setError("Choose a trigger before saving");
-      toast.error("Choose a trigger before saving");
+      setError(t("Choose a trigger before saving"));
+      toast.error(t("Choose a trigger before saving"));
       return null;
     }
 
     if (!flow.name) {
-      setError("Flow name is required");
-      toast.error("Flow name is required");
+      setError(t("Flow name is required"));
+      toast.error(t("Flow name is required"));
       return null;
     }
 
@@ -421,7 +423,7 @@ export default function FlowEditorPage() {
         await queryClient.invalidateQueries({
           queryKey: ["messaging", "dashboard"],
         });
-        toast.success("Flow created");
+        toast.success(t("Flow created"));
         setDirty(false);
         router.push(`/messaging/flows/${created.email_flow.id}`);
         return created.email_flow.id;
@@ -441,11 +443,11 @@ export default function FlowEditorPage() {
           tags: payload.tags ?? [],
         }));
         setDirty(false);
-        toast.success("Flow saved");
+        toast.success(t("Flow saved"));
         return updated.email_flow.id;
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to save";
+      const message = err instanceof Error ? err.message : t("Failed to save");
       setError(message);
       toast.error(message);
       return null;
@@ -459,8 +461,8 @@ export default function FlowEditorPage() {
     const { steps } = flowToSteps(nodes, edges);
 
     if (steps.length === 0) {
-      setError("Add at least one step before activating");
-      toast.error("Add at least one step before activating");
+      setError(t("Add at least one step before activating"));
+      toast.error(t("Add at least one step before activating"));
       return;
     }
 
@@ -468,13 +470,13 @@ export default function FlowEditorPage() {
       (step) => step.type === "email" && !step.template_id,
     );
     if (hasInvalidSteps) {
-      setError("All email steps must have a template selected");
-      toast.error("All email steps must have a template selected");
+      setError(t("All email steps must have a template selected"));
+      toast.error(t("All email steps must have a template selected"));
       return;
     }
 
     if (isNew) {
-      toast.info("Create the flow before publishing it.");
+      toast.info(t("Create the flow before publishing it."));
       return;
     }
     if (
@@ -494,7 +496,8 @@ export default function FlowEditorPage() {
       }>(`v2/email-flows/${savedId}/validate`, jsonBody({}));
       if (!validation.validation.valid) {
         throw new Error(
-          validation.validation.errors?.join(". ") || "Flow validation failed",
+          validation.validation.errors?.join(". ") ||
+            t("Flow validation failed"),
         );
       }
       await adminFetch(`v2/email-flows/${savedId}/publish`, jsonBody({}));
@@ -502,9 +505,9 @@ export default function FlowEditorPage() {
       await queryClient.invalidateQueries({
         queryKey: ["messaging", "email-flows"],
       });
-      toast.success("Flow published");
+      toast.success(t("Flow published"));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Publish failed");
+      toast.error(err instanceof Error ? err.message : t("Publish failed"));
     } finally {
       setPublishing(false);
     }
@@ -512,7 +515,7 @@ export default function FlowEditorPage() {
 
   const handleSimulate = async () => {
     if (isNew) {
-      toast.info("Create the flow before simulating it.");
+      toast.info(t("Create the flow before simulating it."));
       return;
     }
     setSimulating(true);
@@ -532,7 +535,7 @@ export default function FlowEditorPage() {
         `Simulation completed ${result.simulation.length} step${result.simulation.length === 1 ? "" : "s"}`,
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Simulation failed");
+      toast.error(err instanceof Error ? err.message : t("Simulation failed"));
     } finally {
       setSimulating(false);
     }
@@ -546,7 +549,7 @@ export default function FlowEditorPage() {
         role="status"
       >
         <div className="animate-pulse text-muted-foreground motion-reduce:animate-none">
-          Loading flow editor…
+          {t("Loading flow editor…")}
         </div>
       </div>
     );
@@ -558,13 +561,13 @@ export default function FlowEditorPage() {
         <div className="border-b border-border bg-card">
           <div className="flex min-w-0 items-center gap-3 px-3 py-2.5 sm:px-4">
             <Button
-              aria-label="Back to flows"
+              aria-label={t("Back to flows")}
               onClick={() => {
                 if (confirmUnsavedChanges(dirty))
                   router.push("/messaging/flows");
               }}
               size="icon-sm"
-              title="Back to flows"
+              title={t("Back to flows")}
               variant="ghost"
             >
               <ArrowLeft className="size-4" />
@@ -573,8 +576,8 @@ export default function FlowEditorPage() {
               <div className="flex min-w-0 items-center gap-2">
                 <h1 className="truncate text-sm font-semibold">
                   {isNew
-                    ? flow.name || "New flow"
-                    : flow.name || "Untitled flow"}
+                    ? flow.name || t("New flow")
+                    : flow.name || t("Untitled flow")}
                 </h1>
                 {!isNew ? (
                   <span className="hidden sm:inline-flex">
@@ -586,45 +589,49 @@ export default function FlowEditorPage() {
                 className={`mt-0.5 text-xs ${dirty ? "text-amber-600" : "text-muted-foreground"}`}
               >
                 {saving
-                  ? "Saving…"
+                  ? t("Saving…")
                   : dirty
-                    ? "Unsaved changes"
+                    ? t("Unsaved changes")
                     : isNew
-                      ? "Not created yet"
-                      : "Saved"}
+                      ? t("Not created yet")
+                      : t("Saved")}
               </p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {triggerChosen ? (
                 <Sheet>
                   <SheetTrigger asChild>
-                    <Button aria-label="Flow settings" variant="outline">
+                    <Button aria-label={t("Flow settings")} variant="outline">
                       <Settings2 className="size-4" />
-                      <span className="hidden lg:inline">Flow settings</span>
+                      <span className="hidden lg:inline">
+                        {t("Flow settings")}
+                      </span>
                     </Button>
                   </SheetTrigger>
                   <SheetContent className="w-full gap-0 sm:max-w-md">
                     <SheetHeader className="border-b pr-12">
-                      <SheetTitle>Flow settings</SheetTitle>
+                      <SheetTitle>{t("Flow settings")}</SheetTitle>
                       <SheetDescription>
-                        Name, delivery policy, and organization for this flow.
+                        {t(
+                          "Name, delivery policy, and organization for this flow.",
+                        )}
                       </SheetDescription>
                     </SheetHeader>
                     <div className="grid gap-5 overflow-y-auto p-4">
                       <div className="grid gap-2">
-                        <Label>Flow name</Label>
+                        <Label>{t("Flow name")}</Label>
                         <Input
                           value={flow.name}
                           onChange={(event) => {
                             setFlow({ ...flow, name: event.target.value });
                             setDirty(true);
                           }}
-                          placeholder="Welcome series"
+                          placeholder={t("Welcome series")}
                         />
                       </div>
 
                       <div className="grid gap-2">
-                        <Label>Description</Label>
+                        <Label>{t("Description")}</Label>
                         <Textarea
                           value={flow.description}
                           onChange={(event) => {
@@ -634,13 +641,15 @@ export default function FlowEditorPage() {
                             });
                             setDirty(true);
                           }}
-                          placeholder="What this flow does and who it is for"
+                          placeholder={t(
+                            "What this flow does and who it is for",
+                          )}
                           rows={3}
                         />
                       </div>
 
                       <div className="grid gap-2">
-                        <Label>Delivery policy</Label>
+                        <Label>{t("Delivery policy")}</Label>
                         <Select
                           value={flow.message_kind}
                           onValueChange={(value) => {
@@ -657,23 +666,24 @@ export default function FlowEditorPage() {
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="marketing">
-                              Marketing — honors opt-out
+                              {t("Marketing — honors opt-out")}
                             </SelectItem>
                             <SelectItem value="transactional">
-                              Transactional — service message
+                              {t("Transactional — service message")}
                             </SelectItem>
                           </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">
-                          Transactional delivery is only for essential order or
-                          service messages.
+                          {t(
+                            "Transactional delivery is only for essential order or service messages.",
+                          )}
                         </p>
                       </div>
 
                       <div className="grid gap-2">
                         <Label className="flex items-center gap-2">
                           <Tags className="size-3.5" />
-                          Tags
+                          {t("Tags")}
                         </Label>
                         <div className="flex gap-2">
                           <Input
@@ -687,10 +697,10 @@ export default function FlowEditorPage() {
                                 addTag();
                               }
                             }}
-                            placeholder="Add a tag"
+                            placeholder={t("Add a tag")}
                           />
                           <Button
-                            aria-label="Add tag"
+                            aria-label={t("Add tag")}
                             type="button"
                             size="icon"
                             variant="outline"
@@ -709,7 +719,7 @@ export default function FlowEditorPage() {
                               >
                                 {tag}
                                 <button
-                                  aria-label={`Remove ${tag}`}
+                                  aria-label={`${t("Remove")} ${tag}`}
                                   type="button"
                                   className="rounded-full p-0.5 hover:bg-background/80"
                                   onClick={() => removeTag(tag)}
@@ -721,7 +731,7 @@ export default function FlowEditorPage() {
                           </div>
                         ) : (
                           <p className="text-xs text-muted-foreground">
-                            No tags added.
+                            {t("No tags added.")}
                           </p>
                         )}
                       </div>
@@ -733,7 +743,7 @@ export default function FlowEditorPage() {
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
-                      aria-label="More flow actions"
+                      aria-label={t("More flow actions")}
                       size="icon"
                       variant="outline"
                     >
@@ -746,20 +756,20 @@ export default function FlowEditorPage() {
                       onSelect={() => void handleSimulate()}
                     >
                       <Play className="size-4" />
-                      {simulating ? "Testing flow…" : "Test flow"}
+                      {simulating ? t("Testing flow…") : t("Test flow")}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
               {!isNew ? (
                 <Button
-                  aria-label="Save flow draft"
+                  aria-label={t("Save flow draft")}
                   variant="outline"
                   onClick={() => void handleSave()}
                   disabled={!compatibility.canEdit || saving || !triggerChosen}
                 >
                   <Save className="size-4" />
-                  <span className="hidden md:inline">Save draft</span>
+                  <span className="hidden md:inline">{t("Save draft")}</span>
                 </Button>
               ) : null}
               {isNew ? (
@@ -767,7 +777,7 @@ export default function FlowEditorPage() {
                   onClick={() => void handleSave()}
                   disabled={!compatibility.canEdit || saving || !triggerChosen}
                 >
-                  Create flow
+                  {t("Create flow")}
                 </Button>
               ) : (
                 <Button
@@ -778,9 +788,11 @@ export default function FlowEditorPage() {
                 >
                   <Rocket className="size-4" />
                   <span className="hidden md:inline">
-                    {flow.status === "active" ? "Publish changes" : "Publish"}
+                    {flow.status === "active"
+                      ? t("Publish changes")
+                      : t("Publish")}
                   </span>
-                  <span className="md:hidden">Publish</span>
+                  <span className="md:hidden">{t("Publish")}</span>
                 </Button>
               )}
             </div>
