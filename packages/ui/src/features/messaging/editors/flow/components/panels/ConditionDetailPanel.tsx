@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "../../../../../../components/ui/select";
 
+import { useFlowT } from "../../flow-i18n";
 export interface ConditionClause {
   field: string;
   operator:
@@ -157,6 +158,7 @@ export function ConditionDetailPanel({
   data,
   onChange,
 }: ConditionDetailPanelProps) {
+  const t = useFlowT();
   const group = normalizeConditions(data);
   const eventCheck = (data.check_event_types_since_start ?? []).join(", ");
 
@@ -211,10 +213,13 @@ export function ConditionDetailPanel({
       {/* Condition Explanation */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Conditional split</Label>
+          <Label className="text-sm font-medium">
+            {t("Conditional split")}
+          </Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Split the flow based on conditions. Profiles that match go to
-            &quot;Yes&quot;, others go to &quot;No&quot;.
+            {t(
+              'Split the flow based on conditions. Profiles that match go to "Yes", others go to "No".',
+            )}
           </p>
         </div>
       </div>
@@ -222,11 +227,13 @@ export function ConditionDetailPanel({
       <div className="space-y-3 p-4">
         <div>
           <Label className="text-sm font-medium">
-            Live event since flow start
+            {t("Live event since flow start")}
           </Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Klaviyo-style check (preferred for &quot;Has Placed Order?&quot;).
-            Yes = event found. Example: <code>order.placed</code>
+            {t(
+              'Checks whether the event happened since the flow started (best for "Has placed order?"). Yes = event found. Example:',
+            )}{" "}
+            <code>order.placed</code>
           </p>
         </div>
         <Input
@@ -252,9 +259,11 @@ export function ConditionDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <Label className="text-sm font-medium">Profile conditions</Label>
+            <Label className="text-sm font-medium">
+              {t("Profile conditions")}
+            </Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Choose whether every clause or any clause can match.
+              {t("Choose whether every clause or any clause can match.")}
             </p>
           </div>
           <Button
@@ -264,12 +273,12 @@ export function ConditionDetailPanel({
             onClick={addCondition}
           >
             <Plus className="size-3" />
-            Add
+            {t("Add")}
           </Button>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">Match</span>
+          <span className="text-xs text-muted-foreground">{t("Match")}</span>
           <Select
             value={group.match}
             onValueChange={(value) => updateMatch(value as "all" | "any")}
@@ -278,8 +287,8 @@ export function ConditionDetailPanel({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All</SelectItem>
-              <SelectItem value="any">Any</SelectItem>
+              <SelectItem value="all">{t("All")}</SelectItem>
+              <SelectItem value="any">{t("Any")}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -302,7 +311,9 @@ export function ConditionDetailPanel({
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-muted-foreground">
-                  {index === 0 ? "If" : group.match.toUpperCase()}
+                  {index === 0
+                    ? t("If")
+                    : t(group.match === "any" ? "OR" : "AND")}
                 </span>
                 <Button
                   type="button"
@@ -321,17 +332,17 @@ export function ConditionDetailPanel({
                 }
               >
                 <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select field..." />
+                  <SelectValue placeholder={t("Select field...")} />
                 </SelectTrigger>
                 <SelectContent>
                   {Object.entries(groupedFields).map(([category, fields]) => (
                     <div key={category}>
                       <div className="bg-muted px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                        {category}
+                        {t(category)}
                       </div>
                       {fields.map((field) => (
                         <SelectItem key={field.value} value={field.value}>
-                          {field.label}
+                          {t(field.label)}
                         </SelectItem>
                       ))}
                     </div>
@@ -341,12 +352,12 @@ export function ConditionDetailPanel({
 
               {condition.field === "custom" ? (
                 <div>
-                  <Label className="text-xs">Custom field name</Label>
+                  <Label className="text-xs">{t("Custom field name")}</Label>
                   <Input
                     onChange={(e) =>
                       updateCondition(index, { field: e.target.value })
                     }
-                    placeholder="e.g., context.custom_field"
+                    placeholder="context.custom_field"
                     className="mt-1"
                   />
                 </div>
@@ -366,7 +377,7 @@ export function ConditionDetailPanel({
                 <SelectContent>
                   {operatorOptions.map((op) => (
                     <SelectItem key={op.value} value={op.value}>
-                      {op.label}
+                      {t(op.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -374,7 +385,7 @@ export function ConditionDetailPanel({
 
               {selectedOperator ? (
                 <p className="text-xs text-muted-foreground">
-                  {selectedOperator.description}
+                  {t(selectedOperator.description)}
                 </p>
               ) : null}
 
@@ -384,18 +395,21 @@ export function ConditionDetailPanel({
                   onChange={(e) =>
                     updateCondition(index, { value: e.target.value })
                   }
-                  placeholder="Enter value..."
+                  placeholder={t("Enter value...")}
                 />
               ) : null}
 
               <div className="rounded-lg bg-background p-3">
                 <p className="text-xs text-muted-foreground">
-                  Condition preview:
+                  {t("Condition preview:")}
                 </p>
                 <p className="mt-1 font-mono text-sm">
-                  {selectedField?.label || condition.field || "[field]"}{" "}
+                  {(selectedField ? t(selectedField.label) : "") ||
+                    condition.field ||
+                    "[field]"}{" "}
                   <span className="text-primary">
-                    {selectedOperator?.label || condition.operator}
+                    {(selectedOperator ? t(selectedOperator.label) : "") ||
+                      condition.operator}
                   </span>
                   {requiresValue ? (
                     <> &quot;{condition.value || "[value]"}&quot;</>
@@ -411,18 +425,18 @@ export function ConditionDetailPanel({
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-center dark:border-green-900 dark:bg-green-950/40">
             <p className="text-xs font-medium text-green-700 dark:text-green-300">
-              Yes
+              {t("Yes")}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Condition group is true
+              {t("Condition group is true")}
             </p>
           </div>
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-center dark:border-red-900 dark:bg-red-950/40">
             <p className="text-xs font-medium text-red-700 dark:text-red-300">
-              No
+              {t("No")}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Condition group is false
+              {t("Condition group is false")}
             </p>
           </div>
         </div>

@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "../../../../../../components/ui/select";
 
+import { useFlowT } from "../../flow-i18n";
 export interface DelayDetailData {
   duration: number;
   unit: "minutes" | "hours" | "days";
@@ -64,7 +65,14 @@ const timeOptions = [
   "23:00",
 ];
 
+function unitLabel(unit: string | undefined) {
+  if (unit === "minutes") return "minutes";
+  if (unit === "hours") return "hours";
+  return "days";
+}
+
 export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
+  const t = useFlowT();
   const toggleDayOfWeek = (day: number) => {
     const currentDays = data.days_of_week || [];
     const newDays = currentDays.includes(day)
@@ -87,14 +95,14 @@ export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
       {/* Basic Duration */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Settings</Label>
+          <Label className="text-sm font-medium">{t("Settings")}</Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Set the time delay for this step
+            {t("Set the time delay for this step")}
           </p>
         </div>
 
         <div>
-          <Label className="text-xs">Set time delay</Label>
+          <Label className="text-xs">{t("Set time delay")}</Label>
           <div className="mt-1 flex items-center gap-2">
             <Input
               type="number"
@@ -115,9 +123,9 @@ export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="minutes">Minutes</SelectItem>
-                <SelectItem value="hours">Hours</SelectItem>
-                <SelectItem value="days">Days</SelectItem>
+                <SelectItem value="minutes">{t("Minutes")}</SelectItem>
+                <SelectItem value="hours">{t("Hours")}</SelectItem>
+                <SelectItem value="days">{t("Days")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -140,17 +148,17 @@ export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
           />
           <div className="flex-1">
             <Label htmlFor="until-time" className="cursor-pointer text-sm">
-              Delay until a specific time of day
+              {t("Delay until a specific time of day")}
             </Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              After the duration, wait until this time before proceeding
+              {t("After the duration, wait until this time before proceeding")}
             </p>
           </div>
         </div>
 
         {data.until_time_of_day ? (
           <div className="pl-7">
-            <Label className="text-xs">Time of day</Label>
+            <Label className="text-xs">{t("Time of day")}</Label>
             <Select
               value={data.time_of_day || "09:00"}
               onValueChange={(value) => onChange({ time_of_day: value })}
@@ -167,8 +175,9 @@ export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
               </SelectContent>
             </Select>
             <p className="mt-2 text-xs text-muted-foreground">
-              Emails will be sent at this time in the recipient&apos;s timezone
-              (if available) or UTC.
+              {t(
+                "Emails will be sent at this time in the recipient's timezone (if available) or UTC.",
+              )}
             </p>
           </div>
         ) : null}
@@ -192,17 +201,17 @@ export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
           />
           <div className="flex-1">
             <Label htmlFor="until-days" className="cursor-pointer text-sm">
-              Delay until specific days of the week
+              {t("Delay until specific days of the week")}
             </Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Only proceed on selected days
+              {t("Only proceed on selected days")}
             </p>
           </div>
         </div>
 
         {data.until_days_of_week ? (
           <div className="pl-7">
-            <Label className="text-xs">Days of week</Label>
+            <Label className="text-xs">{t("Days of week")}</Label>
             <div className="mt-2 flex gap-1">
               {daysOfWeek.map((day) => {
                 const isSelected = (data.days_of_week || []).includes(
@@ -218,17 +227,21 @@ export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
                         ? "bg-primary text-primary-foreground"
                         : "bg-muted text-muted-foreground hover:bg-accent"
                     }`}
-                    title={day.fullLabel}
+                    title={t(day.fullLabel)}
                   >
-                    {day.label}
+                    {t(day.label)}
                   </button>
                 );
               })}
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
               {(data.days_of_week || []).length === 0
-                ? "Select at least one day"
-                : `Will proceed on: ${(data.days_of_week || []).map((d) => daysOfWeek[d].fullLabel).join(", ")}`}
+                ? t("Select at least one day")
+                : t("Will proceed on: {days}", {
+                    days: (data.days_of_week || [])
+                      .map((d) => t(daysOfWeek[d].fullLabel))
+                      .join(", "),
+                  })}
             </p>
           </div>
         ) : null}
@@ -237,14 +250,24 @@ export function DelayDetailPanel({ data, onChange }: DelayDetailPanelProps) {
       {/* Summary */}
       <div className="p-4">
         <p className="text-xs text-muted-foreground">
-          <strong>Summary:</strong> Wait {data.duration} {data.unit}
+          <strong>{t("Summary:")}</strong>{" "}
+          {t("Wait {duration} {unit}", {
+            duration: data.duration,
+            unit: t(unitLabel(data.unit)),
+          })}
           {data.until_time_of_day
-            ? `, then until ${formatTime(data.time_of_day || "09:00")}`
+            ? t(", then until {time}", {
+                time: formatTime(data.time_of_day || "09:00"),
+              })
             : ""}
           {data.until_days_of_week &&
           data.days_of_week &&
           data.days_of_week.length > 0
-            ? `, only on ${data.days_of_week.map((d) => daysOfWeek[d].label).join(", ")}`
+            ? t(", only on {days}", {
+                days: data.days_of_week
+                  .map((d) => t(daysOfWeek[d].label))
+                  .join(", "),
+              })
             : ""}
         </p>
       </div>

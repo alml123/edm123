@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "../../../../../../components/ui/select";
 
+import { useFlowT } from "../../flow-i18n";
 export interface TriggerDetailData {
   trigger_event: string;
   // Re-entry criteria
@@ -99,6 +100,7 @@ export function TriggerDetailPanel({
   data,
   onChange,
 }: TriggerDetailPanelProps) {
+  const t = useFlowT();
   const selectedTrigger = triggerByValue(data.trigger_event);
   const isTimedTrigger = selectedTrigger?.timed ?? false;
   const group = conditionGroup(data.trigger_conditions);
@@ -155,9 +157,9 @@ export function TriggerDetailPanel({
       {/* Trigger Selection */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Trigger</Label>
+          <Label className="text-sm font-medium">{t("Trigger")}</Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            What event starts this flow?
+            {t("What event starts this flow?")}
           </p>
         </div>
 
@@ -166,12 +168,12 @@ export function TriggerDetailPanel({
           onValueChange={(value) => onChange({ trigger_event: value })}
         >
           <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select trigger..." />
+            <SelectValue placeholder={t("Select trigger...")} />
           </SelectTrigger>
           <SelectContent>
             {TRIGGER_CATALOG.map((trigger) => (
               <SelectItem key={trigger.value} value={trigger.value}>
-                {trigger.label}
+                {t(trigger.label)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -188,14 +190,14 @@ export function TriggerDetailPanel({
       {isTimedTrigger ? (
         <div className="space-y-3 p-4">
           <div>
-            <Label className="text-sm font-medium">Trigger Timing</Label>
+            <Label className="text-sm font-medium">{t("Trigger Timing")}</Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Add a delay after Messaging receives the event.
+              {t("Add a delay after Messaging receives the event.")}
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-sm">Trigger after</span>
+            <span className="text-sm">{t("Trigger after")}</span>
             <Input
               type="number"
               value={data.trigger_delay_hours ?? 1}
@@ -210,13 +212,13 @@ export function TriggerDetailPanel({
               className="w-20"
               min={0}
             />
-            <span className="text-sm">hours</span>
+            <span className="text-sm">{t("hours")}</span>
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Shopify recovery waits for one hour of cart or checkout inactivity.
-            This adds an extra delay; use 0 to start when the recovery event
-            arrives.
+            {t(
+              "Shopify recovery waits for one hour of cart or checkout inactivity. This adds an extra delay; use 0 to start when the recovery event arrives.",
+            )}
           </p>
         </div>
       ) : null}
@@ -224,9 +226,11 @@ export function TriggerDetailPanel({
       {/* Re-entry Criteria */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Re-entry criteria</Label>
+          <Label className="text-sm font-medium">
+            {t("Re-entry criteria")}
+          </Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Can someone re-enter this flow after completing it?
+            {t("Can someone re-enter this flow after completing it?")}
           </p>
         </div>
 
@@ -238,7 +242,7 @@ export function TriggerDetailPanel({
               checked={data.reentry_mode === "always"}
               onChange={() => onChange({ reentry_mode: "always" })}
             />
-            Every unique event
+            {t("Every unique event")}
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -247,7 +251,7 @@ export function TriggerDetailPanel({
               checked={(data.reentry_mode || "never") === "never"}
               onChange={() => onChange({ reentry_mode: "never" })}
             />
-            No re-entry (once per person)
+            {t("No re-entry (once per person)")}
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -256,20 +260,21 @@ export function TriggerDetailPanel({
               checked={data.reentry_mode === "after_duration"}
               onChange={() => onChange({ reentry_mode: "after_duration" })}
             />
-            Allow re-entry after a time period
+            {t("Allow re-entry after a time period")}
           </label>
         </div>
 
         {data.reentry_mode === "always" ? (
           <p className="pl-6 text-xs text-muted-foreground">
-            Use for order- and cart-based flows. Duplicate source event IDs are
-            still ignored.
+            {t(
+              "Use for order- and cart-based flows. Duplicate source event IDs are still ignored.",
+            )}
           </p>
         ) : null}
 
         {data.reentry_mode === "after_duration" ? (
           <div className="mt-2 flex items-center gap-2 pl-6">
-            <span className="text-sm">Re-enter after</span>
+            <span className="text-sm">{t("Re-enter after")}</span>
             <Input
               type="number"
               value={data.reentry_duration ?? 7}
@@ -289,8 +294,8 @@ export function TriggerDetailPanel({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="hours">Hours</SelectItem>
-                <SelectItem value="days">Days</SelectItem>
+                <SelectItem value="hours">{t("Hours")}</SelectItem>
+                <SelectItem value="days">{t("Days")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -301,20 +306,22 @@ export function TriggerDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <Label className="text-sm font-medium">Trigger filters</Label>
+            <Label className="text-sm font-medium">
+              {t("Trigger filters")}
+            </Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Add conditions to filter who enters this flow
+              {t("Add conditions to filter who enters this flow")}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={addCondition}>
             <Plus className="size-3" />
-            Add
+            {t("Add")}
           </Button>
         </div>
 
         {conditions.length > 0 ? (
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">Match</span>
+            <span className="text-xs text-muted-foreground">{t("Match")}</span>
             <Select
               value={group.match}
               onValueChange={(value) => updateMatch(value as "all" | "any")}
@@ -323,14 +330,14 @@ export function TriggerDetailPanel({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="any">Any</SelectItem>
+                <SelectItem value="all">{t("All")}</SelectItem>
+                <SelectItem value="any">{t("Any")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
         ) : (
           <p className="text-xs italic text-muted-foreground">
-            No filters. All matching subscribers will enter this flow.
+            {t("No filters. All matching subscribers will enter this flow.")}
           </p>
         )}
 
@@ -341,7 +348,9 @@ export function TriggerDetailPanel({
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted-foreground">
-                {index === 0 ? "If" : group.match.toUpperCase()}
+                {index === 0
+                  ? t("If")
+                  : t(group.match === "any" ? "OR" : "AND")}
               </span>
               <Button
                 variant="ghost"
@@ -360,18 +369,18 @@ export function TriggerDetailPanel({
               }
             >
               <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select field..." />
+                <SelectValue placeholder={t("Select field...")} />
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(groupedFilterFields).map(
                   ([category, fields]) => (
                     <div key={category}>
                       <div className="bg-muted px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                        {category}
+                        {t(category)}
                       </div>
                       {fields.map((field) => (
                         <SelectItem key={field.value} value={field.value}>
-                          {field.label}
+                          {t(field.label)}
                         </SelectItem>
                       ))}
                     </div>
@@ -395,7 +404,7 @@ export function TriggerDetailPanel({
               <SelectContent>
                 {filterOperatorOptions.map((op) => (
                   <SelectItem key={op.value} value={op.value}>
-                    {op.label}
+                    {t(op.label)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -411,7 +420,7 @@ export function TriggerDetailPanel({
               onChange={(e) =>
                 updateCondition(index, { value: e.target.value })
               }
-              placeholder="Enter value..."
+              placeholder={t("Enter value...")}
             />
           </div>
         ))}
@@ -419,8 +428,8 @@ export function TriggerDetailPanel({
         {conditions.length > 0 ? (
           <p className="text-xs text-muted-foreground">
             {group.match === "any"
-              ? "Any condition can match (OR logic)."
-              : "All conditions must match (AND logic)."}
+              ? t("Any condition can match (OR logic).")
+              : t("All conditions must match (AND logic).")}
           </p>
         ) : null}
       </div>

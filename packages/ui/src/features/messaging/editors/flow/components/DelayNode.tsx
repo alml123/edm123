@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "../../../../../components/ui/select";
 
+import { useFlowT } from "../flow-i18n";
 export interface DelayNodeData {
   duration: number;
   unit: "minutes" | "hours" | "days";
@@ -19,6 +20,7 @@ export interface DelayNodeData {
 }
 
 export function DelayNode({ data, selected }: NodeProps) {
+  const t = useFlowT();
   const nodeData = data as unknown as DelayNodeData;
 
   return (
@@ -35,7 +37,7 @@ export function DelayNode({ data, selected }: NodeProps) {
 
       <div className="flex items-center gap-2 rounded-t-md border-b border-border bg-muted px-3 py-2">
         <Clock className="size-4 text-orange-500" />
-        <span className="text-sm font-medium text-foreground">Wait</span>
+        <span className="text-sm font-medium text-foreground">{t("Wait")}</span>
       </div>
 
       <div className="p-3">
@@ -63,9 +65,9 @@ export function DelayNode({ data, selected }: NodeProps) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="minutes">Minutes</SelectItem>
-              <SelectItem value="hours">Hours</SelectItem>
-              <SelectItem value="days">Days</SelectItem>
+              <SelectItem value="minutes">{t("Minutes")}</SelectItem>
+              <SelectItem value="hours">{t("Hours")}</SelectItem>
+              <SelectItem value="days">{t("Days")}</SelectItem>
             </SelectContent>
           </Select>
         </div>

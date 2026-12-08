@@ -30,6 +30,7 @@ import {
   TableRow,
 } from "../../../../../../components/ui/table";
 
+import { useFlowT } from "../../flow-i18n";
 type EmailVariant = {
   template_id: string;
   subject_override?: string;
@@ -98,6 +99,7 @@ export function EmailDetailPanel({
   onChange,
   flowId,
 }: EmailDetailPanelProps) {
+  const t = useFlowT();
   const { storeId } = useStoreScope();
   const [templateDetailsResult, setTemplateDetailsResult] = useState<{
     templateId: string;
@@ -187,14 +189,14 @@ export function EmailDetailPanel({
   async function sendTest() {
     if (testRequestInFlight.current) return;
     if (!data.template_id) {
-      const text = "Select a template on this step first";
+      const text = t("Select a template on this step first");
       setTestStatus({ tone: "err", text });
       toast.error(text);
       return;
     }
     const email = testEmail.trim();
     if (!email) {
-      const text = "Enter a recipient email";
+      const text = t("Enter a recipient email");
       setTestStatus({ tone: "err", text });
       toast.error(text);
       return;
@@ -220,11 +222,14 @@ export function EmailDetailPanel({
       );
       const text =
         result.message ??
-        (result.dry_run ? "Dry-run test rendered" : `Test sent to ${email}`);
+        (result.dry_run
+          ? t("Dry-run test rendered")
+          : t("Test sent to {email}", { email }));
       setTestStatus({ tone: "ok", text });
       toast.success(text);
     } catch (error) {
-      const text = error instanceof Error ? error.message : "Test send failed";
+      const text =
+        error instanceof Error ? error.message : t("Test send failed");
       setTestStatus({ tone: "err", text });
       toast.error(text);
     } finally {
@@ -321,15 +326,20 @@ export function EmailDetailPanel({
       {/* Send test first — above the tall preview so it is always visible */}
       <div className="space-y-2 p-4">
         <div>
-          <Label className="text-sm font-medium">Send a test email</Label>
+          <Label className="text-sm font-medium">
+            {t("Send a test email")}
+          </Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Subject arrives as <span className="font-medium">[TEST] …</span> via
-            this store&apos;s Resend account. Check spam if it does not land.
+            {t("Subject arrives as")}{" "}
+            <span className="font-medium">[TEST] …</span>{" "}
+            {t(
+              "via this store's Resend account. Check spam if it does not land.",
+            )}
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input
-            aria-label="Test recipient email"
+            aria-label={t("Test recipient email")}
             className="sm:flex-1"
             disabled={testPending}
             onChange={(event) => {
@@ -352,7 +362,7 @@ export function EmailDetailPanel({
             type="button"
           >
             <FlaskConical className="size-4" />
-            {testPending ? "Sending…" : "Send test"}
+            {testPending ? t("Sending…") : t("Send test")}
           </Button>
         </div>
         {testStatus ? (
@@ -373,16 +383,16 @@ export function EmailDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <Label className="text-sm font-medium">Email preview</Label>
+            <Label className="text-sm font-medium">{t("Email preview")}</Label>
             <p className="truncate text-xs text-muted-foreground">
               {previewSubject ||
                 selectedTemplate?.name ||
-                "Select a template to preview"}
+                t("Select a template to preview")}
             </p>
           </div>
           <div className="flex shrink-0 gap-1">
             <Button
-              aria-label="Desktop preview"
+              aria-label={t("Desktop preview")}
               size="sm"
               type="button"
               variant={previewMode === "desktop" ? "default" : "outline"}
@@ -391,7 +401,7 @@ export function EmailDetailPanel({
               <Monitor className="size-3.5" />
             </Button>
             <Button
-              aria-label="Mobile preview"
+              aria-label={t("Mobile preview")}
               size="sm"
               type="button"
               variant={previewMode === "mobile" ? "default" : "outline"}
@@ -404,15 +414,15 @@ export function EmailDetailPanel({
 
         {!data.template_id ? (
           <div className="grid h-72 place-items-center rounded-md border border-dashed border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground">
-            Choose a template on this step to see the rendered email.
+            {t("Choose a template on this step to see the rendered email.")}
           </div>
         ) : templatePreview.isPending ? (
           <div className="grid h-72 place-items-center rounded-md border border-border bg-muted/40 text-xs text-muted-foreground">
-            Rendering preview…
+            {t("Rendering preview…")}
           </div>
         ) : templatePreview.error || !previewHtml ? (
           <div className="grid h-72 place-items-center rounded-md border border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground">
-            Preview unavailable for this template.
+            {t("Preview unavailable for this template.")}
           </div>
         ) : (
           <div className="overflow-auto rounded-md border border-border bg-[#efefef] p-3">
@@ -434,16 +444,16 @@ export function EmailDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1">
-            <Label className="text-sm font-medium">Email name</Label>
+            <Label className="text-sm font-medium">{t("Email name")}</Label>
             <Input
               value={data.name || ""}
               onChange={(e) => onChange({ name: e.target.value })}
-              placeholder={selectedTemplate?.name || "Email step name"}
+              placeholder={selectedTemplate?.name || t("Email step name")}
               className="mt-1"
             />
           </div>
           <div>
-            <Label className="text-sm font-medium">Status</Label>
+            <Label className="text-sm font-medium">{t("Status")}</Label>
             <Select
               value={data.step_status || "live"}
               onValueChange={(value) =>
@@ -457,13 +467,13 @@ export function EmailDetailPanel({
                 <SelectItem value="live">
                   <div className="flex items-center gap-2">
                     <span className="size-2 rounded-full bg-green-600" />
-                    Live
+                    {t("Live")}
                   </div>
                 </SelectItem>
                 <SelectItem value="disabled">
                   <div className="flex items-center gap-2">
                     <span className="size-2 rounded-full bg-red-600" />
-                    Disabled
+                    {t("Disabled")}
                   </div>
                 </SelectItem>
               </SelectContent>
@@ -475,20 +485,20 @@ export function EmailDetailPanel({
       {/* Performance Metrics */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Performance</Label>
+          <Label className="text-sm font-medium">{t("Performance")}</Label>
           <p className="text-xs text-muted-foreground">
             {analytics
-              ? `Based on ${analytics.sent} sent email${analytics.sent !== 1 ? "s" : ""}`
-              : "No data yet"}
+              ? t("Based on {count} sent emails", { count: analytics.sent })
+              : t("No data yet")}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div>
-            <p className="text-xs text-muted-foreground">Sent</p>
+            <p className="text-xs text-muted-foreground">{t("Sent")}</p>
             <p className="text-sm font-medium">{analytics?.sent ?? "—"}</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Open rate</p>
+            <p className="text-xs text-muted-foreground">{t("Open rate")}</p>
             <p className="text-sm font-medium">
               {analytics && analytics.sent > 0
                 ? `${analytics.open_rate}%`
@@ -499,7 +509,7 @@ export function EmailDetailPanel({
             </p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Click rate</p>
+            <p className="text-xs text-muted-foreground">{t("Click rate")}</p>
             <p className="text-sm font-medium">
               {analytics && analytics.sent > 0
                 ? `${analytics.click_rate}%`
@@ -510,7 +520,7 @@ export function EmailDetailPanel({
             </p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Delivered</p>
+            <p className="text-xs text-muted-foreground">{t("Delivered")}</p>
             <p className="text-sm font-medium">
               {analytics && analytics.sent > 0
                 ? `${analytics.delivered}/${analytics.sent}`
@@ -518,11 +528,13 @@ export function EmailDetailPanel({
             </p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Skipped</p>
+            <p className="text-xs text-muted-foreground">{t("Skipped")}</p>
             <p className="text-sm font-medium">{analytics?.skipped ?? 0}</p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Attributed revenue</p>
+            <p className="text-xs text-muted-foreground">
+              {t("Attributed revenue")}
+            </p>
             <p className="text-sm font-medium">
               {conversion
                 ? conversion.attributed_revenue.toLocaleString(undefined, {
@@ -534,7 +546,9 @@ export function EmailDetailPanel({
             </p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">Attributed orders</p>
+            <p className="text-xs text-muted-foreground">
+              {t("Attributed orders")}
+            </p>
             <p className="text-sm font-medium">
               {conversion ? conversion.attributed_orders.toLocaleString() : "—"}
             </p>
@@ -545,33 +559,39 @@ export function EmailDetailPanel({
       {/* Recipient delivery history */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Recipient history</Label>
+          <Label className="text-sm font-medium">
+            {t("Recipient history")}
+          </Label>
           <p className="text-xs text-muted-foreground">
             {deliveryHistory.isPending
-              ? "Loading recipients…"
+              ? t("Loading recipients…")
               : deliveryHistory.data
-                ? `${deliveryHistory.data.total.toLocaleString()} recipient${deliveryHistory.data.total === 1 ? "" : "s"}`
-                : "No recipient history yet"}
+                ? t("{count} recipients", {
+                    count: deliveryHistory.data.total.toLocaleString(),
+                  })
+                : t("No recipient history yet")}
           </p>
         </div>
         {deliveryHistory.isPending ? (
-          <p className="text-xs text-muted-foreground">Loading…</p>
+          <p className="text-xs text-muted-foreground">{t("Loading…")}</p>
         ) : deliveryHistory.error ? (
-          <p className="text-xs text-destructive">Could not load recipients</p>
+          <p className="text-xs text-destructive">
+            {t("Could not load recipients")}
+          </p>
         ) : (deliveryHistory.data?.recipients.length ?? 0) === 0 ? (
           <p className="text-xs text-muted-foreground">
-            No sends recorded for this step yet.
+            {t("No sends recorded for this step yet.")}
           </p>
         ) : (
           <div className="max-h-72 overflow-auto rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Subscriber</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Sent</TableHead>
-                  <TableHead>Opened</TableHead>
-                  <TableHead>Clicked</TableHead>
+                  <TableHead>{t("Subscriber")}</TableHead>
+                  <TableHead>{t("Status")}</TableHead>
+                  <TableHead>{t("Sent")}</TableHead>
+                  <TableHead>{t("Opened")}</TableHead>
+                  <TableHead>{t("Clicked")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -611,38 +631,44 @@ export function EmailDetailPanel({
       {/* Subject and Sender */}
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between">
-          <Label className="text-sm font-medium">Subject and sender</Label>
+          <Label className="text-sm font-medium">
+            {t("Subject and sender")}
+          </Label>
           <Button
             variant="outline"
             size="sm"
             onClick={() => setShowSubjectEdit(!showSubjectEdit)}
           >
-            {showSubjectEdit ? "Done" : "Edit"}
+            {showSubjectEdit ? t("Done") : t("Edit")}
           </Button>
         </div>
 
         {!showSubjectEdit ? (
           <div className="space-y-2">
             <div>
-              <p className="text-xs text-muted-foreground">Subject line</p>
+              <p className="text-xs text-muted-foreground">
+                {t("Subject line")}
+              </p>
               <p className="text-sm">
                 {data.subject_override ||
                   templateDetails?.subject ||
-                  "Use template default"}
+                  t("Use template default")}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Preview text</p>
+              <p className="text-xs text-muted-foreground">
+                {t("Preview text")}
+              </p>
               <p className="text-sm">
                 {data.preview_text_override ||
                   templateDetails?.preview_text ||
-                  "Use template default"}
+                  t("Use template default")}
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Sender</p>
+              <p className="text-xs text-muted-foreground">{t("Sender")}</p>
               <p className="text-sm">
-                {data.sender_name_override || "Your store"} &lt;
+                {data.sender_name_override || t("Your store")} &lt;
                 {data.sender_email_override || "hello@example.com"}&gt;
               </p>
             </div>
@@ -650,19 +676,19 @@ export function EmailDetailPanel({
         ) : (
           <div className="space-y-3">
             <div>
-              <Label className="text-xs">Subject line override</Label>
+              <Label className="text-xs">{t("Subject line override")}</Label>
               <Input
                 value={data.subject_override || ""}
                 onChange={(e) => onChange({ subject_override: e.target.value })}
                 placeholder={
                   templateDetails?.subject ||
-                  "Leave empty to use template default"
+                  t("Leave empty to use template default")
                 }
                 className="mt-1"
               />
             </div>
             <div>
-              <Label className="text-xs">Preview text override</Label>
+              <Label className="text-xs">{t("Preview text override")}</Label>
               <Input
                 value={data.preview_text_override || ""}
                 onChange={(e) =>
@@ -670,24 +696,24 @@ export function EmailDetailPanel({
                 }
                 placeholder={
                   templateDetails?.preview_text ||
-                  "Leave empty to use template default"
+                  t("Leave empty to use template default")
                 }
                 className="mt-1"
               />
             </div>
             <div>
-              <Label className="text-xs">Sender name override</Label>
+              <Label className="text-xs">{t("Sender name override")}</Label>
               <Input
                 value={data.sender_name_override || ""}
                 onChange={(e) =>
                   onChange({ sender_name_override: e.target.value })
                 }
-                placeholder="Your store"
+                placeholder={t("Your store")}
                 className="mt-1"
               />
             </div>
             <div>
-              <Label className="text-xs">Sender email override</Label>
+              <Label className="text-xs">{t("Sender email override")}</Label>
               <Input
                 value={data.sender_email_override || ""}
                 onChange={(e) =>
@@ -703,13 +729,13 @@ export function EmailDetailPanel({
 
       {/* Template Selection */}
       <div className="space-y-3 p-4">
-        <Label className="text-sm font-medium">Template</Label>
+        <Label className="text-sm font-medium">{t("Template")}</Label>
         <Select
           value={data.template_id || ""}
           onValueChange={(value) => onChange({ template_id: value })}
         >
           <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select template..." />
+            <SelectValue placeholder={t("Select template...")} />
           </SelectTrigger>
           <SelectContent>
             {(templates || []).map((t) => (
@@ -725,9 +751,11 @@ export function EmailDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <Label className="text-sm font-medium">A/B test</Label>
+            <Label className="text-sm font-medium">{t("A/B test")}</Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Split recipients deterministically between two email variants
+              {t(
+                "Split recipients deterministically between two email variants",
+              )}
             </p>
           </div>
           <Switch
@@ -739,11 +767,11 @@ export function EmailDetailPanel({
         {data.ab_test_enabled ? (
           <div className="space-y-3">
             <div>
-              <Label className="text-xs">Test flag</Label>
+              <Label className="text-xs">{t("Test flag")}</Label>
               <Input
                 value={data.ab_test_flag || "email-template-test"}
                 onChange={(e) => onChange({ ab_test_flag: e.target.value })}
-                placeholder="email-template-test"
+                placeholder={t("email-template-test")}
                 className="mt-1"
               />
             </div>
@@ -753,7 +781,7 @@ export function EmailDetailPanel({
                 className="space-y-2 rounded-lg border border-border bg-muted p-3"
               >
                 <div className="text-xs font-medium uppercase text-muted-foreground">
-                  Variant {key}
+                  {t("Variant")} {key}
                 </div>
                 <Select
                   value={variant.template_id || ""}
@@ -762,7 +790,7 @@ export function EmailDetailPanel({
                   }
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select template..." />
+                    <SelectValue placeholder={t("Select template...")} />
                   </SelectTrigger>
                   <SelectContent>
                     {(templates || []).map((t) => (
@@ -777,7 +805,7 @@ export function EmailDetailPanel({
                   onChange={(e) =>
                     updateAbVariant(key, { subject_override: e.target.value })
                   }
-                  placeholder="Optional subject override"
+                  placeholder={t("Optional subject override")}
                 />
               </div>
             ))}
@@ -789,9 +817,9 @@ export function EmailDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <Label className="text-sm font-medium">Smart sending</Label>
+            <Label className="text-sm font-medium">{t("Smart sending")}</Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Skip profiles who were emailed recently
+              {t("Skip profiles who were emailed recently")}
             </p>
           </div>
           <Switch
@@ -804,7 +832,7 @@ export function EmailDetailPanel({
 
         {data.skip_recently_emailed ? (
           <div className="flex items-center gap-2">
-            <span className="text-sm">Skip if emailed within</span>
+            <span className="text-sm">{t("Skip if emailed within")}</span>
             <Input
               type="number"
               value={data.skip_recently_emailed_hours ?? 16}
@@ -816,7 +844,7 @@ export function EmailDetailPanel({
               className="w-16"
               min={1}
             />
-            <span className="text-sm">hours</span>
+            <span className="text-sm">{t("hours")}</span>
           </div>
         ) : null}
       </div>
@@ -824,9 +852,11 @@ export function EmailDetailPanel({
       {/* Send-time exclusions */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Send-time exclusions</Label>
+          <Label className="text-sm font-medium">
+            {t("Send-time exclusions")}
+          </Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Recheck customer events immediately before this email sends.
+            {t("Recheck customer events immediately before this email sends.")}
           </p>
         </div>
         {[
@@ -853,9 +883,9 @@ export function EmailDetailPanel({
             key={option.value}
           >
             <div>
-              <p className="text-sm">{option.label}</p>
+              <p className="text-sm">{t(option.label)}</p>
               <p className="text-xs text-muted-foreground">
-                {option.description}
+                {t(option.description)}
               </p>
             </div>
             <Switch
@@ -869,10 +899,11 @@ export function EmailDetailPanel({
         {excludedEventTypes.length > 0 ? (
           <div className="flex items-start justify-between gap-4 border-t pt-3">
             <div>
-              <p className="text-sm">Only match the triggering order</p>
+              <p className="text-sm">{t("Only match the triggering order")}</p>
               <p className="text-xs text-muted-foreground">
-                Use the order ID so activity on another order does not suppress
-                this email.
+                {t(
+                  "Use the order ID so activity on another order does not suppress this email.",
+                )}
               </p>
             </div>
             <Switch
@@ -893,9 +924,9 @@ export function EmailDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <Label className="text-sm font-medium">UTM tracking</Label>
+            <Label className="text-sm font-medium">{t("UTM tracking")}</Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Add UTM parameters to all links
+              {t("Add UTM parameters to all links")}
             </p>
           </div>
           <Switch

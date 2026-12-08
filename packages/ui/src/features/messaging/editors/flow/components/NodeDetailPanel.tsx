@@ -12,6 +12,7 @@ import { DelayDetailPanel } from "./panels/DelayDetailPanel";
 import { ConditionDetailPanel } from "./panels/ConditionDetailPanel";
 import { DiscountDetailPanel } from "./panels/DiscountDetailPanel";
 
+import { useFlowT } from "../flow-i18n";
 interface NodeDetailPanelProps {
   selectedNode: Node | null;
   templates: Array<{ id: string; name: string }>;
@@ -36,6 +37,7 @@ export function NodeDetailPanel({
   onUpdateNode,
   flowId,
 }: NodeDetailPanelProps) {
+  const t = useFlowT();
   if (!selectedNode) {
     return null;
   }
@@ -87,7 +89,7 @@ export function NodeDetailPanel({
         return (
           <div className="p-4">
             <p className="text-sm text-muted-foreground">
-              This marks the end of the flow. No configuration needed.
+              {t("This marks the end of the flow. No configuration needed.")}
             </p>
           </div>
         );
@@ -95,7 +97,7 @@ export function NodeDetailPanel({
         return (
           <div className="p-4">
             <p className="text-sm text-muted-foreground">
-              Select a node to configure it.
+              {t("Select a node to configure it.")}
             </p>
           </div>
         );
@@ -105,19 +107,19 @@ export function NodeDetailPanel({
   const getNodeTitle = () => {
     switch (selectedNode.type) {
       case "trigger":
-        return "Trigger";
+        return t("Trigger");
       case "email":
-        return "Email details";
+        return t("Email details");
       case "delay":
-        return "Time delay details";
+        return t("Time delay details");
       case "condition":
-        return "Conditional split";
+        return t("Conditional split");
       case "discount":
-        return "Discount code";
+        return t("Discount code");
       case "end":
-        return "End";
+        return t("End");
       default:
-        return "Node details";
+        return t("Node details");
     }
   };
 
@@ -139,7 +141,7 @@ export function NodeDetailPanel({
           </h3>
         </div>
         <Button
-          aria-label="Close inspector"
+          aria-label={t("Close inspector")}
           variant="ghost"
           size="icon-sm"
           onClick={onClose}

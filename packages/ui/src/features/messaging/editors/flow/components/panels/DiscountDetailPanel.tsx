@@ -11,6 +11,7 @@ import {
 } from "../../../../../../components/ui/select";
 import { Switch } from "../../../../../../components/ui/switch";
 
+import { useFlowT } from "../../flow-i18n";
 export interface DiscountDetailData {
   discount_type: "percentage" | "fixed";
   discount_value: number;
@@ -30,6 +31,7 @@ export function DiscountDetailPanel({
   data,
   onChange,
 }: DiscountDetailPanelProps) {
+  const t = useFlowT();
   const hasExpiry = (data.expires_in_days ?? 0) > 0;
   const hasMinPurchase = (data.min_purchase ?? 0) > 0;
 
@@ -38,10 +40,12 @@ export function DiscountDetailPanel({
       {/* Discount Type */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Discount type</Label>
+          <Label className="text-sm font-medium">{t("Discount type")}</Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Generate a unique discount code and inject it into the flow context
-            as {"{{discount_code}}"}.
+            {t(
+              "Generate a unique discount code and inject it into the flow context as",
+            )}{" "}
+            {"{{discount_code}}"}.
           </p>
         </div>
 
@@ -55,8 +59,8 @@ export function DiscountDetailPanel({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="percentage">Percentage off</SelectItem>
-            <SelectItem value="fixed">Fixed amount off</SelectItem>
+            <SelectItem value="percentage">{t("Percentage off")}</SelectItem>
+            <SelectItem value="fixed">{t("Fixed amount off")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -65,7 +69,9 @@ export function DiscountDetailPanel({
       <div className="space-y-3 p-4">
         <div>
           <Label className="text-sm font-medium">
-            {data.discount_type === "percentage" ? "Percentage" : "Amount"}
+            {data.discount_type === "percentage"
+              ? t("Percentage")
+              : t("Amount")}
           </Label>
         </div>
 
@@ -88,7 +94,7 @@ export function DiscountDetailPanel({
 
         {data.discount_type === "fixed" ? (
           <div>
-            <Label className="text-xs">Currency</Label>
+            <Label className="text-xs">{t("Currency")}</Label>
             <Select
               value={data.currency_code || "usd"}
               onValueChange={(value) => onChange({ currency_code: value })}
@@ -108,9 +114,11 @@ export function DiscountDetailPanel({
       {/* Code Prefix */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Code prefix</Label>
+          <Label className="text-sm font-medium">{t("Code prefix")}</Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            A prefix for the generated code (e.g., WELCOME → WELCOME-A3F9B2)
+            {t(
+              "A prefix for the generated code (e.g., WELCOME → WELCOME-A3F9B2)",
+            )}
           </p>
         </div>
 
@@ -123,12 +131,12 @@ export function DiscountDetailPanel({
                 .replace(/[^A-Z0-9]/g, ""),
             })
           }
-          placeholder="e.g., SAVE, WELCOME, VIP"
+          placeholder={t("e.g., SAVE, WELCOME, VIP")}
         />
 
         {data.code_prefix ? (
           <div className="rounded bg-muted p-2">
-            <p className="text-xs text-muted-foreground">Preview:</p>
+            <p className="text-xs text-muted-foreground">{t("Preview:")}</p>
             <p className="mt-0.5 font-mono text-sm">
               {data.code_prefix}-XXXXXX
             </p>
@@ -139,9 +147,9 @@ export function DiscountDetailPanel({
       {/* Usage Limit */}
       <div className="space-y-3 p-4">
         <div>
-          <Label className="text-sm font-medium">Usage limit</Label>
+          <Label className="text-sm font-medium">{t("Usage limit")}</Label>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            How many times can this code be used?
+            {t("How many times can this code be used?")}
           </p>
         </div>
 
@@ -160,9 +168,9 @@ export function DiscountDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <Label className="text-sm font-medium">Expiry</Label>
+            <Label className="text-sm font-medium">{t("Expiry")}</Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Set an expiration for the code
+              {t("Set an expiration for the code")}
             </p>
           </div>
           <Switch
@@ -175,7 +183,7 @@ export function DiscountDetailPanel({
 
         {hasExpiry ? (
           <div className="flex items-center gap-2">
-            <span className="text-sm">Expires in</span>
+            <span className="text-sm">{t("Expires in")}</span>
             <Input
               type="number"
               value={data.expires_in_days ?? 7}
@@ -185,7 +193,7 @@ export function DiscountDetailPanel({
               className="w-20"
               min={1}
             />
-            <span className="text-sm">days</span>
+            <span className="text-sm">{t("days")}</span>
           </div>
         ) : null}
       </div>
@@ -194,9 +202,11 @@ export function DiscountDetailPanel({
       <div className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <Label className="text-sm font-medium">Minimum purchase</Label>
+            <Label className="text-sm font-medium">
+              {t("Minimum purchase")}
+            </Label>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Require a minimum order amount
+              {t("Require a minimum order amount")}
             </p>
           </div>
           <Switch
@@ -209,7 +219,7 @@ export function DiscountDetailPanel({
 
         {hasMinPurchase ? (
           <div className="flex items-center gap-2">
-            <span className="text-sm">Minimum</span>
+            <span className="text-sm">{t("Minimum")}</span>
             <Input
               type="number"
               value={data.min_purchase ?? 50}
@@ -227,21 +237,20 @@ export function DiscountDetailPanel({
       <div className="p-4">
         <div className="rounded-lg bg-muted p-3">
           <p className="text-xs font-medium text-foreground">
-            Available in email templates:
+            {t("Available in email templates:")}
           </p>
           <div className="mt-2 space-y-1">
             <p className="font-mono text-xs text-muted-foreground">
-              {"{{discount_code}}"} — The unique code
+              {"{{discount_code}}"} — {t("The unique code")}
             </p>
             <p className="font-mono text-xs text-muted-foreground">
-              {"{{discount_value}}"} — The amount/percentage
+              {"{{discount_value}}"} — {t("The amount/percentage")}
             </p>
             <p className="font-mono text-xs text-muted-foreground">
-              {"{{discount_type}}"} — &quot;percentage&quot; or
-              &quot;fixed&quot;
+              {"{{discount_type}}"} — &quot;percentage&quot; / &quot;fixed&quot;
             </p>
             <p className="font-mono text-xs text-muted-foreground">
-              {"{{discount_expires}}"} — Expiry date (if set)
+              {"{{discount_expires}}"} — {t("Expiry date (if set)")}
             </p>
           </div>
         </div>

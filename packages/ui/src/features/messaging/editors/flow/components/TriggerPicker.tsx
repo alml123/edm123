@@ -38,6 +38,7 @@ import {
 } from "../../../../../components/ui/tabs";
 import { useTriggerMetrics } from "../../../use-admin";
 
+import { useFlowT } from "../flow-i18n";
 interface TriggerPickerProps {
   onSelect: (trigger: TriggerDefinition) => void;
 }
@@ -66,6 +67,7 @@ function TriggerCard({
   trigger: TriggerDefinition;
   onSelect: () => void;
 }) {
+  const t = useFlowT();
   const Icon = trigger.timed ? Clock : iconBySource[trigger.source];
 
   return (
@@ -87,10 +89,10 @@ function TriggerCard({
       </div>
       <span className="grid gap-1">
         <span className="text-sm font-semibold text-foreground">
-          {trigger.label}
+          {t(trigger.label)}
         </span>
         <span className="text-xs leading-5 text-muted-foreground">
-          {trigger.description}
+          {t(trigger.description)}
         </span>
       </span>
     </button>
@@ -98,6 +100,7 @@ function TriggerCard({
 }
 
 export function TriggerPicker({ onSelect }: TriggerPickerProps) {
+  const t = useFlowT();
   const [search, setSearch] = useState("");
   const metrics = useTriggerMetrics();
 
@@ -137,18 +140,18 @@ export function TriggerPicker({ onSelect }: TriggerPickerProps) {
       <div className="mx-auto grid max-w-6xl gap-5">
         <div className="flex flex-col gap-2">
           <h2 className="text-2xl font-semibold tracking-normal">
-            Select a trigger
+            {t("Select a trigger")}
           </h2>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            Choose the event that starts this flow.
+            {t("Choose the event that starts this flow.")}
           </p>
         </div>
 
         <Tabs defaultValue="recommended" className="gap-4">
           <TabsList>
-            <TabsTrigger value="recommended">Recommended</TabsTrigger>
-            <TabsTrigger value="metrics">Your metrics</TabsTrigger>
-            <TabsTrigger value="all">All triggers</TabsTrigger>
+            <TabsTrigger value="recommended">{t("Recommended")}</TabsTrigger>
+            <TabsTrigger value="metrics">{t("Your metrics")}</TabsTrigger>
+            <TabsTrigger value="all">{t("All triggers")}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="recommended" className="grid gap-4">
@@ -160,7 +163,7 @@ export function TriggerPicker({ onSelect }: TriggerPickerProps) {
               return (
                 <section key={group.source} className="grid gap-3">
                   <h3 className="text-sm font-medium text-muted-foreground">
-                    {group.title}
+                    {t(group.title)}
                   </h3>
                   <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                     {triggers.map((trigger) => (
@@ -183,7 +186,7 @@ export function TriggerPicker({ onSelect }: TriggerPickerProps) {
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-base">
                     <Activity className="size-4" />
-                    {TRIGGER_SOURCE_LABELS[source as TriggerSource]}
+                    {t(TRIGGER_SOURCE_LABELS[source as TriggerSource])}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -207,7 +210,7 @@ export function TriggerPicker({ onSelect }: TriggerPickerProps) {
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 className="pl-9"
-                placeholder="Search triggers"
+                placeholder={t("Search triggers")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -224,7 +227,7 @@ export function TriggerPicker({ onSelect }: TriggerPickerProps) {
             </div>
             {searchedTriggers.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No triggers match that search.
+                {t("No triggers match that search.")}
               </p>
             ) : null}
           </TabsContent>
