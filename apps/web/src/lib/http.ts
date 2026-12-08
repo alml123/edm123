@@ -57,7 +57,42 @@ export function handleRouteError(error: unknown) {
   return NextResponse.json({ message }, { status });
 }
 
-export function redirectOrJson(
+let trackingHostsCache: { at: number; hosts: Set<string> } | null = null;
+
+/** Branded tracking domains (cached 5 minutes) that may own a redirect. */
+async function brandedHosts(): Promise<Set<string>> {
+  if (trackingHostsCache && Date.now() - trackingHostsCache.at < 300_000) {
+    return trackingHostsCache.hosts;
+  }
+  // Loaded lazily so this helper stays free of a database import at module load.
+  const hosts = new Set(
+    await import("@ermes/db")
+      .then(({ listStoreTrackingHosts }) => listStoreTrackingHosts())
+      .catch(() => [] as string[]),
+  );
+  trackingHostsCache = { at: Date.now(), hosts };
+  return hosts;
+}
+
+/**
+ * Origin for a public-page redirect: the store's branded tracking domain the
+ * reader arrived on, otherwise APP_URL (a reverse proxy may expose an internal
+ * container host in request.url, so the raw request origin is not trusted).
+ */
+async function publicOrigin(request: NextRequest) {
+  const host = (
+    request.headers.get("x-forwarded-host") ??
+    request.headers.get("host") ??
+    ""
+  )
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  if (host && (await brandedHosts()).has(host)) return `https://${host}`;
+  return process.env.APP_URL ?? request.url;
+}
+
+export async function redirectOrJson(
   request: NextRequest,
   payload: Record<string, unknown>,
   path: string,
@@ -68,7 +103,7 @@ export function redirectOrJson(
     contentType.includes("multipart/form-data")
   ) {
     // A Docker/reverse-proxy request URL may contain the internal container host.
-    const url = new URL(path, process.env.APP_URL ?? request.url);
+    const url = new URL(path, await publicOrigin(request));
     for (const [key, value] of Object.entries(payload)) {
       if (
         typeof value === "string" ||

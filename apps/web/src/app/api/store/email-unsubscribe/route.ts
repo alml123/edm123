@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       const payload = { status: "link-invalid", success: true };
       return queryToken
         ? NextResponse.json(payload)
-        : redirectOrJson(request, payload, "/unsubscribe");
+        : await redirectOrJson(request, payload, "/unsubscribe");
     }
 
     const rateLimited = await enforcePublicRateLimit(request, "token-mutation");
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     // reader just left; the token stays valid for a repeat (idempotent) POST.
     return queryToken
       ? NextResponse.json(payload)
-      : redirectOrJson(request, { ...payload, token }, "/unsubscribe");
+      : await redirectOrJson(request, { ...payload, token }, "/unsubscribe");
   } catch (error) {
     return handleRouteError(error);
   }

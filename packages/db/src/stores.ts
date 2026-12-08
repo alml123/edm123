@@ -360,3 +360,42 @@ export async function markStoreShopifyVerified(
   );
   await mirrorPrimaryStoreToInstallation();
 }
+
+/**
+ * Origin used in a store's emails for open/click tracking and unsubscribe
+ * links: the store's branded tracking domain when set, otherwise APP_URL.
+ */
+export async function storeLinkBaseUrl(
+  storeId: string,
+): Promise<string | null> {
+  const fallback = process.env.APP_URL?.replace(/\/$/, "") || null;
+  try {
+    const row = await storeRow(storeId);
+    const configured = (row.merchant as { trackingBaseUrl?: string } | null)
+      ?.trackingBaseUrl;
+    if (configured) {
+      const url = new URL(configured);
+      if (url.protocol === "https:") return url.origin;
+    }
+  } catch {
+    // Unknown store or malformed value: keep the app origin.
+  }
+  return fallback;
+}
+
+/** Hosts of every store's branded tracking domain. */
+export async function listStoreTrackingHosts(): Promise<string[]> {
+  const { rows } = await getPool().query(
+    "SELECT merchant->>'trackingBaseUrl' AS url FROM ermes_store WHERE merchant ? 'trackingBaseUrl'",
+  );
+  const hosts = new Set<string>();
+  for (const row of rows as { url: string | null }[]) {
+    if (!row.url) continue;
+    try {
+      hosts.add(new URL(row.url).host.toLowerCase());
+    } catch {
+      // ignore malformed entries
+    }
+  }
+  return [...hosts];
+}

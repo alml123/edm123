@@ -84,6 +84,9 @@ export const messages = {
     logoUrl: "Logo 网址",
     optional: "可选",
     logoHint: "如需邮件 Logo 可填写；不会从 Shopify 自动导入。",
+    trackingBaseUrl: "品牌追踪域名",
+    trackingBaseUrlHint:
+      "例如 https://email.yourbrand.com。邮件里的点击、打开和退订链接会使用这个域名。需先在 DNS 加 CNAME 指向本系统，并在 Railway 的 web 服务里添加为自定义域名；留空则使用系统默认域名。",
     saving: "保存中…",
     saveStartSync: "保存并开始同步",
     saveContinue: "保存并继续",
@@ -344,6 +347,9 @@ export const messages = {
     logoUrl: "Logo URL",
     optional: "optional",
     logoHint: "Add your email logo if needed; it is not imported from Shopify.",
+    trackingBaseUrl: "Branded tracking domain",
+    trackingBaseUrlHint:
+      "For example https://email.yourbrand.com. Click, open and unsubscribe links in this store's emails use it. Point a DNS CNAME at this app and add it as a custom domain on the web service first; leave empty to use the app domain.",
     saving: "Saving…",
     saveStartSync: "Save and start syncing",
     saveContinue: "Save and continue",

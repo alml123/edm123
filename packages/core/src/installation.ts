@@ -30,6 +30,26 @@ export const merchantSettingsSchema = z
           .refine((value) => new URL(value).protocol === "https:"),
       ])
       .default(""),
+    // Optional branded origin (e.g. https://email.thematcha.com) for open/click
+    // tracking and unsubscribe links. It must be a custom domain on the same
+    // web service; empty means APP_URL.
+    trackingBaseUrl: z
+      .union([
+        z.literal(""),
+        z
+          .string()
+          .url()
+          .refine((value) => {
+            const url = new URL(value);
+            return (
+              url.protocol === "https:" &&
+              (url.pathname === "/" || url.pathname === "") &&
+              !url.search &&
+              !url.hash
+            );
+          }, "Use an HTTPS domain only, such as https://email.yourbrand.com"),
+      ])
+      .optional(),
     timezone: z.string().refine((value) => {
       try {
         new Intl.DateTimeFormat("en", { timeZone: value });

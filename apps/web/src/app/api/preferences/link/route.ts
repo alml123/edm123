@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server";
 import { Resend } from "resend";
 
 import { isValidEmail, normalizeEmail } from "@ermes/core";
-import { getMessagingService } from "@ermes/db";
+import { getMessagingService, storeLinkBaseUrl } from "@ermes/db";
 
 import { parseBody, redirectOrJson } from "@/lib/http";
 import { enforcePublicRateLimit } from "@/lib/public-security";
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
         ? body.storeId
         : undefined;
   if (!email || !isValidEmail(email)) {
-    return redirectOrJson(
+    return await redirectOrJson(
       request,
       { ...genericResponse, status: "link-sent" },
       "/preferences",
@@ -65,7 +65,8 @@ export async function POST(request: NextRequest) {
       "preferences",
       { storeId },
     );
-    const baseUrl = process.env.APP_URL ?? "http://localhost:3025";
+    const baseUrl =
+      (await storeLinkBaseUrl(storeId)) ?? "http://localhost:3025";
     const url = `${baseUrl}/preferences?token=${encodeURIComponent(token)}`;
     const hour = Math.floor(Date.now() / (60 * 60 * 1000));
     const targetHash = createHash("sha256")
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
       )
       .catch(() => undefined);
   }
-  return redirectOrJson(
+  return await redirectOrJson(
     request,
     { ...genericResponse, status: "link-sent" },
     "/preferences",
