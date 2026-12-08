@@ -132,6 +132,18 @@ async function handleResendWebhook(request: NextRequest) {
       messageId: emailId,
     });
     const providerEventId = request.headers.get("svix-id");
+    // Resend retries deliveries; a repeat must not count a bounce twice.
+    if (
+      providerEventId &&
+      (await service.listEmailEvents({ provider_event_id: providerEventId }))
+        .length > 0
+    ) {
+      return NextResponse.json({
+        duplicate: true,
+        event_logged: eventType,
+        received: true,
+      });
+    }
     const metadata: Record<string, unknown> = {
       from: payload.data.from,
       provider: "resend",
@@ -148,18 +160,20 @@ async function handleResendWebhook(request: NextRequest) {
       metadata.bounce_message = payload.data.bounce.message;
     }
 
-    await service.logEmailEvent({
-      campaign_id: attribution?.campaign_id ?? null,
-      flow_step_key: attribution?.flow_step_key ?? null,
-      event_type: eventType,
-      flow_run_id: attribution?.flow_run_id ?? null,
-      message_id: emailId,
-      metadata,
-      provider_event_id: providerEventId,
-      subscriber_email: subscriberEmail,
-      template_id: attribution?.template_id ?? null,
-      template_version_id: attribution?.template_version_id ?? null,
-    });
+    // Logged after side effects, so a failed attempt is retried in full.
+    const logEvent = () =>
+      service.logEmailEvent({
+        campaign_id: attribution?.campaign_id ?? null,
+        flow_step_key: attribution?.flow_step_key ?? null,
+        event_type: eventType,
+        flow_run_id: attribution?.flow_run_id ?? null,
+        message_id: emailId,
+        metadata,
+        provider_event_id: providerEventId,
+        subscriber_email: subscriberEmail,
+        template_id: attribution?.template_id ?? null,
+        template_version_id: attribution?.template_version_id ?? null,
+      });
 
     if (
       payload.type === "email.bounced" ||
@@ -173,27 +187,41 @@ async function handleResendWebhook(request: NextRequest) {
         from: payload.data.from ?? "",
         subscriberEmail,
       });
-      if (!storeId) {
+      // When the sending store cannot be told apart, suppress the address in
+      // every store that has it: mailing a bounced or complaining address
+      // again hurts every brand's sender reputation on the shared account.
+      const storeIds = storeId
+        ? [storeId]
+        : [
+            ...new Set(
+              (await service.listEmailSubscribers({ email: subscriberEmail }))
+                .map((row) => row.store_id)
+                .filter((id): id is string => typeof id === "string"),
+            ),
+          ];
+      if (storeIds.length === 0) {
+        await logEvent();
         return NextResponse.json({
           event_logged: eventType,
           received: true,
           suppression_skipped: "store_id unresolved",
         });
       }
-      await service.recordSuppression(
-        subscriberEmail,
-        issueType === "bounced" ? "bounce" : "complaint",
-        "resend",
-        storeId,
-      );
+      for (const targetStoreId of storeIds) {
+        await service.recordSuppression(
+          subscriberEmail,
+          issueType === "bounced" ? "bounce" : "complaint",
+          "resend",
+          targetStoreId,
+        );
 
-      const subscriber = (
-        await service.listEmailSubscribers({
-          email: subscriberEmail,
-          store_id: storeId,
-        })
-      )[0];
-      if (subscriber) {
+        const subscriber = (
+          await service.listEmailSubscribers({
+            email: subscriberEmail,
+            store_id: targetStoreId,
+          })
+        )[0];
+        if (!subscriber) continue;
         const properties =
           (subscriber.properties as Record<string, unknown> | null) ?? {};
         await service.updateEmailSubscribers({
@@ -208,6 +236,7 @@ async function handleResendWebhook(request: NextRequest) {
       }
     }
 
+    await logEvent();
     return NextResponse.json({ event_logged: eventType, received: true });
   } catch (error) {
     console.error("[resend.webhook] processing failed", error);

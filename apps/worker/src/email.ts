@@ -34,6 +34,24 @@ interface SendRenderedEmailInput {
   unsubscribeUrl?: string;
 }
 
+/**
+ * A send the provider did not accept. `retryable` covers rate limits (429),
+ * provider outages (5xx) and network errors or timeouts (no status); the
+ * job can retry with the same idempotency key and Resend sends at most once.
+ */
+export class ProviderSendError extends Error {
+  readonly retryable: boolean;
+  readonly statusCode: number | null;
+
+  constructor(message: string, statusCode: number | null) {
+    super(message);
+    this.name = "ProviderSendError";
+    this.statusCode = statusCode;
+    this.retryable =
+      statusCode === null || statusCode === 429 || statusCode >= 500;
+  }
+}
+
 /** Same derivation as the web click route; both read PREFERENCE_TOKEN_SECRET. */
 function clickSigningSecret() {
   const secret = process.env.PREFERENCE_TOKEN_SECRET ?? "";
@@ -111,6 +129,7 @@ export async function sendRenderedEmail(
         : "marketing-email";
     if (input.smartSendingHours) {
       const contact = await service.claimMarketingSendWindow({
+        deliveryKey: input.idempotencyKey,
         email: input.subscriberEmail,
         hours: input.smartSendingHours,
         source,
@@ -148,6 +167,7 @@ export async function sendRenderedEmail(
       }
     } else {
       await service.recordMarketingSendAttempt({
+        deliveryKey: input.idempotencyKey,
         email: input.subscriberEmail,
         source,
         storeId,
@@ -184,14 +204,17 @@ export async function sendRenderedEmail(
         text: input.text,
         to: input.subscriberEmail,
       },
-      { idempotencyKey: input.idempotencyKey },
+      // Hard timeout so a hung provider call cannot pin a worker slot; the
+      // job retries with the same idempotency key, so Resend sends once.
+      {
+        idempotencyKey: input.idempotencyKey,
+        signal: AbortSignal.timeout(20_000),
+      } as { idempotencyKey: string },
     );
   } catch (error) {
-    await service.failDelivery(
-      input.idempotencyKey,
-      error instanceof Error ? error.message : String(error),
-    );
-    throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    await service.failDelivery(input.idempotencyKey, message);
+    throw new ProviderSendError(message, null);
   }
 
   if (result.error) {
@@ -207,7 +230,12 @@ export async function sendRenderedEmail(
       status: "failed",
     });
     await service.failDelivery(input.idempotencyKey, result.error.message);
-    throw new Error(result.error.message);
+    const statusCode = (result.error as { statusCode?: number | null })
+      .statusCode;
+    throw new ProviderSendError(
+      result.error.message,
+      typeof statusCode === "number" ? statusCode : null,
+    );
   }
 
   await service.logIntegrationDelivery({
