@@ -182,7 +182,9 @@ export async function registerWorkers(logger: Logger) {
   await work(
     boss,
     queueNames.executeStep,
-    { teamSize: 10 },
+    // includeMetadata exposes retryCount; without it every attempt looks like
+    // the first and a run that exhausts its retries stays "running" forever.
+    { includeMetadata: true, teamSize: 10 },
     async (job: Job<ExecuteStepJob>) => {
       await executeStep(service, job.data, logger, job.retryCount ?? 0);
     },
@@ -835,7 +837,8 @@ async function executeStep(
     await service.updateEmailFlowRuns({
       error_message: error instanceof Error ? error.message : String(error),
       id: data.flowRunId,
-      status: retryCount >= 4 ? "failed" : "running",
+      status:
+        retryCount >= CAMPAIGN_RECIPIENT_RETRY_LIMIT ? "failed" : "running",
     });
     throw error;
   }
