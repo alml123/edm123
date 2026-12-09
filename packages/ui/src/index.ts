@@ -20,6 +20,7 @@ export { default as SuppressionsPage } from "./features/messaging/screens/suppre
 export { default as EventsPage } from "./features/messaging/screens/events/EventsPage";
 export { default as RuntimePage } from "./features/messaging/screens/runtime/RuntimePage";
 export { default as AttributionPage } from "./features/messaging/screens/attribution/AttributionPage";
+export { default as StoresOverviewPage } from "./features/messaging/screens/stores/StoresOverviewPage";
 export { default as HealthPage } from "./features/messaging/screens/health/HealthPage";
 export { default as OpsBanner } from "./features/messaging/screens/health/OpsBanner";
 export { default as FlowEditorPage } from "./features/messaging/editors/flow/FlowEditorPage";

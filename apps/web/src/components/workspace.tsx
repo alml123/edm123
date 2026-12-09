@@ -61,6 +61,7 @@ function NavLinks() {
     [
       t("navGroupInsights"),
       [
+        ["stores", t("navAllStores")],
         ["", t("navOverview")],
         ["attribution", t("navAttribution")],
       ],

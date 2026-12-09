@@ -24,6 +24,7 @@ import {
   effectiveDailyCap,
   getMessagingService,
   getRevenueAttributionReport,
+  getStoresOverview,
   requireStoreId,
   getOpsHealth,
   getSendSafety,
@@ -199,6 +200,13 @@ export async function dispatchAdminGET(
 
     if (path[0] === "stores" && path.length === 1) {
       return NextResponse.json({ stores: await listStores() });
+    }
+
+    if (path[0] === "stores-overview" && path.length === 1) {
+      const range = getAnalyticsRange(request.nextUrl.searchParams);
+      return NextResponse.json({
+        overview: await getStoresOverview(service, range),
+      });
     }
 
     if (path[0] === "ops" && path[1] === "health" && path.length === 2) {
