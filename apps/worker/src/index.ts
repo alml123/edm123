@@ -1,5 +1,7 @@
 import "dotenv/config";
 
+import { createServer } from "node:http";
+
 import * as Sentry from "@sentry/node";
 import pino from "pino";
 
@@ -58,10 +60,24 @@ async function heartbeat() {
 void heartbeat();
 const heartbeatTimer = setInterval(() => void heartbeat(), 30_000);
 
+// Minimal liveness endpoint so platform health checks (which probe
+// /api/health on $PORT) pass when the worker runs from the shared image.
+const healthServer =
+  process.env.ERMES_ROLE === "worker"
+    ? createServer((request, response) => {
+        const ok = request.url?.startsWith("/api/health") ?? false;
+        response.writeHead(ok ? 200 : 404, {
+          "content-type": "application/json",
+        });
+        response.end(JSON.stringify({ ok, service: "ermes-worker" }));
+      }).listen(Number(process.env.PORT ?? 3000), "0.0.0.0")
+    : undefined;
+
 async function shutdown(signal: NodeJS.Signals) {
   logger.info({ signal }, "worker stopping");
   clearInterval(shopifyTimer);
   clearInterval(heartbeatTimer);
+  healthServer?.close();
   await stopBoss();
   process.exit(0);
 }
