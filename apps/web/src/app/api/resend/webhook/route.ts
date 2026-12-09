@@ -187,19 +187,15 @@ async function handleResendWebhook(request: NextRequest) {
         from: payload.data.from ?? "",
         subscriberEmail,
       });
-      // When the sending store cannot be told apart, suppress the address in
-      // every store that has it: mailing a bounced or complaining address
-      // again hurts every brand's sender reputation on the shared account.
-      const storeIds = storeId
-        ? [storeId]
-        : [
-            ...new Set(
-              (await service.listEmailSubscribers({ email: subscriberEmail }))
-                .map((row) => row.store_id)
-                .filter((id): id is string => typeof id === "string"),
-            ),
-          ];
+      // Hard store isolation: suppress only in the store that sent the
+      // message. When that store cannot be determined, nothing is suppressed
+      // anywhere; the event is logged and the gap is reported.
+      const storeIds = storeId ? [storeId] : [];
       if (storeIds.length === 0) {
+        console.warn("[store-isolation] bounce/complaint without store", {
+          emailId,
+          eventType,
+        });
         await logEvent();
         return NextResponse.json({
           event_logged: eventType,

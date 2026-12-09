@@ -112,11 +112,13 @@ export async function findRecentAbandonEmails(
   emails: string[],
   withinDays: number,
   now: Date = new Date(),
+  storeId?: string,
 ): Promise<Set<string>> {
   const out = new Set<string>();
   if (emails.length === 0) return out;
 
-  // commerce_event has no store_id; match by recipient email in payload/context.
+  // Match by recipient email in payload/context, scoped to the store when one
+  // is given so another store's abandoned cart never affects this store.
   const { rows } = await pool.query<{ email: string }>(
     `SELECT DISTINCT lower(coalesce(
         payload->'payload'->>'email',
@@ -127,13 +129,14 @@ export async function findRecentAbandonEmails(
      FROM commerce_event
      WHERE event_type IN ('cart.abandoned', 'checkout.abandoned')
        AND received_at >= $1::timestamptz - make_interval(days => $2::int)
+       AND ($4::text IS NULL OR store_id = $4)
        AND lower(coalesce(
          payload->'payload'->>'email',
          payload->'context'->>'email',
          payload->'payload'->>'customer_email',
          payload->>'email'
        )) = ANY($3::text[])`,
-    [now.toISOString(), withinDays, emails],
+    [now.toISOString(), withinDays, emails, storeId ?? null],
   );
   for (const row of rows) {
     if (row.email) out.add(row.email);
@@ -190,6 +193,7 @@ export async function scanCustomerInactive(
       afterLookback.map((c) => c.email),
       abandonSkipDays,
       now,
+      store.id,
     ),
     findAlreadyEmittedEventIds(pool, eventIds),
   ]);
@@ -270,11 +274,16 @@ export async function insertCustomerInactiveEvents(
     });
 
     const result = await pool.query<{ id: string }>(
-      `INSERT INTO commerce_event(event_id, event_type, payload, source)
-       VALUES ($1, $2, $3::jsonb, 'ermes')
+      `INSERT INTO commerce_event(event_id, event_type, payload, source, store_id)
+       VALUES ($1, $2, $3::jsonb, 'ermes', $4)
        ON CONFLICT (event_id) DO NOTHING
        RETURNING id::text`,
-      [envelope.eventId, envelope.type, JSON.stringify(envelope)],
+      [
+        envelope.eventId,
+        envelope.type,
+        JSON.stringify(envelope),
+        summary.storeId,
+      ],
     );
 
     if (!result.rows[0]) {

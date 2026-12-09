@@ -47,13 +47,31 @@ export async function subscribeToNewsletter(input: unknown) {
     throw new HttpError("Please use a valid email address", 400);
   }
 
+  const service = getMessagingService();
+  // Hard store isolation: the store comes from the shop domain or the signup
+  // form the visitor submitted. A request naming neither is rejected; it is
+  // never filed under a default store.
+  const formStoreId = formId
+    ? await service
+        .retrieveSignupForm(formId)
+        .then((form) =>
+          typeof form?.store_id === "string" ? form.store_id : undefined,
+        )
+        .catch(() => undefined)
+    : undefined;
+  if (!shop && !formStoreId) {
+    console.warn(
+      "[store-isolation] rejected newsletter signup without shop or form",
+      { source },
+    );
+    throw new HttpError("shop or form_id is required", 400);
+  }
   const storeId = await resolveStoreId({
+    storeId: formStoreId,
     shopDomain: shop,
-    // Public popup path without shop stays on primary (AML NZ).
-    fallbackToPrimary: true,
+    fallbackToPrimary: false,
   });
 
-  const service = getMessagingService();
   const subscribed = await service.subscribeWithStatus(email, {
     first_name: firstName,
     store_id: storeId,

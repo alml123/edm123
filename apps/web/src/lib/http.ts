@@ -51,9 +51,12 @@ export function handleRouteError(error: unknown) {
       ? 409
       : error instanceof HttpError
         ? error.status
-        : message.includes("not found") || message.includes("Record not found")
-          ? 404
-          : 500;
+        : error instanceof Error && error.name === "StoreScopeError"
+          ? 400
+          : message.includes("not found") ||
+              message.includes("Record not found")
+            ? 404
+            : 500;
   return NextResponse.json({ message }, { status });
 }
 

@@ -305,7 +305,7 @@ export async function syncProduct(
           type,
           eventId: `${type}:shopify:${stableId(shop, variant.id, product.updatedAt, type, JSON.stringify(old), JSON.stringify(variant))}`,
           occurredAt: product.updatedAt,
-          context: {},
+          context: { shop_domain: shop },
           payload: {
             product_id: product.id,
             variant_id: variant.id,

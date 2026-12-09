@@ -159,6 +159,16 @@ test(
     );
 
     const flowId = `flow_${suffix}`;
+    await service.createEmailFlows([
+      {
+        id: flowId,
+        name: "Idempotency fixture",
+        status: "draft",
+        steps: [],
+        store_id: storeId,
+        trigger_event: "order.placed",
+      },
+    ]);
     const sourceEventId = `order.placed:${suffix}`;
     const runAttempts = await Promise.all(
       Array.from({ length: 6 }, () =>
@@ -167,6 +177,7 @@ test(
           flowId,
           sourceEventId,
           stepsSnapshot: [{ type: "email", template_id: templateId }],
+          storeId,
           subscriberEmail: `person-${suffix}@example.com`,
         }),
       ),
@@ -294,6 +305,7 @@ test(
         payload: { email: eventFilterEmail },
         type: "order.placed",
       },
+      storeId,
     });
     assert.equal(
       (
@@ -301,6 +313,7 @@ test(
           email: eventFilterEmail,
           eventTypes: ["order.placed"],
           since: eventFilterSince,
+          storeId,
         })
       )?.event_type,
       "order.placed",
@@ -310,6 +323,7 @@ test(
         email: `other-${suffix}@example.com`,
         eventTypes: ["order.placed"],
         since: eventFilterSince,
+        storeId,
       }),
       null,
     );
@@ -781,15 +795,27 @@ test(
     const suffix = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const email = `delete-reentry-${suffix}@example.com`;
     const flowId = `delete-reentry-flow-${suffix}`;
+    const storeId = await primaryStoreId();
     const subscription = await service.subscribeWithStatus(email, {
       source: "delete-reentry-test",
-      store_id: await primaryStoreId(),
+      store_id: storeId,
     });
+    await service.createEmailFlows([
+      {
+        id: flowId,
+        name: "Re-entry fixture",
+        status: "draft",
+        steps: [],
+        store_id: storeId,
+        trigger_event: "order.placed",
+      },
+    ]);
     await service.createFlowRunSnapshot({
       context: {},
       flowId,
       sourceEventId: `delete-reentry-event-${suffix}`,
       stepsSnapshot: [],
+      storeId,
       subscriberEmail: email,
     });
     const checkFlowReentry = (

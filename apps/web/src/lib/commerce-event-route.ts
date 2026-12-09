@@ -7,7 +7,7 @@ import {
 import { verifyEilishSignature } from "@ermes/core/http-signing";
 import { hasDeterministicEventId } from "@ermes/core/idempotency";
 import { queueNames, sendJob } from "@ermes/core/queue";
-import { getMessagingService } from "@ermes/db";
+import { getMessagingService, resolveStrictStoreId } from "@ermes/db";
 
 export async function handleCommerceEvent(request: NextRequest) {
   const secret =
@@ -85,12 +85,34 @@ export async function handleCommerceEvent(request: NextRequest) {
     );
   }
 
+  // Hard store isolation: reject any event that does not name exactly one
+  // known store (store_id and/or shop_domain that agree).
+  let storeId: string;
+  try {
+    storeId = await resolveStrictStoreId(envelope.context, envelope.payload);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn("[store-isolation] rejected commerce event", {
+      eventId: envelope.eventId,
+      eventType: envelope.type,
+      reason,
+    });
+    return NextResponse.json(
+      { message: `Event must name exactly one store: ${reason}` },
+      { status: 400 },
+    );
+  }
+
   const service = getMessagingService();
   const inserted = await service.insertCommerceEvent({
     eventId: envelope.eventId,
     eventType: envelope.type,
-    payload: envelope,
+    payload: {
+      ...envelope,
+      context: { ...envelope.context, store_id: storeId },
+    },
     source: envelope.source,
+    storeId,
   });
   if (inserted?.id) {
     await sendJob(queueNames.processCommerceEvent, {

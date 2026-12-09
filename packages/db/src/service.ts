@@ -2,6 +2,8 @@ import { installationRow } from "./installation.js";
 import {
   primaryStoreId,
   resolveStoreId,
+  resolveStrictStoreId,
+  StoreScopeError,
   storeDeliveryCredentials,
   storeRow,
 } from "./stores.js";
@@ -1284,8 +1286,13 @@ export class MessagingService {
     flowVersionId?: string | null;
     sourceEventId?: string;
     stepsSnapshot: unknown[];
+    storeId: string;
     subscriberEmail: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      { storeId: input.storeId },
+      "email flow run",
+    );
     const id = createId("emrun");
     const normalizedEmail = normalizeEmail(input.subscriberEmail);
     const inserted = await this.db
@@ -1300,6 +1307,7 @@ export class MessagingService {
         startedAt: new Date(),
         status: "running",
         stepsSnapshot: input.stepsSnapshot,
+        storeId,
         subscriberEmail: normalizedEmail,
       })
       .onConflictDoNothing()
@@ -1949,10 +1957,16 @@ export class MessagingService {
     /** Ignore the order that started this flow (repurchase / win-back stop). */
     excludeOrderId?: string;
     since: Date;
+    /** Only this store's events count (hard isolation). */
+    storeId: string;
   }) {
     if (input.eventTypes.length === 0) {
       return null;
     }
+    const storeId = requireMessagingStoreId(
+      { storeId: input.storeId },
+      "commerce event lookup",
+    );
 
     const normalizedEmail = normalizeEmail(input.email);
     const [event] = await this.db
@@ -1960,6 +1974,7 @@ export class MessagingService {
       .from(commerceEvents)
       .where(
         and(
+          eq(commerceEvents.storeId, storeId),
           inArray(commerceEvents.eventType, input.eventTypes),
           gte(commerceEvents.receivedAt, input.since),
           or(
@@ -3176,11 +3191,27 @@ export class MessagingService {
     startAfter?: Date,
   ) {
     const normalizedEmail = normalizeEmail(email);
+    const flow = await this.retrieveEmailFlow(flowId);
+    const flowStoreId = requireMessagingStoreId(flow, "email flow");
+    // Hard isolation: the trigger's store must be the flow's store.
+    const contextStoreId = await resolveStrictStoreId(context).catch(
+      (error: unknown) => {
+        throw error instanceof StoreScopeError
+          ? error
+          : new StoreScopeError("Flow trigger has no store scope");
+      },
+    );
+    if (contextStoreId !== flowStoreId) {
+      throw new StoreScopeError(
+        `Flow ${flowId} belongs to ${flowStoreId}, not ${contextStoreId}`,
+      );
+    }
     const jobId = await sendJob(
       queueNames.startFlow,
       {
         context: {
           ...context,
+          store_id: flowStoreId,
           __message_kind: messageKind,
           email: normalizedEmail,
         },
@@ -3202,33 +3233,25 @@ export class MessagingService {
     messageKind: MessageKind = "marketing",
     sourceEventId?: string,
   ): Promise<FlowTriggerResult[]> {
-    const shopDomain =
-      typeof context.shop === "string"
-        ? context.shop
-        : typeof context.shopify_shop === "string"
-          ? context.shopify_shop
-          : typeof context.shop_domain === "string"
-            ? context.shop_domain
-            : null;
-    const storeId =
-      typeof context.store_id === "string"
-        ? context.store_id
-        : typeof context.storeId === "string"
-          ? context.storeId
-          : shopDomain
-            ? await resolveStoreId({
-                shopDomain,
-                fallbackToPrimary: false,
-              }).catch(() => undefined)
-            : undefined;
-    // Hard isolation: refuse cross-store fan-out when store cannot be resolved.
-    if (!storeId) {
+    // Hard isolation: every store/shop signal in the context must name the
+    // same single store. Missing or conflicting scope triggers nothing.
+    let storeId: string;
+    try {
+      storeId = await resolveStrictStoreId(context);
+    } catch (error) {
+      const reason =
+        error instanceof Error ? error.message : "store scope unresolved";
+      console.warn("[store-isolation] flow trigger rejected", {
+        reason,
+        sourceEventId,
+        triggerEvent,
+      });
       return [
         {
           flowId: "",
           flowName: "",
           jobId: undefined,
-          reason: "store_id required to trigger flows (hard isolation)",
+          reason: `store_id required to trigger flows: ${reason}`,
           skipped: true,
         },
       ];
@@ -3243,6 +3266,17 @@ export class MessagingService {
     const results: FlowTriggerResult[] = [];
 
     for (const flow of flows) {
+      if (flow.store_id !== storeId) {
+        // Defence in depth: the query is store-scoped, so this never matches.
+        results.push({
+          flowId: String(flow.id),
+          flowName: String(flow.name),
+          jobId: undefined,
+          reason: "Flow belongs to another store (hard isolation)",
+          skipped: true,
+        });
+        continue;
+      }
       const effectiveMessageKind = resolveFlowMessageKind(
         flow.message_kind,
         messageKind,
@@ -3277,6 +3311,7 @@ export class MessagingService {
         normalizedEmail,
         {
           ...context,
+          store_id: storeId,
           __trigger_event: triggerEvent,
         },
         effectiveMessageKind,
@@ -5257,7 +5292,12 @@ export class MessagingService {
     eventType: string;
     payload: AnyRecord;
     source?: string;
+    storeId: string;
   }) {
+    const storeId = requireMessagingStoreId(
+      { storeId: data.storeId },
+      "commerce event",
+    );
     const inserted = await this.db
       .insert(commerceEvents)
       .values({
@@ -5265,6 +5305,7 @@ export class MessagingService {
         eventType: data.eventType,
         payload: data.payload,
         source: data.source ?? "commerce",
+        storeId,
       })
       .onConflictDoNothing({ target: commerceEvents.eventId })
       .returning();
