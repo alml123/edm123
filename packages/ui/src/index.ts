@@ -22,6 +22,7 @@ export { default as RuntimePage } from "./features/messaging/screens/runtime/Run
 export { default as AttributionPage } from "./features/messaging/screens/attribution/AttributionPage";
 export { default as StoresOverviewPage } from "./features/messaging/screens/stores/StoresOverviewPage";
 export { default as BrandKitPage } from "./features/messaging/screens/brand/BrandKitPage";
+export { default as FlowRecipesPage } from "./features/messaging/screens/flows/FlowRecipesPage";
 export { default as HealthPage } from "./features/messaging/screens/health/HealthPage";
 export { default as OpsBanner } from "./features/messaging/screens/health/OpsBanner";
 export { default as FlowEditorPage } from "./features/messaging/editors/flow/FlowEditorPage";
