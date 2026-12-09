@@ -69,3 +69,20 @@ test("click URLs are signed and verifiable; tampering fails", () => {
   assert.equal(verifyClickRedirect("other".repeat(10), k, u, s), false);
   assert.equal(verifyClickRedirect(secret, k, u, ""), false);
 });
+
+test("only <a>/<area> links are wrapped; <link> stylesheets are untouched", () => {
+  const html = `<html><head><link href="https://fonts.googleapis.com/css?family=Playfair+Display" rel="stylesheet"></head><body><a class="btn" href="https://shop.example/p">x</a><area shape="rect" href="https://shop.example/map"></body></html>`;
+  const out = injectEmailEngagementTracking(html, base);
+  assert.match(
+    out,
+    /<link href="https:\/\/fonts\.googleapis\.com\/css\?family=Playfair\+Display"/,
+  );
+  assert.match(
+    out,
+    /<a class="btn" href="https:\/\/app\.example\/api\/t\/click/,
+  );
+  assert.match(
+    out,
+    /<area shape="rect" href="https:\/\/app\.example\/api\/t\/click/,
+  );
+});

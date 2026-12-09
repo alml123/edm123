@@ -151,6 +151,63 @@ function rowsFromExecute<T>(result: unknown): T[] {
   return [];
 }
 
+/**
+ * SQL predicate (on an email_event alias) that is true for every row EXCEPT
+ * machine-generated opens/clicks, so reports count people, not robots:
+ * - flagged at ingest (security scanner UA, mailbox prefetch);
+ * - opens/clicks logged within 10s of the send: mailbox providers (mostly
+ *   Gmail) fetch the pixel and scan links on receipt, before anyone could
+ *   have read the email;
+ * - clicks on an email that saw a burst of 3+ clicks within 5s: a link
+ *   scanner following every link (people don't click three links that fast);
+ * - legacy "click implied open" rows (clicks already count as opens).
+ * Apple Mail Privacy Protection opens stay counted, matching Klaviyo.
+ */
+function engagementSentAt(value: unknown): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function humanEngagementSql(alias: string) {
+  const e = sql.raw(alias);
+  return sql`(
+    ${e}.event_type::text not in ('opened', 'clicked')
+    or not (
+      coalesce(${e}.metadata->>'machine', '') in ('security_scanner', 'prefetch')
+      or coalesce(${e}.metadata->>'source', '') = 'click_implied_open'
+      or (
+        ${e}.message_id is not null
+        and exists (
+          select 1 from email_event ms
+          where ms.message_id = ${e}.message_id
+            and ms.event_type = 'sent'
+            and ms.deleted_at is null
+            and ${e}.created_at < ms.created_at + interval '10 seconds'
+        )
+      )
+      or (
+        ${e}.event_type::text = 'clicked'
+        and ${e}.message_id is not null
+        and exists (
+          select 1 from email_event b1
+          where b1.message_id = ${e}.message_id
+            and b1.event_type = 'clicked'
+            and b1.deleted_at is null
+            and (
+              select count(*) from email_event b2
+              where b2.message_id = b1.message_id
+                and b2.event_type = 'clicked'
+                and b2.deleted_at is null
+                and b2.created_at >= b1.created_at
+                and b2.created_at <= b1.created_at + interval '5 seconds'
+            ) >= 3
+        )
+      )
+    )
+  )`;
+}
+
 function isValidEmailLogoUrl(value: string) {
   if (!value) return true;
   try {
@@ -3080,6 +3137,9 @@ export class MessagingService {
           flow_step_key:
             typeof hit.flow_step_key === "string" ? hit.flow_step_key : null,
           message_id: messageId,
+          sent_at: engagementSentAt(
+            existing.find((row) => row.event_type === "sent")?.created_at,
+          ),
           subscriber_email:
             typeof hit.subscriber_email === "string"
               ? hit.subscriber_email
@@ -3104,6 +3164,7 @@ export class MessagingService {
           flow_run_id: byProvider.flowRunId ?? null,
           flow_step_key: null,
           message_id: messageId,
+          sent_at: engagementSentAt(byProvider.createdAt),
           subscriber_email: byProvider.recipientEmail ?? null,
           template_id: byProvider.templateId ?? null,
           template_version_id: byProvider.templateVersionId ?? null,
@@ -3123,6 +3184,7 @@ export class MessagingService {
           flow_run_id: byKey.flowRunId ?? null,
           flow_step_key: null,
           message_id: byKey.providerId ?? null,
+          sent_at: engagementSentAt(byKey.createdAt),
           subscriber_email: byKey.recipientEmail ?? null,
           template_id: byKey.templateId ?? null,
           template_version_id: byKey.templateVersionId ?? null,
@@ -3626,6 +3688,7 @@ export class MessagingService {
         where e.deleted_at is null
           and r.deleted_at is null
           and r.flow_id = ${flowId}
+          and ${humanEngagementSql("e")}
       )
       -- Unique per delivered message (Klaviyo-style unique opens/clicks).
       -- First-party pixel/redirect and Resend webhooks can both report the
@@ -3736,6 +3799,7 @@ export class MessagingService {
             coalesce(e.message_id, e.id) as msg_key
           from email_event e
           where e.deleted_at is null
+            and ${humanEngagementSql("e")}
             and (
               e.campaign_id = ${campaignId}
               or e.metadata->>'campaign_id' = ${campaignId}
@@ -3745,6 +3809,7 @@ export class MessagingService {
           from email_event e
           where e.deleted_at is null
             and e.event_type = 'clicked'
+            and ${humanEngagementSql("e")}
             and (
               e.campaign_id = ${campaignId}
               or e.metadata->>'campaign_id' = ${campaignId}
@@ -3847,6 +3912,7 @@ export class MessagingService {
         where e.deleted_at is null
           and r.deleted_at is null
           and r.flow_id = ${flowId}
+          and ${humanEngagementSql("e")}
       ),
       deliveries as (
         select
@@ -3961,6 +4027,7 @@ export class MessagingService {
           null::text as last_error
         from email_event e
         where e.deleted_at is null
+          and ${humanEngagementSql("e")}
           and (
             e.campaign_id = ${campaignId}
             or e.metadata->>'campaign_id' = ${campaignId}
@@ -4241,7 +4308,10 @@ export class MessagingService {
       with engagement as (
         select
           lower(e.subscriber_email) as email,
-          max(e.created_at) filter (where e.event_type::text = 'opened') as last_open_at,
+          -- A click proves an open (images may be blocked).
+          max(e.created_at) filter (
+            where e.event_type::text in ('opened', 'clicked')
+          ) as last_open_at,
           max(e.created_at) filter (where e.event_type::text = 'clicked') as last_click_at,
           max(e.created_at) filter (
             where e.event_type::text in ('opened', 'clicked')
@@ -4251,6 +4321,7 @@ export class MessagingService {
           )::int as emails_received_count
         from email_event e
         where e.deleted_at is null
+          and ${humanEngagementSql("e")}
           and (
             e.metadata->>'store_id' = ${storeId}
             or e.subscriber_email in (
@@ -4614,6 +4685,7 @@ export class MessagingService {
       .where(
         and(
           inArray(emailEvents.eventType, ["clicked", "opened"]),
+          sql`${humanEngagementSql("email_event")}`,
           gte(
             emailEvents.createdAt,
             new Date(input.from.getTime() - windowDays * 86400000),
@@ -4832,6 +4904,7 @@ export class MessagingService {
           or c.id = e.metadata->>'campaign_id'
         )
       where e.deleted_at is null
+        and ${humanEngagementSql("e")}
         and (
           coalesce(e.campaign_id, '') <> ''
           or coalesce(e.metadata->>'campaign_id', '') <> ''
@@ -4866,6 +4939,7 @@ export class MessagingService {
       inner join email_flow_run r on r.id = e.flow_run_id
       inner join email_flow f on f.id = r.flow_id
       where e.deleted_at is null
+        and ${humanEngagementSql("e")}
         and r.deleted_at is null
         and f.deleted_at is null
         and e.created_at >= ${input.from.toISOString()}
