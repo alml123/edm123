@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import {
   MessagingContractProvider,
+  OpsBanner,
   StoreScopeProvider,
   useStoreScope,
 } from "@ermes/ui";
@@ -79,6 +80,7 @@ function NavLinks() {
     [
       t("navGroupSystem"),
       [
+        ["health", t("navHealth")],
         ["events", t("navEvents")],
         ["runtime", t("navRuntime")],
       ],
@@ -185,6 +187,7 @@ export function Workspace({
                     <Link href="/onboarding">{t("installSettings")}</Link>
                   </div>
                 </div>
+                <OpsBanner />
                 {children}
               </main>
             </div>

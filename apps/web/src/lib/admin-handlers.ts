@@ -18,7 +18,18 @@ import {
   renderHandlebarsTemplate,
 } from "@ermes/core/render-template";
 import { isValidEmail, normalizeEmail } from "@ermes/core/validation";
-import { getMessagingService, listStores } from "@ermes/db";
+import {
+  effectiveDailyCap,
+  getMessagingService,
+  getOpsHealth,
+  getSendSafety,
+  listStores,
+  runtimeVersion,
+  setSendPause,
+  setStoreDailyCap,
+  storeSentLast24h,
+} from "@ermes/db";
+import { getMigrationStatus } from "@ermes/db/migrate";
 
 import { handleRouteError, HttpError, parseBody } from "@/lib/http";
 
@@ -184,6 +195,27 @@ export async function dispatchAdminGET(
 
     if (path[0] === "stores" && path.length === 1) {
       return NextResponse.json({ stores: await listStores() });
+    }
+
+    if (path[0] === "ops" && path[1] === "health" && path.length === 2) {
+      const [health, migrations] = await Promise.all([
+        getOpsHealth(),
+        getMigrationStatus(),
+      ]);
+      return NextResponse.json({
+        ...health,
+        migrations,
+        web: { started_at: webStartedAt, version: runtimeVersion() },
+      });
+    }
+
+    if (
+      path[0] === "email-campaigns" &&
+      path[1] &&
+      path[2] === "send-preview" &&
+      path.length === 3
+    ) {
+      return NextResponse.json(await campaignSendPreview(path[1]));
     }
 
     if (path[0] === "analytics") {
@@ -577,6 +609,44 @@ export async function dispatchAdminPOST(
       });
     }
 
+    if (path[0] === "ops" && path[1] === "pause" && path.length === 2) {
+      if (typeof body.paused !== "boolean")
+        throw new HttpError("paused (boolean) is required", 400);
+      const storeId =
+        typeof body.store_id === "string" && body.store_id
+          ? body.store_id
+          : null;
+      if (!storeId && body.scope !== "all")
+        throw new HttpError("store_id or scope=all is required", 400);
+      const safety = await setSendPause({
+        actor: request.headers.get("x-ops-actor-email") ?? "admin",
+        paused: body.paused,
+        reason:
+          typeof body.reason === "string" ? body.reason.slice(0, 300) : null,
+        storeId,
+      });
+      return NextResponse.json({ send_safety: safety });
+    }
+
+    if (path[0] === "ops" && path[1] === "cap" && path.length === 2) {
+      if (typeof body.store_id !== "string" || !body.store_id)
+        throw new HttpError("store_id is required", 400);
+      const cap =
+        body.daily_cap === null || body.daily_cap === ""
+          ? null
+          : Number(body.daily_cap);
+      try {
+        return NextResponse.json({
+          send_safety: await setStoreDailyCap(body.store_id, cap),
+        });
+      } catch (error) {
+        throw new HttpError(
+          error instanceof Error ? error.message : "Invalid cap",
+          400,
+        );
+      }
+    }
+
     if (path[0] === "email-campaigns" && path[1] && path[2] === "send") {
       const campaignId = path[1];
       const campaign = await service.retrieveEmailCampaign(campaignId);
@@ -610,8 +680,34 @@ export async function dispatchAdminPOST(
         }
         throw error;
       }
+      // Safety net: the operator must confirm the store and the audience size
+      // they saw. A stale confirmation (audience changed) is refused.
+      const preview = await campaignSendPreview(campaignId);
+      const confirmedCount = Number(body.confirm_recipient_count);
+      if (
+        body.confirm_store_id !== preview.store_id ||
+        !Number.isInteger(confirmedCount) ||
+        confirmedCount < 0
+      ) {
+        throw new HttpError(
+          "Confirm the store and recipient count before sending",
+          428,
+        );
+      }
+      if (!confirmationMatches(confirmedCount, preview.recipient_count)) {
+        throw new HttpError(
+          `Audience changed: now ${preview.recipient_count} recipients (you confirmed ${confirmedCount}). Review again.`,
+          409,
+        );
+      }
+      if (preview.recipient_count === 0) {
+        throw new HttpError("Campaign audience is empty", 400);
+      }
       await service.ensureCampaignSendRevision(campaignId);
       await service.updateEmailCampaigns({
+        confirmed_at: new Date(),
+        confirmed_by: request.headers.get("x-ops-actor-email") ?? "admin",
+        confirmed_recipient_count: preview.recipient_count,
         id: campaignId,
         status: "scheduled",
       });
@@ -653,6 +749,9 @@ export async function dispatchAdminPOST(
       }
       const cancelled = await service.updateEmailCampaigns({
         audience_snapshotted_at: null,
+        confirmed_at: null,
+        confirmed_by: null,
+        confirmed_recipient_count: null,
         id: campaignId,
         scheduled_at: null,
         send_revision_id: null,
@@ -894,6 +993,51 @@ export async function dispatchAdminUpdate(
   } catch (error) {
     return handleRouteError(error);
   }
+}
+
+const webStartedAt = new Date().toISOString();
+
+/** Confirmation may drift by a few people between preview and click. */
+export function confirmationMatches(confirmed: number, actual: number) {
+  return (
+    Math.abs(actual - confirmed) <= Math.max(5, Math.ceil(confirmed * 0.02))
+  );
+}
+
+async function campaignSendPreview(campaignId: string) {
+  const service = getMessagingService();
+  const campaign = await service.retrieveEmailCampaign(campaignId);
+  const storeId = String(campaign.store_id);
+  let recipientCount = 0;
+  let audienceError: string | null = null;
+  try {
+    const filter = resolveCampaignSendAudience({ campaign, revision: null });
+    recipientCount = (await service.previewCampaignAudience(filter, storeId))
+      .count;
+  } catch (error) {
+    if (!isAudienceConfigError(error)) throw error;
+    audienceError = "Campaign audience is not set";
+  }
+  const [stores, safety, sent24h] = await Promise.all([
+    listStores(),
+    getSendSafety(),
+    storeSentLast24h(storeId),
+  ]);
+  const store = stores.find((row) => row.id === storeId);
+  const cap = await effectiveDailyCap(storeId, safety);
+  return {
+    audience_error: audienceError,
+    cap_remaining: Math.max(0, cap.cap - sent24h),
+    daily_cap: cap.cap,
+    daily_cap_explicit: cap.explicit,
+    delivery_enabled: store?.deliveryEnabled ?? false,
+    global_paused: safety.global_paused,
+    recipient_count: recipientCount,
+    sent_24h: sent24h,
+    store_id: storeId,
+    store_name: store?.name ?? storeId,
+    store_paused: safety.stores[storeId]?.paused === true,
+  };
 }
 
 export async function auditMutation(

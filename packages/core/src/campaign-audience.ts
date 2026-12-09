@@ -182,3 +182,12 @@ export function assertAudienceFilterNarrowed(input: {
     `${label}audience filter did not narrow recipients (${input.matchedCount}/${input.subscribedCount})`,
   );
 }
+
+/**
+ * Safety net: the largest audience a confirmed campaign may still fan out to.
+ * Allows natural list growth between confirmation and send time (20% or 100
+ * people, whichever is larger); anything bigger aborts the send.
+ */
+export function maxAllowedAudience(confirmed: number): number {
+  return Math.max(Math.ceil(confirmed * 1.2), confirmed + 100);
+}

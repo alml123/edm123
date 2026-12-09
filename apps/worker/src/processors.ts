@@ -9,6 +9,7 @@ import {
   type FlowStepEmail,
   assertAudienceFilterNarrowed,
   isAudienceConfigError,
+  maxAllowedAudience,
   resolveCampaignSendAudience,
   calculateFlowDelay,
   evaluateFlowCondition,
@@ -31,6 +32,8 @@ import {
   toFlowTriggerEvent,
 } from "@ermes/core";
 import {
+  assertNotPaused,
+  deferDelayMs,
   getMessagingService,
   listStores,
   resolveStrictStoreId,
@@ -39,6 +42,7 @@ import {
 } from "@ermes/db";
 import { EmailDeliveryDisabledError } from "@ermes/core/installation";
 import { withDeliveryGate } from "./delivery-gate.js";
+import { runOpsAlertCheck } from "./ops-alerts.js";
 
 import {
   addUtmParameters,
@@ -105,6 +109,13 @@ export async function registerWorkers(logger: Logger) {
     null,
     { tz: "UTC" },
   );
+
+  await work(boss, queueNames.evaluateOpsAlerts, { teamSize: 1 }, async () => {
+    await runOpsAlertCheck(logger);
+  });
+  await boss.schedule(queueNames.evaluateOpsAlerts, "*/5 * * * *", null, {
+    tz: "UTC",
+  });
 
   await work(boss, queueNames.scanInactiveBuyers, { teamSize: 1 }, async () => {
     const stores = await listStores();
@@ -314,10 +325,10 @@ async function work<T>(
         // must not block other stores that have delivery on.
         enabled: async () => true,
         run: () => handler(job),
-        defer: async () => {
+        defer: async (error) => {
           const next = await boss.send(queueName, job.data as object, {
             ...retryOptions(),
-            startAfter: new Date(Date.now() + 60_000),
+            startAfter: new Date(Date.now() + deferDelayMs(error)),
           });
           if (!next) throw new Error("Could not defer paused delivery job");
         },
@@ -1363,6 +1374,11 @@ async function sendCampaign(
     return;
   }
 
+  // Emergency pause holds the campaign before it fans out to recipients.
+  if (typeof campaign.store_id === "string") {
+    await assertNotPaused(campaign.store_id);
+  }
+
   try {
     const revision = await service.ensureCampaignSendRevision(campaignId);
     const template = await service.resolveCampaignRevisionTemplate(
@@ -1391,6 +1407,29 @@ async function sendCampaign(
         matchedCount: subscribers.length,
         subscribedCount: subscribed.length,
       });
+    }
+    // Safety net: never fan out to a much larger audience than the operator
+    // confirmed (e.g. a segment or list changed after confirmation).
+    const confirmed =
+      typeof campaign.confirmed_recipient_count === "number"
+        ? campaign.confirmed_recipient_count
+        : null;
+    if (
+      campaign.status === "scheduled" &&
+      confirmed !== null &&
+      subscribers.length > maxAllowedAudience(confirmed)
+    ) {
+      await service.updateEmailCampaigns({ id: campaignId, status: "failed" });
+      logger.error(
+        {
+          campaignId,
+          confirmed,
+          matched: subscribers.length,
+          storeId,
+        },
+        "campaign aborted: audience grew past the confirmed size",
+      );
+      return;
     }
     const recipients = await service.snapshotCampaignRecipients(
       campaignId,

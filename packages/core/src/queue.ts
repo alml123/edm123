@@ -8,6 +8,8 @@ export const queueNames = {
   sendCampaign: "email-campaigns.send",
   sendCampaignRecipient: "email-campaigns.send-recipient",
   scanInactiveBuyers: "email-flows.scan-inactive-buyers",
+  /** Every 5 minutes: evaluate health alerts and email admins. */
+  evaluateOpsAlerts: "ops.evaluate-alerts",
   /** Optional AML Win-back feeder; gated by AML_INACTIVE_EMITTER_* env. */
   emitCustomerInactive: "commerce-events.emit-customer-inactive",
 } as const;
