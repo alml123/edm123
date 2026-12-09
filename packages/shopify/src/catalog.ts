@@ -1,4 +1,9 @@
-import { getPool, getMessagingService, resolveStoreId } from "@ermes/db";
+import {
+  getPool,
+  getMessagingService,
+  resolveStoreId,
+  storeRow,
+} from "@ermes/db";
 import type { ShopifyClient, Json } from "./client.js";
 import {
   transaction,
@@ -152,7 +157,28 @@ export async function saveObject(
     };
   });
 }
-export async function syncCustomer(shop: string, customer: Json) {
+/**
+ * A Shopify opt-in only counts as a *new* subscription when it is recent.
+ * Older SUBSCRIBED states seen for the first time (back-fills, missed syncs)
+ * are history, not a fresh signup, and must never receive a welcome email.
+ */
+export const SHOPIFY_WELCOME_WINDOW_MS = 72 * 3600_000;
+
+export type SyncCustomerOptions = {
+  /**
+   * Allow a genuine new Shopify subscription (never subscribed -> SUBSCRIBED,
+   * e.g. ticking "email me" at checkout) to enter this store's welcome flow.
+   * Only the live webhook and the incremental poll pass this; the first full
+   * import, re-syncs and repair scripts never do.
+   */
+  welcome?: boolean;
+};
+
+export async function syncCustomer(
+  shop: string,
+  customer: Json,
+  options: SyncCustomerOptions = {},
+) {
   const saved = await saveObject(shop, "customer", customer);
   if (!saved.changed && saved.previous) customer = saved.previous;
   const email = emailOf(customer.defaultEmailAddress?.emailAddress);
@@ -162,7 +188,16 @@ export async function syncCustomer(shop: string, customer: Json) {
     fallbackToPrimary: false,
   });
   const optedIn = customer.defaultEmailAddress?.marketingState === "SUBSCRIBED";
-  await transaction(async (db) => {
+  const marketingUpdatedAt = date(
+    customer.defaultEmailAddress?.marketingUpdatedAt,
+  );
+  const freshOptIn = Boolean(
+    optedIn &&
+    marketingUpdatedAt &&
+    Date.now() - +marketingUpdatedAt <= SHOPIFY_WELCOME_WINDOW_MS &&
+    +marketingUpdatedAt <= Date.now() + 300_000,
+  );
+  const welcomeEvent = await transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
       `shopify-subscriber:${storeId}:${email}`,
     ]);
@@ -174,7 +209,13 @@ export async function syncCustomer(shop: string, customer: Json) {
         [storeId, email],
       )
     ).rows[0];
-    if (existing?.deleted_at) return;
+    if (existing?.deleted_at) return null;
+    const mayWelcome =
+      options.welcome === true &&
+      freshOptIn &&
+      (!existing || (!existing.subscribed && !existing.subscribed_at)) &&
+      (await neverSubscribedBefore(db, storeId, email));
+    let welcomeSubscriber: { id: string; subscribed_at: Date } | null = null;
     const amount = Number(customer.amountSpent?.amount);
     const orderCount = Number(customer.numberOfOrders);
     const lastOrderAt = date(customer.lastOrder?.createdAt);
@@ -193,7 +234,7 @@ export async function syncCustomer(shop: string, customer: Json) {
     }
     if (!existing) {
       const inserted = await db.query(
-        `INSERT INTO email_subscriber(id,store_id,email,first_name,last_name,properties,subscribed,subscribed_at,subscription_source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'shopify-import') ON CONFLICT DO NOTHING RETURNING id`,
+        `INSERT INTO email_subscriber(id,store_id,email,first_name,last_name,properties,subscribed,subscribed_at,subscription_source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'shopify-import') ON CONFLICT DO NOTHING RETURNING id,subscribed,subscribed_at`,
         [
           `emsub_${stableId(shop, email).slice(0, 32)}`,
           storeId,
@@ -205,7 +246,7 @@ export async function syncCustomer(shop: string, customer: Json) {
           optedIn ? new Date(customer.updatedAt) : null,
         ],
       );
-      if (inserted.rowCount)
+      if (inserted.rowCount) {
         await db.query(
           "INSERT INTO email_consent_event(email,action,source,occurred_at,metadata,store_id) VALUES($1,$2,'shopify-import',$3,$4,$5)",
           [
@@ -216,6 +257,10 @@ export async function syncCustomer(shop: string, customer: Json) {
             storeId,
           ],
         );
+        const row = inserted.rows[0];
+        if (mayWelcome && row.subscribed && row.subscribed_at)
+          welcomeSubscriber = { id: row.id, subscribed_at: row.subscribed_at };
+      }
     } else {
       // Shopify may create a customer as NOT_SUBSCRIBED then flip to SUBSCRIBED
       // at checkout. The old `subscribed AND optedIn` ratchet could never lift a
@@ -238,8 +283,8 @@ export async function syncCustomer(shop: string, customer: Json) {
           liftedShopifyOptIn = true;
         }
       }
-      await db.query(
-        "UPDATE email_subscriber SET first_name=COALESCE($2,first_name),last_name=COALESCE($3,last_name),properties=COALESCE(properties,'{}') || $4::jsonb,subscribed=$5,subscribed_at=CASE WHEN $6 THEN COALESCE(subscribed_at,now()) ELSE subscribed_at END,unsubscribed_at=CASE WHEN $5 THEN NULL WHEN subscribed AND NOT $5 THEN now() ELSE unsubscribed_at END,updated_at=now() WHERE id=$1",
+      const updated = await db.query(
+        "UPDATE email_subscriber SET first_name=COALESCE($2,first_name),last_name=COALESCE($3,last_name),properties=COALESCE(properties,'{}') || $4::jsonb,subscribed=$5,subscribed_at=CASE WHEN $6 THEN COALESCE(subscribed_at,now()) ELSE subscribed_at END,unsubscribed_at=CASE WHEN $5 THEN NULL WHEN subscribed AND NOT $5 THEN now() ELSE unsubscribed_at END,updated_at=now() WHERE id=$1 RETURNING id,subscribed,subscribed_at",
         [
           existing.id,
           customer.firstName ?? null,
@@ -254,13 +299,70 @@ export async function syncCustomer(shop: string, customer: Json) {
           "INSERT INTO email_consent_event(email,action,source,metadata,store_id) VALUES($1,'unsubscribed','shopify-sync',$2,$3)",
           [email, { customer_id: customer.id }, storeId],
         );
-      if (liftedShopifyOptIn)
+      if (liftedShopifyOptIn) {
         await db.query(
           "INSERT INTO email_consent_event(email,action,source,metadata,store_id) VALUES($1,'subscribed','shopify-sync',$2,$3)",
           [email, { customer_id: customer.id }, storeId],
         );
+        const row = updated.rows[0];
+        if (mayWelcome && row?.subscribed && row.subscribed_at)
+          welcomeSubscriber = { id: row.id, subscribed_at: row.subscribed_at };
+      }
     }
+    if (optedIn)
+      // Clear Shopify-originated opt-outs inside the same commit as the welcome
+      // event, so the welcome send never races a stale shopify-sync suppression.
+      await db.query(
+        `UPDATE message_suppression SET active=false
+         WHERE store_id=$1 AND email=$2 AND active=true AND reason='unsubscribe'
+           AND source IN ('shopify-sync','shopify-import')`,
+        [storeId, email],
+      );
+    if (!welcomeSubscriber) return null;
+    // Any other active suppression (local unsubscribe, bounce, complaint):
+    // never welcome.
+    const suppressed = (
+      await db.query(
+        "SELECT 1 FROM message_suppression WHERE store_id=$1 AND email=$2 AND active=true LIMIT 1",
+        [storeId, email],
+      )
+    ).rowCount;
+    if (suppressed) return null;
+    const store = await storeRow(storeId);
+    const subscribedAt = new Date(welcomeSubscriber.subscribed_at);
+    const eventId = `newsletter.subscribed:${welcomeSubscriber.id}:${subscribedAt.toISOString()}`;
+    // Same durable-outbox shape as native storefront signups: the worker
+    // re-checks the subscriber is still subscribed with this exact
+    // subscribed_at before any flow starts, and triggers only this store.
+    await persistEvent(db, {
+      source: "shopify",
+      type: "newsletter.subscribed",
+      eventId,
+      occurredAt: subscribedAt.toISOString(),
+      context: { email, store_id: storeId, shopify_shop: shop },
+      payload: {
+        subscription_recorded: true,
+        email,
+        first_name: customer.firstName ?? "",
+        subscribed_at: subscribedAt.toISOString(),
+        store_id: storeId,
+        store_name: store.merchant?.storeName ?? store.name ?? "",
+        store_url: store.merchant?.storefrontUrl ?? `https://${shop}`,
+        signup_source: "shopify",
+        shopify_customer_id: customer.id,
+      },
+    });
+    return eventId;
   });
+  if (welcomeEvent) {
+    console.info("[shopify] new Shopify subscriber queued for welcome flow", {
+      shop,
+      storeId,
+      eventId: welcomeEvent,
+    });
+    // The connector worker drains the commerce outbox at the end of this
+    // same sync tick, so the welcome flow starts within the tick.
+  }
   if (!optedIn)
     await getMessagingService().recordSuppression(
       email,
@@ -268,16 +370,28 @@ export async function syncCustomer(shop: string, customer: Json) {
       "shopify-sync",
       storeId,
     );
-  else {
-    // Only clear shopify-originated unsubscribe suppressions. Local
-    // preferences/list-unsub suppressions must survive a Shopify SUBSCRIBED sync.
-    await getPool().query(
-      `UPDATE message_suppression SET active=false
-       WHERE store_id=$1 AND email=$2 AND active=true AND reason='unsubscribe'
-         AND source IN ('shopify-sync','shopify-import')`,
-      [storeId, email],
-    );
-  }
+  // (SUBSCRIBED: shopify-originated unsubscribe suppressions were cleared in
+  // the transaction above; local preferences/list-unsub ones survive.)
+}
+
+/**
+ * True only if this email has never been subscribed in this store and has
+ * never entered this store's welcome (newsletter.subscribed) flow. Guarantees
+ * one welcome per person per store, ever.
+ */
+async function neverSubscribedBefore(db: DB, storeId: string, email: string) {
+  const consent = await db.query(
+    "SELECT 1 FROM email_consent_event WHERE store_id=$1 AND email=$2 AND action='subscribed' LIMIT 1",
+    [storeId, email],
+  );
+  if (consent.rowCount) return false;
+  const runs = await db.query(
+    `SELECT 1 FROM email_flow_run r JOIN email_flow f ON f.id=r.flow_id
+     WHERE f.store_id=$1 AND f.trigger_event='newsletter.subscribed'
+       AND lower(r.subscriber_email)=$2 LIMIT 1`,
+    [storeId, email],
+  );
+  return !runs.rowCount;
 }
 export async function syncProduct(
   client: ShopifyClient,
@@ -366,7 +480,10 @@ export async function syncResourcePage(
   )
     throw new Error("Incomplete Shopify sync page");
   for (const node of result.nodes) {
-    if (kind === "customers") await syncCustomer(shop, node);
+    // Incremental polls (watermark set) may welcome fresh opt-ins the webhook
+    // missed; the first full import never does.
+    if (kind === "customers")
+      await syncCustomer(shop, node, { welcome: Boolean(since) });
     else if (kind === "products") {
       const product = await fetchProduct(client, node.id);
       if (product) await syncProduct(client, product);
