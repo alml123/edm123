@@ -42,6 +42,10 @@ const FONTS: Record<string, { label: string; stack: string }> = {
     label: "Helvetica Neue",
     stack: "'Helvetica Neue', Helvetica, Arial, sans-serif",
   },
+  raleway: {
+    label: "Raleway",
+    stack: "Raleway, 'Helvetica Neue', Helvetica, Arial, sans-serif",
+  },
   inter: {
     label: "Inter",
     stack: "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif",
