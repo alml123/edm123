@@ -86,6 +86,8 @@ interface StepAnalytics {
   skipped: number;
   open_rate: number;
   click_rate: number;
+  attributed_orders?: number;
+  attributed_revenue?: number;
 }
 
 interface FlowConversionAnalytics {
@@ -278,9 +280,10 @@ export function EmailDetailPanel({
             flowId: requestedFlowId,
             templateId: requestedTemplateId,
             analytics: stepData ?? null,
+            // Revenue of THIS email step (last human click), not the whole flow.
             conversion: {
-              attributed_orders: Number(result.attributed_orders ?? 0),
-              attributed_revenue: Number(result.attributed_revenue ?? 0),
+              attributed_orders: Number(stepData?.attributed_orders ?? 0),
+              attributed_revenue: Number(stepData?.attributed_revenue ?? 0),
             },
           });
         }

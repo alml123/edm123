@@ -1,4 +1,9 @@
-import { getPool, getMessagingService, resolveStoreId } from "@ermes/db";
+import {
+  attributeShopOrders,
+  getPool,
+  getMessagingService,
+  resolveStoreId,
+} from "@ermes/db";
 import {
   type ShopifyClient,
   type Json,
@@ -198,6 +203,10 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
       );
       if (data.order) {
         await saveObject(shop, "order", data.order);
+        // Revenue attribution in real time; never blocks the webhook.
+        await attributeShopOrders(shop, [String(data.order.id)]).catch(
+          () => null,
+        );
         const orderEmail = emailOf(data.order.email);
         if (orderEmail) {
           await getMessagingService().recomputeSubscriberSpend({

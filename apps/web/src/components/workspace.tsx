@@ -58,7 +58,13 @@ function NavLinks() {
   const { t } = usePreferences();
   const path = usePathname();
   const groups = [
-    [t("navGroupInsights"), [["", t("navOverview")]]],
+    [
+      t("navGroupInsights"),
+      [
+        ["", t("navOverview")],
+        ["attribution", t("navAttribution")],
+      ],
+    ],
     [
       t("navGroupMarketing"),
       [

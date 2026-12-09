@@ -10,6 +10,8 @@ export const queueNames = {
   scanInactiveBuyers: "email-flows.scan-inactive-buyers",
   /** Every 5 minutes: evaluate health alerts and email admins. */
   evaluateOpsAlerts: "ops.evaluate-alerts",
+  /** Every 10 minutes: refresh revenue attribution for recent orders. */
+  sweepRevenueAttribution: "attribution.sweep",
   /** Optional AML Win-back feeder; gated by AML_INACTIVE_EMITTER_* env. */
   emitCustomerInactive: "commerce-events.emit-customer-inactive",
 } as const;

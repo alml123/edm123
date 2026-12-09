@@ -12,3 +12,5 @@ export * from "./matcha-mailing-address.js";
 // Migrations stay on a Node-only subpath so Next edge/instrumentation
 // analysis does not pull node:fs through the main @ermes/db entry.
 export * from "./ops.js";
+export * from "./attribution.js";
+export { humanEngagementSql } from "./engagement-sql.js";

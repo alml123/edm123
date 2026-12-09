@@ -32,7 +32,9 @@ import {
   toFlowTriggerEvent,
 } from "@ermes/core";
 import {
+  ATTRIBUTION_SWEEP_DAYS,
   assertNotPaused,
+  attributeStoreOrders,
   deferDelayMs,
   getMessagingService,
   listStores,
@@ -116,6 +118,40 @@ export async function registerWorkers(logger: Logger) {
   await boss.schedule(queueNames.evaluateOpsAlerts, "*/5 * * * *", null, {
     tz: "UTC",
   });
+
+  // Revenue attribution safety sweep: orders are attributed in real time by
+  // the Shopify webhook/sync; this catches cancellations, refunds, edits and
+  // anything a webhook missed. Each store is computed on its own.
+  await work(
+    boss,
+    queueNames.sweepRevenueAttribution,
+    { teamSize: 1 },
+    async () => {
+      const since = new Date(Date.now() - ATTRIBUTION_SWEEP_DAYS * 86400000);
+      for (const store of await listStores()) {
+        try {
+          const result = await attributeStoreOrders({
+            since,
+            storeId: String(store.id),
+          });
+          if (result.attributed || result.removed) {
+            logger.info({ storeId: store.id, ...result }, "attribution sweep");
+          }
+        } catch (error) {
+          logger.error(
+            { err: error, storeId: store.id },
+            "attribution sweep failed",
+          );
+        }
+      }
+    },
+  );
+  await boss.schedule(
+    queueNames.sweepRevenueAttribution,
+    "*/10 * * * *",
+    null,
+    { tz: "UTC" },
+  );
 
   await work(boss, queueNames.scanInactiveBuyers, { teamSize: 1 }, async () => {
     const stores = await listStores();
