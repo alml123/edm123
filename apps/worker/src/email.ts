@@ -121,6 +121,44 @@ export async function sendRenderedEmail(
     );
   }
 
+  // Re-check suppression right before the provider call: a campaign can sit in
+  // the queue for minutes, and an unsubscribe or bounce webhook may land after
+  // the processor's earlier gate. Checked in the sending store only.
+  const suppression = await service.getSuppressionState(
+    input.subscriberEmail,
+    input.messageKind,
+    storeId,
+  );
+  if (!suppression.allowed) {
+    await service.logEmailEvent({
+      campaign_id: input.campaignId ?? null,
+      event_type: "skipped",
+      flow_run_id: input.flowRunId ?? null,
+      flow_step_key: input.flowStepKey ?? null,
+      metadata: {
+        ...input.metadata,
+        flow_id: input.flowId ?? undefined,
+        message_kind: input.messageKind,
+        skip_category: "suppression",
+        skip_reason: suppression.reason,
+        store_id: storeId,
+      },
+      provider_event_id: `skip:${input.idempotencyKey}:suppression`,
+      subscriber_email: input.subscriberEmail,
+      template_id: String(input.template.id),
+      template_version_id: input.templateVersionId ?? null,
+    });
+    await service.completeDelivery(input.idempotencyKey, {
+      state: "skipped",
+    });
+    return {
+      dryRun: false,
+      messageId: undefined,
+      skipReason: suppression.reason,
+      skipped: true,
+    };
+  }
+
   if (input.messageKind === "marketing") {
     const source = input.flowId
       ? `flow:${input.flowId}`

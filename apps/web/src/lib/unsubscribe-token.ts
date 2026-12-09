@@ -27,6 +27,22 @@ export async function resolveUnsubscribeTarget(token: string): Promise<{
     token,
   });
   if (!legacyClaims?.email) return null;
+  // Legacy tokens carry no store. Resolve only when exactly one store has a
+  // live profile for this email; otherwise the store is ambiguous and the
+  // token stays unresolved (hard store isolation, no default store).
+  const subscribers = await service.listEmailSubscribers({
+    email: legacyClaims.email,
+  });
+  const storeIds = [
+    ...new Set(
+      subscribers
+        .map((row) => row.store_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  if (storeIds.length === 1) {
+    return { email: legacyClaims.email, storeId: storeIds[0] };
+  }
   return { email: legacyClaims.email };
 }
 

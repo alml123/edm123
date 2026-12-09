@@ -131,19 +131,7 @@ async function handleResendWebhook(request: NextRequest) {
     const attribution = await service.resolveEmailSendAttribution({
       messageId: emailId,
     });
-    const providerEventId = request.headers.get("svix-id");
-    // Resend retries deliveries; a repeat must not count a bounce twice.
-    if (
-      providerEventId &&
-      (await service.listEmailEvents({ provider_event_id: providerEventId }))
-        .length > 0
-    ) {
-      return NextResponse.json({
-        duplicate: true,
-        event_logged: eventType,
-        received: true,
-      });
-    }
+    const providerEventId = request.headers.get("svix-id")?.trim() || null;
     const metadata: Record<string, unknown> = {
       from: payload.data.from,
       provider: "resend",
@@ -160,80 +148,74 @@ async function handleResendWebhook(request: NextRequest) {
       metadata.bounce_message = payload.data.bounce.message;
     }
 
-    // Logged after side effects, so a failed attempt is retried in full.
-    const logEvent = () =>
-      service.logEmailEvent({
-        campaign_id: attribution?.campaign_id ?? null,
-        flow_step_key: attribution?.flow_step_key ?? null,
-        event_type: eventType,
-        flow_run_id: attribution?.flow_run_id ?? null,
-        message_id: emailId,
-        metadata,
-        provider_event_id: providerEventId,
-        subscriber_email: subscriberEmail,
-        template_id: attribution?.template_id ?? null,
-        template_version_id: attribution?.template_version_id ?? null,
-      });
-
-    if (
-      payload.type === "email.bounced" ||
-      payload.type === "email.complained"
-    ) {
-      const issueType =
-        payload.type === "email.bounced" ? "bounced" : "complained";
-      const storeId = await resolveStoreIdForResendEvent(service, {
-        campaignId: attribution?.campaign_id ?? null,
-        flowRunId: attribution?.flow_run_id ?? null,
-        from: payload.data.from ?? "",
-        subscriberEmail,
-      });
-      // Hard store isolation: suppress only in the store that sent the
-      // message. When that store cannot be determined, nothing is suppressed
-      // anywhere; the event is logged and the gap is reported.
-      const storeIds = storeId ? [storeId] : [];
-      if (storeIds.length === 0) {
-        console.warn("[store-isolation] bounce/complaint without store", {
-          emailId,
-          eventType,
-        });
-        await logEvent();
-        return NextResponse.json({
-          event_logged: eventType,
-          received: true,
-          suppression_skipped: "store_id unresolved",
-        });
-      }
-      for (const targetStoreId of storeIds) {
-        await service.recordSuppression(
+    const isIssue =
+      payload.type === "email.bounced" || payload.type === "email.complained";
+    // Hard store isolation: suppress only in the store that sent the message.
+    // When that store cannot be determined, nothing is suppressed anywhere;
+    // the event is still logged and the gap is reported.
+    const storeId = isIssue
+      ? await resolveStoreIdForResendEvent(service, {
+          campaignId: attribution?.campaign_id ?? null,
+          flowRunId: attribution?.flow_run_id ?? null,
+          from: payload.data.from ?? "",
           subscriberEmail,
-          issueType === "bounced" ? "bounce" : "complaint",
-          "resend",
-          targetStoreId,
-        );
-
-        const subscriber = (
-          await service.listEmailSubscribers({
-            email: subscriberEmail,
-            store_id: targetStoreId,
-          })
-        )[0];
-        if (!subscriber) continue;
-        const properties =
-          (subscriber.properties as Record<string, unknown> | null) ?? {};
-        await service.updateEmailSubscribers({
-          id: subscriber.id,
-          properties: {
-            ...properties,
-            email_status: issueType,
-            issue_count: Number(properties.issue_count ?? 0) + 1,
-            last_issue_at: new Date().toISOString(),
-          },
-        });
-      }
+        })
+      : undefined;
+    if (isIssue && !storeId) {
+      console.warn("[store-isolation] bounce/complaint without store", {
+        emailId,
+        eventType,
+      });
     }
 
-    await logEvent();
-    return NextResponse.json({ event_logged: eventType, received: true });
+    const eventInput = {
+      campaign_id: attribution?.campaign_id ?? null,
+      event_type: eventType,
+      flow_run_id: attribution?.flow_run_id ?? null,
+      flow_step_key: attribution?.flow_step_key ?? null,
+      message_id: emailId,
+      metadata,
+      subscriber_email: subscriberEmail,
+      template_id: attribution?.template_id ?? null,
+      template_version_id: attribution?.template_version_id ?? null,
+    } as const;
+
+    if (providerEventId) {
+      // Event row, suppression and profile update commit together, and only
+      // for the first delivery of this svix-id: Resend retries and concurrent
+      // duplicates can never count a bounce twice.
+      const applied = await service.applyResendDeliverabilityEvent({
+        ...eventInput,
+        provider_event_id: providerEventId,
+        store_id: storeId ?? null,
+      });
+      return NextResponse.json({
+        ...(applied.duplicate ? { duplicate: true } : {}),
+        event_logged: eventType,
+        received: true,
+        ...(isIssue && !storeId
+          ? { suppression_skipped: "store_id unresolved" }
+          : {}),
+      });
+    }
+
+    // No svix-id (local/dev only; production requires a signed request).
+    if (isIssue && storeId) {
+      await service.recordSuppression(
+        subscriberEmail,
+        payload.type === "email.bounced" ? "bounce" : "complaint",
+        "resend",
+        storeId,
+      );
+    }
+    await service.logEmailEvent(eventInput);
+    return NextResponse.json({
+      event_logged: eventType,
+      received: true,
+      ...(isIssue && !storeId
+        ? { suppression_skipped: "store_id unresolved" }
+        : {}),
+    });
   } catch (error) {
     console.error("[resend.webhook] processing failed", error);
     return NextResponse.json(
