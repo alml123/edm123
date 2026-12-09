@@ -25,6 +25,7 @@ RUN npm run build --workspace=@ermes/core \
   && npm run build --workspace=@ermes/db \
   && npm run build --workspace=@ermes/shopify \
   && npm run build --workspace=@ermes/web \
+  && npm run build --workspace=@ermes/worker \
   && npm prune --omit=dev
 
 FROM node:22-alpine AS runner
@@ -48,6 +49,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/package-lock.json ./package-lock.
 COPY --from=builder --chown=nextjs:nodejs /app/LICENSE /app/THIRD_PARTY_NOTICES.md ./
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/packages ./packages
+COPY --from=builder --chown=nextjs:nodejs /app/apps/worker/package.json ./apps/worker/package.json
+COPY --from=builder --chown=nextjs:nodejs /app/apps/worker/dist ./apps/worker/dist
 
 USER nextjs
 
@@ -56,7 +59,10 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1
 
-# Migrations run on boot via apps/web/src/instrumentation.ts (Next bundles the migrator
-# because the app imports it), so the start command just serves. The drizzle/ folder is
-# copied above so the migrator can find the SQL at <cwd>/packages/db/drizzle.
-CMD ["node", "apps/web/server.js"]
+# One image, two roles. Railway's worker service has built this Dockerfile even
+# when pointed at Dockerfile.worker, so the role is chosen at runtime:
+#   ERMES_ROLE=worker -> run migrations, then the background worker (it also
+#                        answers /api/health on $PORT so health checks pass)
+#   otherwise         -> the website. Migrations run on boot via
+#                        apps/web/src/instrumentation.ts.
+CMD ["sh", "-c", "if [ \"$ERMES_ROLE\" = worker ]; then node packages/db/dist/migrate-cli.js && exec node apps/worker/dist/index.js; else exec node apps/web/server.js; fi"]
