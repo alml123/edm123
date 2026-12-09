@@ -1,6 +1,6 @@
 import { getMessagingService } from "@ermes/db";
 
-import { BrandHeader, storeBrand } from "@/lib/store-brand";
+import { BrandHeader, brandCardProps, storeBrand } from "@/lib/store-brand";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +48,10 @@ async function PreferencesPanel({
 
   if (link && storeId) {
     return (
-      <section className="auth-card unsubscribe-card">
+      <section
+        className="auth-card unsubscribe-card"
+        {...brandCardProps(brand)}
+      >
         <BrandHeader brand={brand} />
         <h1>Email preferences</h1>
         {status === "saved" ? (

@@ -24,3 +24,4 @@ export * from "./merge-tags.js";
 export * from "./signup-form-schema.js";
 export * from "./trigger-catalog.js";
 export * from "./validation.js";
+export * from "./brand-kit.js";

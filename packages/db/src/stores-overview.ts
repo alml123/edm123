@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { getRevenueAttributionReport } from "./attribution.js";
+import { readSavedStoreBrandKit } from "./brand-kit.js";
 import { getDb } from "./client.js";
 import { getStoreHealth } from "./ops.js";
 import type { MessagingService } from "./service.js";
@@ -18,6 +19,7 @@ export interface StoreOverviewRow {
     name: string;
     shop_domain: string | null;
     logo_url: string;
+    brand_color: string | null;
     delivery_enabled: boolean;
     shopify_connected: boolean;
   };
@@ -152,6 +154,17 @@ export async function getStoresOverview(
     listStores(),
     getStoreHealth(24),
   ]);
+  const kits = new Map(
+    await Promise.all(
+      stores.map(
+        async (store) =>
+          [
+            store.id,
+            await readSavedStoreBrandKit(store.id).catch(() => null),
+          ] as const,
+      ),
+    ),
+  );
   const healthById = new Map(health.map((row) => [row.store_id, row]));
   const days = Math.max(
     1,
@@ -167,6 +180,7 @@ export async function getStoresOverview(
           name: store.merchant?.storeName || store.name,
           shop_domain: store.shopDomain,
           logo_url: store.merchant?.logoUrl ?? "",
+          brand_color: kits.get(store.id)?.primary_color ?? null,
           delivery_enabled: store.deliveryEnabled,
           shopify_connected: store.shopifyConnectorActive,
         },

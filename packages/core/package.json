@@ -81,6 +81,10 @@
     "./click-signature": {
       "types": "./dist/click-signature.d.ts",
       "default": "./dist/click-signature.js"
+    },
+    "./brand-kit": {
+      "types": "./dist/brand-kit.d.ts",
+      "default": "./dist/brand-kit.js"
     }
   },
   "scripts": {

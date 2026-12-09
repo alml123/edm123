@@ -20,6 +20,7 @@ type StoreRow = {
   name: string;
   shop_domain: string | null;
   merchant: MerchantSettings | null;
+  brand_kit?: unknown;
   credentials: Record<string, string>;
   delivery_enabled: boolean;
   shopify_verified_at: Date | null;
