@@ -24,7 +24,8 @@ export async function storeBrand(storeId?: string): Promise<StoreBrand | null> {
       storefrontUrl?: string;
     } | null;
     return {
-      logoUrl: merchant?.logoUrl ?? "",
+      // Public pages use the brand kit's background; prefer its light logo.
+      logoUrl: (kit?.logo_on_dark_url || merchant?.logoUrl) ?? "",
       name: merchant?.storeName || store.name || "",
       url:
         merchant?.storefrontUrl ||
