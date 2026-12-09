@@ -66,7 +66,7 @@ test(
     const status = await getMigrationStatus();
     assert.equal(status.error, undefined);
     assert.deepEqual(status.pending, []);
-    assert.equal(status.latest_applied, "0026_ops_observability_send_safety");
+    assert.equal(status.latest_applied, status.latest_expected);
     assert.equal(status.applied >= status.expected, true);
   },
 );

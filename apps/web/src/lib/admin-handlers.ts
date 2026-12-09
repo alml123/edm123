@@ -19,8 +19,12 @@ import {
 } from "@ermes/core/render-template";
 import { isValidEmail, normalizeEmail } from "@ermes/core/validation";
 import {
+  ATTRIBUTION_SWEEP_DAYS,
+  attributeStoreOrders,
   effectiveDailyCap,
   getMessagingService,
+  getRevenueAttributionReport,
+  requireStoreId,
   getOpsHealth,
   getSendSafety,
   listStores,
@@ -225,6 +229,20 @@ export async function dispatchAdminGET(
         analytics: await service.getDeliverabilityAnalytics({
           ...range,
           storeId,
+        }),
+      });
+    }
+
+    if (path[0] === "revenue-attribution") {
+      const range = getAnalyticsRange(request.nextUrl.searchParams);
+      const storeId = await requireStoreId(
+        request.nextUrl.searchParams.get("store_id") ?? "",
+      );
+      return NextResponse.json({
+        attribution: await getRevenueAttributionReport({
+          from: range.from,
+          storeId,
+          to: range.to,
         }),
       });
     }
@@ -437,6 +455,17 @@ export async function dispatchAdminPOST(
     const path = await getPath(context);
     const body = await parseBody(request);
     const service = getMessagingService();
+
+    if (path[0] === "revenue-attribution" && path[1] === "recompute") {
+      const storeId = await requireStoreId(
+        typeof body.store_id === "string" ? body.store_id : "",
+      );
+      const result = await attributeStoreOrders({
+        since: new Date(Date.now() - ATTRIBUTION_SWEEP_DAYS * 86400000),
+        storeId,
+      });
+      return NextResponse.json({ ok: true, ...result });
+    }
 
     if (path[0] === "sales-analytics" && path[1] === "recompute") {
       const storeId =

@@ -1,4 +1,5 @@
 import {
+  attributeShopOrders,
   getPool,
   getMessagingService,
   resolveStoreId,
@@ -20,7 +21,7 @@ import {
 export const PRODUCT_FIELDS = `id title handle status updatedAt onlineStoreUrl featuredMedia { preview { image { url altText } } }`;
 export const VARIANT_FIELDS = `id title sku price availableForSale inventoryQuantity inventoryItem { id } media(first:1) { nodes { preview { image { url altText } } } }`;
 export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt numberOfOrders amountSpent { amount currencyCode } lastOrder { createdAt } defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
-export const ORDER_FIELDS = `id name email createdAt updatedAt cancelledAt currencyCode customer { id } currentTotalPriceSet { shopMoney { amount currencyCode } }`;
+export const ORDER_FIELDS = `id name email test createdAt updatedAt cancelledAt currencyCode customer { id } currentTotalPriceSet { shopMoney { amount currencyCode } }`;
 
 export function money(value: unknown): bigint {
   const match = String(value ?? "0").match(/^(\d{1,18})(?:\.(\d{1,6}))?$/);
@@ -479,6 +480,7 @@ export async function syncResourcePage(
         result.pageInfo.endCursor === cursor.after))
   )
     throw new Error("Incomplete Shopify sync page");
+  const syncedOrderIds: string[] = [];
   for (const node of result.nodes) {
     // Incremental polls (watermark set) may welcome fresh opt-ins the webhook
     // missed; the first full import never does.
@@ -489,6 +491,7 @@ export async function syncResourcePage(
       if (product) await syncProduct(client, product);
     } else {
       await saveObject(shop, "order", node);
+      syncedOrderIds.push(String(node.id));
       const orderEmail = emailOf(node.email);
       if (orderEmail) {
         await getMessagingService().recomputeSubscriberSpend({
@@ -501,6 +504,10 @@ export async function syncResourcePage(
         });
       }
     }
+  }
+  if (syncedOrderIds.length) {
+    // Revenue attribution in real time; never blocks the sync itself.
+    await attributeShopOrders(shop, syncedOrderIds).catch(() => null);
   }
   await setCursor(
     getPool(),

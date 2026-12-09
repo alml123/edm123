@@ -1,3 +1,10 @@
+import {
+  ATTRIBUTION_MODEL,
+  ATTRIBUTION_WINDOW_DAYS,
+  attributeStoreOrders,
+  attributionTotalsBySource,
+} from "./attribution.js";
+import { humanEngagementSql } from "./engagement-sql.js";
 import { installationRow } from "./installation.js";
 import {
   primaryStoreId,
@@ -151,61 +158,10 @@ function rowsFromExecute<T>(result: unknown): T[] {
   return [];
 }
 
-/**
- * SQL predicate (on an email_event alias) that is true for every row EXCEPT
- * machine-generated opens/clicks, so reports count people, not robots:
- * - flagged at ingest (security scanner UA, mailbox prefetch);
- * - opens/clicks logged within 10s of the send: mailbox providers (mostly
- *   Gmail) fetch the pixel and scan links on receipt, before anyone could
- *   have read the email;
- * - clicks on an email that saw a burst of 3+ clicks within 5s: a link
- *   scanner following every link (people don't click three links that fast);
- * - legacy "click implied open" rows (clicks already count as opens).
- * Apple Mail Privacy Protection opens stay counted, matching Klaviyo.
- */
 function engagementSentAt(value: unknown): string | null {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(String(value));
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-function humanEngagementSql(alias: string) {
-  const e = sql.raw(alias);
-  return sql`(
-    ${e}.event_type::text not in ('opened', 'clicked')
-    or not (
-      coalesce(${e}.metadata->>'machine', '') in ('security_scanner', 'prefetch')
-      or coalesce(${e}.metadata->>'source', '') = 'click_implied_open'
-      or (
-        ${e}.message_id is not null
-        and exists (
-          select 1 from email_event ms
-          where ms.message_id = ${e}.message_id
-            and ms.event_type = 'sent'
-            and ms.deleted_at is null
-            and ${e}.created_at < ms.created_at + interval '10 seconds'
-        )
-      )
-      or (
-        ${e}.event_type::text = 'clicked'
-        and ${e}.message_id is not null
-        and exists (
-          select 1 from email_event b1
-          where b1.message_id = ${e}.message_id
-            and b1.event_type = 'clicked'
-            and b1.deleted_at is null
-            and (
-              select count(*) from email_event b2
-              where b2.message_id = b1.message_id
-                and b2.event_type = 'clicked'
-                and b2.deleted_at is null
-                and b2.created_at >= b1.created_at
-                and b2.created_at <= b1.created_at + interval '5 seconds'
-            ) >= 3
-        )
-      )
-    )
-  )`;
 }
 
 function isValidEmailLogoUrl(value: string) {
@@ -3773,14 +3729,49 @@ export class MessagingService {
     }>(sql`
       select
         count(*)::int as orders,
-        coalesce(sum(e.attributed_revenue), 0)::float as revenue
-      from email_event e
-      inner join email_flow_run r on r.id = e.flow_run_id
-      where e.deleted_at is null
-        and r.deleted_at is null
-        and r.flow_id = ${flowId}
-        and e.attributed_order_id is not null
+        coalesce(sum(a.revenue), 0)::float as revenue
+      from email_attribution a
+      inner join email_flow f on f.id = a.flow_id and f.store_id = a.store_id
+      where a.flow_id = ${flowId}
+        and a.campaign_id is null
     `);
+    // Revenue per email step (keyed like step_metrics, by template id).
+    const stepRevenue = rowsFromExecute<{
+      orders: number;
+      revenue: number;
+      template_id: string | null;
+    }>(
+      await this.db.execute(sql`
+        select
+          a.template_id,
+          count(*)::int as orders,
+          coalesce(sum(a.revenue), 0)::float as revenue
+        from email_attribution a
+        inner join email_flow f on f.id = a.flow_id and f.store_id = a.store_id
+        where a.flow_id = ${flowId}
+          and a.campaign_id is null
+          and a.template_id is not null
+        group by a.template_id
+      `),
+    );
+    for (const row of stepRevenue) {
+      const key = String(row.template_id);
+      const metrics = (stepMetrics[key] ??= {
+        clicked: 0,
+        click_rate: 0,
+        delivered: 0,
+        opened: 0,
+        open_rate: 0,
+        sent: 0,
+        skipped: 0,
+      }) as (typeof stepMetrics)[string] & {
+        attributed_orders?: number;
+        attributed_revenue?: number;
+      };
+      metrics.attributed_orders = Number(row.orders ?? 0);
+      metrics.attributed_revenue =
+        Math.round(Number(row.revenue ?? 0) * 100) / 100;
+    }
     const attrRows = rowsFromExecute<{ orders: number; revenue: number }>(
       attributed,
     );
@@ -3862,14 +3853,9 @@ export class MessagingService {
     }>(sql`
       select
         count(*)::int as orders,
-        coalesce(sum(attributed_revenue), 0)::float as revenue
-      from email_event
-      where deleted_at is null
-        and attributed_order_id is not null
-        and (
-          campaign_id = ${campaignId}
-          or metadata->>'campaign_id' = ${campaignId}
-        )
+        coalesce(sum(revenue), 0)::float as revenue
+      from email_attribution
+      where campaign_id = ${campaignId}
     `);
     const attrRows = rowsFromExecute<{ orders: number; revenue: number }>(
       attributed,
@@ -4562,8 +4548,8 @@ export class MessagingService {
   }
 
   /**
-   * Store sales + last-touch email attribution (click preferred, else open)
-   * within the configured window — Klaviyo-style simple revenue view.
+   * Store sales + email revenue attribution (last human click within
+   * ATTRIBUTION_WINDOW_DAYS, same store only; opens never count).
    */
   async getSalesAnalytics(input: {
     attributionWindowDays?: number;
@@ -4572,10 +4558,6 @@ export class MessagingService {
     storeId?: string;
     to: Date;
   }) {
-    const windowDays = Math.min(
-      Math.max(Number(input.attributionWindowDays) || 5, 1),
-      30,
-    );
     // Hard isolation: never aggregate across stores when scope is missing.
     const storeId = input.storeId;
     const shopDomain = storeId
@@ -4595,7 +4577,8 @@ export class MessagingService {
           orders: number;
           revenue: number;
         }>,
-        window_days: windowDays,
+        model: ATTRIBUTION_MODEL,
+        window_days: ATTRIBUTION_WINDOW_DAYS,
       },
       currency: "NZD",
       lifetime: {
@@ -4637,6 +4620,7 @@ export class MessagingService {
       where kind = 'order'
         and shop_domain = ${shopDomain}
         and payload->>'cancelledAt' is null
+        and coalesce(payload->>'test', 'false') <> 'true'
         and (payload->>'createdAt')::timestamptz >= ${input.from.toISOString()}
         and (payload->>'createdAt')::timestamptz < ${input.to.toISOString()}
       order by (payload->>'createdAt')::timestamptz desc
@@ -4674,126 +4658,19 @@ export class MessagingService {
         spent: Math.round(spent * 100) / 100,
       }));
 
-    // Last-touch attribution against email engagement events (store-scoped).
-    const touchRows = await this.db
-      .select({
-        createdAt: emailEvents.createdAt,
-        eventType: emailEvents.eventType,
-        flowRunId: emailEvents.flowRunId,
-        id: emailEvents.id,
-        metadata: emailEvents.metadata,
-        subscriberEmail: emailEvents.subscriberEmail,
-      })
-      .from(emailEvents)
-      .where(
-        and(
-          inArray(emailEvents.eventType, ["clicked", "opened"]),
-          sql`${humanEngagementSql("email_event")}`,
-          gte(
-            emailEvents.createdAt,
-            new Date(input.from.getTime() - windowDays * 86400000),
-          ),
-          lt(emailEvents.createdAt, input.to),
-          isNull(emailEvents.deletedAt),
-          sql`(
-            exists (
-              select 1 from email_campaign c
-              where c.deleted_at is null
-                and c.store_id = ${storeId}
-                and (
-                  c.id = ${emailEvents.campaignId}
-                  or c.id = ${emailEvents.metadata}->>'campaign_id'
-                )
-            )
-            or exists (
-              select 1
-              from email_flow_run r
-              inner join email_flow f on f.id = r.flow_id
-              where r.id = ${emailEvents.flowRunId}
-                and f.store_id = ${storeId}
-                and r.deleted_at is null
-                and f.deleted_at is null
-            )
-            or exists (
-              select 1 from email_subscriber s
-              where s.store_id = ${storeId}
-                and s.deleted_at is null
-                and lower(s.email) = lower(${emailEvents.subscriberEmail})
-            )
-          )`,
-        ),
-      )
-      .orderBy(desc(emailEvents.createdAt));
-
-    const touchesByEmail = new Map<string, typeof touchRows>();
-    for (const touch of touchRows) {
-      const email = normalizeEmail(String(touch.subscriberEmail || ""));
-      if (!email) continue;
-      const list = touchesByEmail.get(email) ?? [];
-      list.push(touch);
-      touchesByEmail.set(email, list);
-    }
-
-    let attributedRevenue = 0;
-    let attributedOrders = 0;
-    const byCampaign = new Map<string, { orders: number; revenue: number }>();
-    const byFlow = new Map<string, { orders: number; revenue: number }>();
-
-    for (const row of orderRows) {
-      const email = row.email ? normalizeEmail(row.email) : "";
-      if (!email) continue;
-      const amount = Number(row.amount || 0);
-      if (!Number.isFinite(amount) || amount <= 0) continue;
-      const orderAt = new Date(row.created_at).getTime();
-      if (!Number.isFinite(orderAt)) continue;
-      const windowStart = orderAt - windowDays * 86400000;
-      const touches = (touchesByEmail.get(email) ?? []).filter((touch) => {
-        const at = new Date(touch.createdAt).getTime();
-        return at >= windowStart && at <= orderAt;
+    // Revenue attribution: last HUMAN click within the window, same store
+    // only. Materialized in email_attribution (see attribution.ts).
+    if (input.persistAttribution) {
+      await attributeStoreOrders({
+        since: new Date(input.from.getTime()),
+        storeId,
       });
-      if (!touches.length) continue;
-      const clicked = touches.find((touch) => touch.eventType === "clicked");
-      const touch = clicked ?? touches[0];
-      attributedOrders += 1;
-      attributedRevenue += amount;
-      const metadata =
-        touch.metadata && typeof touch.metadata === "object"
-          ? (touch.metadata as Record<string, unknown>)
-          : {};
-      const campaignId =
-        typeof metadata.campaign_id === "string" ? metadata.campaign_id : null;
-      if (campaignId) {
-        const current = byCampaign.get(campaignId) ?? { orders: 0, revenue: 0 };
-        current.orders += 1;
-        current.revenue += amount;
-        byCampaign.set(campaignId, current);
-      }
-      if (touch.flowRunId) {
-        const flowRun = (
-          await this.listEmailFlowRuns({ id: String(touch.flowRunId) })
-        )[0];
-        const flowId =
-          flowRun && typeof flowRun.flow_id === "string"
-            ? flowRun.flow_id
-            : null;
-        if (flowId) {
-          const current = byFlow.get(flowId) ?? { orders: 0, revenue: 0 };
-          current.orders += 1;
-          current.revenue += amount;
-          byFlow.set(flowId, current);
-        }
-      }
-      if (input.persistAttribution) {
-        await this.db
-          .update(emailEvents)
-          .set({
-            attributedOrderId: row.order_id,
-            attributedRevenue: amount,
-            updatedAt: new Date(),
-          })
-          .where(eq(emailEvents.id, String(touch.id)));
-      }
     }
+    const attributed = await attributionTotalsBySource({
+      from: input.from,
+      storeId,
+      to: input.to,
+    });
 
     const lifetime = await this.db.execute<{
       avg_spent: number;
@@ -4821,19 +4698,12 @@ export class MessagingService {
 
     return {
       attribution: {
-        attributed_orders: attributedOrders,
-        attributed_revenue: Math.round(attributedRevenue * 100) / 100,
-        by_campaign: [...byCampaign.entries()].map(([id, value]) => ({
-          campaign_id: id,
-          orders: value.orders,
-          revenue: Math.round(value.revenue * 100) / 100,
-        })),
-        by_flow: [...byFlow.entries()].map(([id, value]) => ({
-          flow_id: id,
-          orders: value.orders,
-          revenue: Math.round(value.revenue * 100) / 100,
-        })),
-        window_days: windowDays,
+        attributed_orders: attributed.attributed_orders,
+        attributed_revenue: attributed.attributed_revenue,
+        by_campaign: attributed.by_campaign,
+        by_flow: attributed.by_flow,
+        model: ATTRIBUTION_MODEL,
+        window_days: ATTRIBUTION_WINDOW_DAYS,
       },
       currency,
       lifetime: {
