@@ -22,6 +22,7 @@ const httpsUrl = z.union([
 
 export const BRAND_FONT_STACKS = {
   "helvetica-neue": "'Helvetica Neue', Helvetica, Arial, sans-serif",
+  raleway: "Raleway, 'Helvetica Neue', Helvetica, Arial, sans-serif",
   inter: "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif",
   georgia: "Georgia, 'Times New Roman', serif",
   garamond: "'EB Garamond', Garamond, Georgia, serif",
