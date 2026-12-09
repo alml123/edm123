@@ -101,7 +101,7 @@ const copy = {
     description: "可视化构建与管理自动化流程。打开流程即可在画布上编辑步骤。",
     newFlow: "新建流程",
     moreActions: "更多流程操作",
-    installStarter: "安装入门流程",
+    installStarter: "流程配方库（按店安装）",
     definitions: "定义",
     operations: "运行",
     searchFlows: "搜索流程",
@@ -170,7 +170,7 @@ const copy = {
       "Build and manage automation flows visually. Open a flow to edit its steps on the canvas.",
     newFlow: "New flow",
     moreActions: "More flow actions",
-    installStarter: "Install starter flows",
+    installStarter: "Flow recipes (per store)",
     definitions: "Definitions",
     operations: "Operations",
     searchFlows: "Search flows",
@@ -408,30 +408,6 @@ export default function FlowsPage() {
         queryKey: ["messaging", "email-flow-runs"],
       }),
   });
-  const installRecipes = useMutation({
-    mutationFn: () =>
-      adminFetch<{
-        installation: {
-          created_flow_ids: string[];
-          created_template_ids: string[];
-          retained_legacy_active_flow_ids: string[];
-          retired_flow_ids: string[];
-          updated_flow_ids: string[];
-        };
-      }>("v2/flow-recipes/install", jsonBody({})),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["messaging", "dashboard"] }),
-        queryClient.invalidateQueries({
-          queryKey: ["messaging", "email-flows"],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["messaging", "email-templates"],
-        }),
-      ]);
-    },
-  });
-
   async function runTest() {
     if (!compatibility.canEdit) return;
     try {
@@ -439,34 +415,6 @@ export default function FlowsPage() {
       toast.success(t.testQueued);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t.testFailed);
-    }
-  }
-
-  async function installStarterFlows() {
-    if (!compatibility.canEdit || installRecipes.isPending) return;
-    if (!window.confirm(t.installConfirm)) {
-      return;
-    }
-
-    try {
-      const result = await installRecipes.mutateAsync();
-      const created = result.installation.created_flow_ids.length;
-      const retired = result.installation.retired_flow_ids.length;
-      const updated = result.installation.updated_flow_ids.length;
-      toast.success(
-        created > 0
-          ? t.startersCreated(created)
-          : retired > 0
-            ? t.legacyRetired(retired)
-            : updated > 0
-              ? t.startersUpdated(updated)
-              : t.alreadyInstalled,
-      );
-      if (result.installation.retained_legacy_active_flow_ids.length > 0) {
-        toast.warning(t.legacyRetained);
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t.installFailed);
     }
   }
 
@@ -514,8 +462,8 @@ export default function FlowsPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem
-                  disabled={!compatibility.canEdit || installRecipes.isPending}
-                  onSelect={() => void installStarterFlows()}
+                  disabled={!compatibility.canEdit}
+                  onSelect={() => router.push("/messaging/flows/recipes")}
                 >
                   <WandSparkles className="size-4" />
                   {t.installStarter}

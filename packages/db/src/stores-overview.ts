@@ -177,7 +177,7 @@ export async function getStoresOverview(
       const base: StoreOverviewRow = {
         store: {
           id: store.id,
-          name: store.merchant?.storeName || store.name,
+          name: store.name || store.merchant?.storeName || store.id,
           shop_domain: store.shopDomain,
           logo_url: store.merchant?.logoUrl ?? "",
           brand_color: kits.get(store.id)?.primary_color ?? null,

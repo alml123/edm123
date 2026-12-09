@@ -8,6 +8,7 @@ import { humanEngagementSql } from "./engagement-sql.js";
 import { installationRow } from "./installation.js";
 import {
   primaryStoreId,
+  requireStoreId,
   resolveStoreId,
   resolveStrictStoreId,
   StoreScopeError,
@@ -284,6 +285,47 @@ function withDeliverabilityRates(counts: DeliverabilityCounts) {
     open_rate: deliverabilityRate(counts.opened, counts.sent),
     unsubscribe_rate: deliverabilityRate(counts.unsubscribed, counts.sent),
   };
+}
+
+/** Store-scoped copy of a recipe flow/template id (stable per store). */
+export function storeScopedRecipeId(baseId: string, storeId: string) {
+  const suffix = storeId
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(-12)
+    .toLowerCase();
+  return `${baseId}__${suffix}`;
+}
+
+function isRecipeFlow(
+  flow: AnyRecord,
+  key: string,
+  baseFlowId: string,
+  storeId: string,
+) {
+  const id = String(flow.id);
+  const tags = Array.isArray(flow.tags) ? flow.tags : [];
+  return (
+    id === baseFlowId ||
+    id === storeScopedRecipeId(baseFlowId, storeId) ||
+    tags.includes(`recipe:${key}`)
+  );
+}
+
+function remapRecipeTemplateIds<T>(steps: T, map: Map<string, string>): T {
+  if (Array.isArray(steps)) {
+    return steps.map((step) => remapRecipeTemplateIds(step, map)) as T;
+  }
+  if (steps && typeof steps === "object") {
+    const out: AnyRecord = {};
+    for (const [key, value] of Object.entries(steps as AnyRecord)) {
+      out[key] =
+        key === "template_id" && typeof value === "string"
+          ? (map.get(value) ?? value)
+          : remapRecipeTemplateIds(value, map);
+    }
+    return out as T;
+  }
+  return steps;
 }
 
 const tableConfigs = {
@@ -1279,6 +1321,157 @@ export class MessagingService {
       existing_template_ids: existingTemplateIds,
       retired_flow_ids: retiredFlowIds,
       updated_flow_ids: updatedFlowIds,
+    };
+  }
+
+  /**
+   * Per-store recipe catalogue: "installed" means installed in THIS store
+   * (original global id, store-scoped id, or a flow tagged recipe:<key>).
+   */
+  async getStoreFlowRecipeCatalogue(storeId: string) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "flow recipe catalogue",
+    );
+    const flows = (await this.listEmailFlows()).filter(
+      (flow) => flow.store_id === scopedStoreId,
+    );
+    return selectStandardFlowRecipes().map((recipe) => {
+      const installed = flows.find((flow) =>
+        isRecipeFlow(flow, recipe.key, recipe.flowId, scopedStoreId),
+      );
+      return {
+        description: recipe.description,
+        flow_id: installed ? String(installed.id) : null,
+        flow_installed: Boolean(installed),
+        flow_status: installed ? String(installed.status ?? "") : null,
+        key: recipe.key,
+        message_kind: recipe.messageKind,
+        name: recipe.name,
+        step_count: recipe.steps.length,
+        tags: recipe.tags,
+        template_count: recipe.templates.length,
+        trigger_event: recipe.triggerEvent,
+      };
+    });
+  }
+
+  /**
+   * Install recipes into ONE store. Create-only: never updates, retires or
+   * deletes an existing flow or template, in this store or any other. Flows
+   * are created as drafts with every email step disabled. Ids are scoped to
+   * the store so every store can install the same recipe.
+   */
+  async installFlowRecipesForStore(
+    storeId: string,
+    recipeKeys?: readonly string[],
+  ) {
+    const scopedStoreId = requireMessagingStoreId(
+      { storeId },
+      "flow recipe install",
+    );
+    await requireStoreId(scopedStoreId);
+    const recipes = selectStandardFlowRecipes(recipeKeys);
+    const [flows, templates] = await Promise.all([
+      this.listEmailFlows(),
+      this.listEmailTemplates(),
+    ]);
+    const allFlowIds = new Set(flows.map((flow) => String(flow.id)));
+    const allTemplateIds = new Set(
+      templates.map((template) => String(template.id)),
+    );
+    const storeFlows = flows.filter((flow) => flow.store_id === scopedStoreId);
+    const storeTemplateIds = new Set(
+      templates
+        .filter((template) => template.store_id === scopedStoreId)
+        .map((template) => String(template.id)),
+    );
+    const created_flow_ids: string[] = [];
+    const created_template_ids: string[] = [];
+    const existing_flow_ids: string[] = [];
+
+    for (const recipe of recipes) {
+      const existing = storeFlows.find((flow) =>
+        isRecipeFlow(flow, recipe.key, recipe.flowId, scopedStoreId),
+      );
+      if (existing) {
+        existing_flow_ids.push(String(existing.id));
+        continue;
+      }
+
+      const templateIdMap = new Map<string, string>();
+      for (const template of recipe.templates) {
+        const scopedId = storeScopedRecipeId(template.id, scopedStoreId);
+        // Reuse this store's own copy if it already has one.
+        const reuse = [template.id, scopedId].find((id) =>
+          storeTemplateIds.has(id),
+        );
+        if (reuse) {
+          templateIdMap.set(template.id, reuse);
+          continue;
+        }
+        if (allTemplateIds.has(scopedId)) {
+          throw new Error(
+            `Template id ${scopedId} already belongs to another store`,
+          );
+        }
+        await this.createEmailTemplates([
+          {
+            category: template.category,
+            html_content: template.htmlContent,
+            id: scopedId,
+            is_active: false,
+            name: template.name,
+            preview_text: template.previewText,
+            store_id: scopedStoreId,
+            subject: template.subject,
+            text_content: template.textContent,
+            variables: template.variables,
+          },
+        ]);
+        allTemplateIds.add(scopedId);
+        storeTemplateIds.add(scopedId);
+        templateIdMap.set(template.id, scopedId);
+        created_template_ids.push(scopedId);
+      }
+
+      const flowId = storeScopedRecipeId(recipe.flowId, scopedStoreId);
+      if (allFlowIds.has(flowId)) {
+        throw new Error(`Flow id ${flowId} already belongs to another store`);
+      }
+      await this.createEmailFlows([
+        {
+          description: recipe.description,
+          id: flowId,
+          message_kind: recipe.messageKind,
+          name: recipe.name,
+          reentry_duration:
+            recipe.reentry.mode === "after_duration"
+              ? recipe.reentry.duration
+              : null,
+          reentry_mode: recipe.reentry.mode,
+          reentry_unit:
+            recipe.reentry.mode === "after_duration"
+              ? recipe.reentry.unit
+              : null,
+          status: "draft",
+          store_id: scopedStoreId,
+          steps: remapRecipeTemplateIds(recipe.steps, templateIdMap),
+          tags: [...new Set([...recipe.tags, `recipe:${recipe.key}`])],
+          trigger_conditions: [],
+          trigger_delay_hours: 0,
+          trigger_event: recipe.triggerEvent,
+        },
+      ]);
+      allFlowIds.add(flowId);
+      created_flow_ids.push(flowId);
+    }
+
+    return {
+      created_flow_ids,
+      created_template_ids,
+      existing_flow_ids,
+      store_id: scopedStoreId,
     };
   }
 

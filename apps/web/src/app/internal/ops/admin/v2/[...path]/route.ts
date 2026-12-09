@@ -30,6 +30,8 @@ const simulationInput = z
 const installRecipesInput = z
   .object({
     recipe_keys: z.enum(STANDARD_FLOW_RECIPE_KEYS).array().optional(),
+    // Required: recipes are installed into exactly one store.
+    store_id: z.string().min(1),
   })
   .strict();
 
@@ -94,8 +96,16 @@ async function handle(request: NextRequest, context: RouteContext) {
       path.length === 1 &&
       path[0] === "flow-recipes"
     ) {
+      const storeId = new URL(request.url).searchParams.get("store_id");
+      if (!storeId) {
+        return NextResponse.json(
+          { message: "store_id is required" },
+          { status: 400 },
+        );
+      }
       return NextResponse.json({
-        recipes: await service.getStandardFlowRecipeCatalogue(),
+        recipes: await service.getStoreFlowRecipeCatalogue(storeId),
+        store_id: storeId,
       });
     }
 
@@ -172,7 +182,8 @@ async function handle(request: NextRequest, context: RouteContext) {
       path[1] === "install"
     ) {
       const body = installRecipesInput.parse(await readJsonBody(request));
-      const installation = await service.installStandardFlowDrafts(
+      const installation = await service.installFlowRecipesForStore(
+        body.store_id,
         body.recipe_keys,
       );
       await auditMutation(auth, path, "install", "success");
