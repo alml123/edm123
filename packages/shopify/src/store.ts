@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { getPool } from "@ermes/db";
+import { getPool, resolveStrictStoreId } from "@ermes/db";
 import {
   commerceEventEnvelopeSchema,
   type CommerceEventEnvelope,
@@ -51,10 +51,17 @@ export async function setCursor(
   );
 }
 export async function persistEvent(db: DB, event: CommerceEventEnvelope) {
-  const envelope = commerceEventEnvelopeSchema.parse(event);
+  const parsed = commerceEventEnvelopeSchema.parse(event);
+  // Hard store isolation: an event that cannot be tied to exactly one store is
+  // rejected here, before it can reach any flow.
+  const storeId = await resolveStrictStoreId(parsed.context, parsed.payload);
+  const envelope = {
+    ...parsed,
+    context: { ...parsed.context, store_id: storeId },
+  };
   await db.query(
-    "INSERT INTO commerce_event(event_id,event_type,payload,source) VALUES($1,$2,$3,'shopify') ON CONFLICT(event_id) DO NOTHING",
-    [envelope.eventId, envelope.type, envelope],
+    "INSERT INTO commerce_event(event_id,event_type,payload,source,store_id) VALUES($1,$2,$3,'shopify',$4) ON CONFLICT(event_id) DO NOTHING",
+    [envelope.eventId, envelope.type, envelope, storeId],
   );
 }
 export async function flushCommerceOutbox() {

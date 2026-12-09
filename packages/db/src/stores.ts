@@ -118,23 +118,102 @@ export async function primaryStoreId(): Promise<string> {
 
 export async function requireStoreId(storeId: string): Promise<string> {
   const id = storeId.trim();
-  if (!id) throw new Error("store_id is required");
-  await storeRow(id);
+  if (!id) throw new StoreScopeError("store_id is required");
+  const { rows } = await getPool().query(
+    "SELECT id FROM ermes_store WHERE id=$1",
+    [id],
+  );
+  if (!rows[0]) throw new StoreScopeError(`Unknown store ${id}`);
   return id;
 }
 
+/** Raised whenever a record's store cannot be determined or two signals disagree. */
+export class StoreScopeError extends Error {
+  constructor(message: string) {
+    super(`${message} (hard store isolation)`);
+    this.name = "StoreScopeError";
+  }
+}
+
+/**
+ * Resolve the one store a record belongs to. Hard isolation: never falls back
+ * to the primary store unless a caller opts in explicitly, and a store_id that
+ * disagrees with the shop domain is rejected instead of silently preferred.
+ */
 export async function resolveStoreId(input?: {
   storeId?: string | null;
   shopDomain?: string | null;
   fallbackToPrimary?: boolean;
 }): Promise<string> {
-  if (input?.storeId) return requireStoreId(input.storeId);
-  if (input?.shopDomain) {
-    const store = await storeRowByShopDomain(input.shopDomain);
+  const explicit = input?.storeId?.trim()
+    ? await requireStoreId(input.storeId)
+    : undefined;
+  const shopDomain = input?.shopDomain?.trim();
+  if (shopDomain) {
+    const store = await storeRowByShopDomain(shopDomain);
+    if (!store && !explicit) {
+      throw new StoreScopeError(`Unknown shop domain ${shopDomain}`);
+    }
+    if (store && explicit && store.id !== explicit) {
+      throw new StoreScopeError(
+        `store_id ${explicit} does not match shop ${shopDomain} (${store.id})`,
+      );
+    }
     if (store) return store.id;
   }
-  if (input?.fallbackToPrimary !== false) return primaryStoreId();
-  throw new Error("Could not resolve store_id");
+  if (explicit) return explicit;
+  if (input?.fallbackToPrimary === true) return primaryStoreId();
+  throw new StoreScopeError("Could not resolve store_id");
+}
+
+/** Every store/shop signal an event-like record may carry. */
+export function storeSignals(...sources: unknown[]): {
+  storeIds: string[];
+  shopDomains: string[];
+} {
+  const storeIds = new Set<string>();
+  const shopDomains = new Set<string>();
+  for (const source of sources) {
+    if (!source || typeof source !== "object") continue;
+    const record = source as Record<string, unknown>;
+    for (const key of ["store_id", "storeId"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) storeIds.add(value.trim());
+    }
+    for (const key of ["shop_domain", "shopify_shop", "shop", "shopDomain"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim())
+        shopDomains.add(value.trim().toLowerCase());
+    }
+  }
+  return { storeIds: [...storeIds], shopDomains: [...shopDomains] };
+}
+
+/**
+ * Strict resolver for events, webhooks and flow triggers: every store_id and
+ * shop domain found must point at the same single store, otherwise the record
+ * is rejected. Never falls back to a default store.
+ */
+export async function resolveStrictStoreId(
+  ...sources: unknown[]
+): Promise<string> {
+  const { storeIds, shopDomains } = storeSignals(...sources);
+  if (storeIds.length === 0 && shopDomains.length === 0) {
+    throw new StoreScopeError("No store_id or shop domain on record");
+  }
+  const resolved = new Set<string>();
+  for (const id of storeIds) resolved.add(await requireStoreId(id));
+  for (const domain of shopDomains) {
+    const store = await storeRowByShopDomain(domain);
+    if (!store) throw new StoreScopeError(`Unknown shop domain ${domain}`);
+    resolved.add(store.id);
+  }
+  if (resolved.size !== 1) {
+    throw new StoreScopeError(
+      `Conflicting store signals: ${[...resolved].join(", ")}`,
+    );
+  }
+  return [...resolved][0]!;
 }
 
 export async function storeRowByShopDomain(

@@ -33,6 +33,7 @@ import {
 import {
   getMessagingService,
   listStores,
+  resolveStrictStoreId,
   storeLinkBaseUrl,
   type MessagingService,
 } from "@ermes/db";
@@ -345,6 +346,31 @@ async function processCommerceEvent(
     event.payload,
   ) as CommerceEventEnvelope;
 
+  // Hard store isolation: an event is processed only inside the single store
+  // it belongs to. Unscoped or conflicting events are dropped and logged,
+  // never broadcast to every store or filed under a default store.
+  let eventStoreId: string;
+  try {
+    eventStoreId = await resolveStrictStoreId(
+      typeof event.store_id === "string" ? { store_id: event.store_id } : {},
+      envelope.context,
+      envelope.payload,
+    );
+  } catch (error) {
+    logger.error(
+      {
+        commerceEventId: data.commerceEventId,
+        eventId: envelope.eventId,
+        eventType: envelope.type,
+        reason: error instanceof Error ? error.message : String(error),
+      },
+      "store isolation: dropped commerce event without a single store",
+    );
+    await service.markCommerceEventProcessed(String(event.id));
+    return;
+  }
+  envelope.context = { ...envelope.context, store_id: eventStoreId };
+
   if (envelope.type === "discount.redeemed") {
     const code =
       stringValue(envelope.payload.code) ?? stringValue(envelope.context.code);
@@ -366,31 +392,16 @@ async function processCommerceEvent(
       stringValue(envelope.payload.shop_domain) ??
       stringValue(envelope.context.shop) ??
       stringValue(envelope.payload.shop);
-    const storeId =
-      stringValue(envelope.context.store_id) ??
-      stringValue(envelope.payload.store_id) ??
-      stringValue(envelope.context.storeId);
+    const storeId = eventStoreId;
     if (email && envelope.payload.subscription_recorded === true) {
       // Native storefront subscriptions and their outbox event commit together.
       // Replaying that event must never resubscribe a later opt-out.
-      const scopedStoreId =
-        storeId ??
-        (shopDomain
-          ? await import("@ermes/db").then(({ resolveStoreId }) =>
-              resolveStoreId({
-                shopDomain,
-                fallbackToPrimary: false,
-              }).catch(() => undefined),
-            )
-          : undefined);
-      const current = scopedStoreId
-        ? (
-            await service.listEmailSubscribers({
-              email,
-              store_id: scopedStoreId,
-            })
-          )[0]
-        : undefined;
+      const current = (
+        await service.listEmailSubscribers({
+          email,
+          store_id: storeId,
+        })
+      )[0];
       // Compare Date values directly. `String(date)` drops milliseconds and
       // falsely skips welcome when subscribed_at is not on a whole second.
       const subscribedAtMs = new Date(
@@ -405,11 +416,6 @@ async function processCommerceEvent(
         subscribedAtMs === eventSubscribedAtMs,
       );
     } else if (email) {
-      if (!storeId && !shopDomain) {
-        throw new Error(
-          `newsletter.subscribed event ${envelope.eventId} missing store/shop scope`,
-        );
-      }
       const subscribed = await service.subscribeWithStatus(email, {
         first_name:
           stringValue(envelope.context.first_name) ??
@@ -418,7 +424,7 @@ async function processCommerceEvent(
           stringValue(envelope.context.source) ??
           stringValue(envelope.payload.source) ??
           `${envelope.source}-event`,
-        ...(storeId ? { store_id: storeId } : {}),
+        store_id: storeId,
         properties: {
           ...(shopDomain ? { shopify_shop: shopDomain } : {}),
         },
@@ -521,6 +527,11 @@ async function maybeProcessProductWatchFanout(
       watch.context && typeof watch.context === "object"
         ? (watch.context as Record<string, unknown>)
         : {};
+    const watchStoreId = stringValue(watchContext.store_id);
+    if (watchStoreId && watchStoreId !== envelope.context.store_id) {
+      // Hard isolation: a watch captured in one store never fires in another.
+      continue;
+    }
     const watchedSku = stringValue(watchContext.variant_sku);
     const eventSku =
       stringValue(envelope.payload.variant_sku) ??
@@ -622,6 +633,7 @@ async function maybeCaptureCartPriceDropWatches(
         context: {
           checkout_url: checkoutUrl,
           currency,
+          store_id: envelope.context.store_id,
           product_image_alt: item.image_alt ?? item.title,
           product_image_url: item.image_url ?? item.image ?? item.thumbnail,
           product_title: item.title ?? item.product_title,
@@ -682,6 +694,27 @@ async function startFlow(
     return;
   }
 
+  const flowStoreId =
+    typeof flow.store_id === "string" ? flow.store_id : undefined;
+  const contextStoreId =
+    typeof data.context?.store_id === "string"
+      ? data.context.store_id
+      : undefined;
+  if (!flowStoreId || contextStoreId !== flowStoreId) {
+    // Hard isolation: a start job whose store differs from (or omits) the
+    // flow's store is dropped, never run in the wrong store.
+    logger.error(
+      {
+        contextStoreId,
+        flowId: data.flowId,
+        flowStoreId,
+        sourceEventId: data.sourceEventId,
+      },
+      "store isolation: dropped flow start with mismatched store",
+    );
+    return;
+  }
+
   const pinnedSteps = await pinFlowTemplateVersions(
     service,
     execution.steps as FlowStep[],
@@ -692,6 +725,7 @@ async function startFlow(
     flowVersionId: execution.flowVersionId,
     sourceEventId: data.sourceEventId,
     stepsSnapshot: pinnedSteps,
+    storeId: flowStoreId,
     subscriberEmail: data.email,
   });
   const run = result.run;
@@ -786,6 +820,31 @@ async function executeStep(
     return;
   }
 
+  // Hard isolation: a run may only ever execute inside its flow's store.
+  const runFlow = await service.retrieveEmailFlow(String(run.flow_id));
+  if (
+    typeof run.store_id !== "string" ||
+    typeof runFlow.store_id !== "string" ||
+    run.store_id !== runFlow.store_id
+  ) {
+    await service.updateEmailFlowRuns({
+      completed_at: new Date(),
+      error_message: "Cancelled: run store does not match flow store",
+      id: data.flowRunId,
+      status: "cancelled",
+    });
+    logger.error(
+      {
+        flowId: run.flow_id,
+        flowRunId: data.flowRunId,
+        flowStoreId: runFlow.store_id,
+        runStoreId: run.store_id,
+      },
+      "store isolation: cancelled cross-store flow run",
+    );
+    return;
+  }
+
   // During a rolling deploy, jobs from the previous worker may still contain
   // stepIndex. They are mapped to the equivalent top-level stable path.
   const stepPath = data.stepPath ?? String(data.stepIndex ?? 0);
@@ -861,6 +920,11 @@ async function executeEmailStep(
     typeof flow.store_id === "string" ? flow.store_id : undefined;
   if (!flowStoreId) {
     throw new Error(`Flow ${run.flow_id} is missing store_id (hard isolation)`);
+  }
+  if (run.store_id !== flowStoreId) {
+    throw new Error(
+      `Flow run ${String(run.id)} store does not match its flow (hard isolation)`,
+    );
   }
   const subscriberEmail = normalizeEmail(String(run.subscriber_email));
   const runContext = {
@@ -968,6 +1032,7 @@ async function executeEmailStep(
         ? undefined
         : triggerOrderId,
       since,
+      storeId: flowStoreId,
     });
     const profileOrdered =
       excludedEventTypes.includes("order.placed") &&
@@ -1149,11 +1214,13 @@ async function executeConditionStep(
       : occurredAt;
     const triggerOrderId = String(context.order_id ?? "") || undefined;
     const excludeTriggerOrder = step.exclude_trigger_order !== false;
+    const runStoreId = await requireRunStoreId(service, run);
     const found = await service.findCommerceEventSince({
       email: subscriberEmail,
       eventTypes,
       excludeOrderId: excludeTriggerOrder ? triggerOrderId : undefined,
       since,
+      storeId: runStoreId,
     });
     let profileOrdered = false;
     // Supplement commerce events with profile last_order_at (strictly after
@@ -1643,6 +1710,23 @@ async function logFlowEmailSkip(
     template_id: input.step.template_id,
     template_version_id: input.step.template_version_id ?? null,
   });
+}
+
+async function requireRunStoreId(
+  service: MessagingService,
+  run: Record<string, unknown>,
+): Promise<string> {
+  const flow = await service.retrieveEmailFlow(String(run.flow_id));
+  if (
+    typeof run.store_id !== "string" ||
+    typeof flow.store_id !== "string" ||
+    run.store_id !== flow.store_id
+  ) {
+    throw new Error(
+      `Flow run ${String(run.id)} store does not match its flow (hard isolation)`,
+    );
+  }
+  return run.store_id;
 }
 
 function buildEventContext(

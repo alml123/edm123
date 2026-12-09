@@ -125,10 +125,7 @@ function mapLineItem(raw: Json, currencyFallback: string) {
   };
 }
 
-async function lastOrderItemsFromCommerceEvent(
-  email: string,
-  shopDomain?: string,
-) {
+async function lastOrderItemsFromCommerceEvent(email: string, storeId: string) {
   const pool = getPool();
   const { rows } = await pool.query(
     `
@@ -140,15 +137,11 @@ async function lastOrderItemsFromCommerceEvent(
         OR lower(coalesce(payload->'payload'->>'email','')) = lower($1)
         OR lower(coalesce(payload->'payload'->>'customer_email','')) = lower($1)
       )
-      AND (
-        $2::text IS NULL
-        OR coalesce(payload->'context'->>'shop_domain','') = $2
-        OR coalesce(payload->'payload'->>'shop_domain','') = $2
-      )
+      AND store_id = $2
     ORDER BY coalesce(received_at, processed_at) DESC NULLS LAST
     LIMIT 1
     `,
-    [email, shopDomain ?? null],
+    [email, storeId],
   );
   if (!rows[0]) return null;
   const envelope = asRecord(rows[0].payload);
@@ -230,7 +223,7 @@ async function lastOrderItemsFromShopify(
   });
 }
 
-async function browsedHandlesFromEvents(email: string, shopDomain?: string) {
+async function browsedHandlesFromEvents(email: string, storeId: string) {
   const pool = getPool();
   const { rows } = await pool.query(
     `
@@ -241,15 +234,11 @@ async function browsedHandlesFromEvents(email: string, shopDomain?: string) {
         lower(coalesce(payload->'context'->>'email','')) = lower($1)
         OR lower(coalesce(payload->'payload'->>'email','')) = lower($1)
       )
-      AND (
-        $2::text IS NULL
-        OR coalesce(payload->'context'->>'shop_domain','') = $2
-        OR coalesce(payload->'payload'->>'shop_domain','') = $2
-      )
+      AND store_id = $2
     ORDER BY coalesce(received_at, processed_at) DESC NULLS LAST
     LIMIT 12
     `,
-    [email, shopDomain ?? null],
+    [email, storeId],
   );
   const handles: string[] = [];
   for (const row of rows) {
@@ -400,17 +389,12 @@ export async function enrichPersonalizationContext(input: {
   const mode = detectMode(context, input.templateHtml);
   if (!mode) return context;
 
-  const shopDomain =
-    (typeof context.shop_domain === "string" && context.shop_domain) ||
-    (typeof context.shopify_shop === "string" && context.shopify_shop) ||
-    undefined;
-
   let items = existingItems(context);
   if (mode === "winback" && items.length === 0) {
     try {
       const fromEvent = await lastOrderItemsFromCommerceEvent(
         input.subscriberEmail,
-        shopDomain,
+        storeId,
       );
       if (fromEvent?.length) {
         items = fromEvent;
@@ -449,7 +433,7 @@ export async function enrichPersonalizationContext(input: {
   ).catch(() => ({ tags: [] as string[], goals: [] as string[] }));
   const browsed = await browsedHandlesFromEvents(
     input.subscriberEmail,
-    shopDomain,
+    storeId,
   ).catch(() => [] as string[]);
 
   const purchasedHandles = collectPurchasedHandles(

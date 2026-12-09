@@ -300,6 +300,10 @@ export const emailFlowRuns = pgTable(
   {
     id: text("id").primaryKey(),
     flowId: text("flow_id").notNull(),
+    // Hard isolation: always the flow's own store (enforced by a DB trigger).
+    storeId: text("store_id").references(() => ermesStores.id, {
+      onDelete: "restrict",
+    }),
     flowVersionId: text("flow_version_id"),
     subscriberEmail: text("subscriber_email").notNull(),
     context: jsonb("context").notNull(),
@@ -318,6 +322,7 @@ export const emailFlowRuns = pgTable(
     index("IDX_email_flow_run_status").on(table.status),
     index("IDX_email_flow_run_subscriber_email").on(table.subscriberEmail),
     index("IDX_email_flow_run_flow_status").on(table.flowId, table.status),
+    index("IDX_email_flow_run_store_id").on(table.storeId),
     uniqueIndex("IDX_email_flow_run_source_event_unique")
       .on(table.flowId, table.subscriberEmail, table.sourceEventId)
       .where(sql`source_event_id IS NOT NULL`),
@@ -661,9 +666,18 @@ export const commerceEvents = pgTable(
       .notNull()
       .defaultNow(),
     source: text("source").notNull().default("commerce"),
+    // Hard isolation: required on every new event (CHECK constraint).
+    storeId: text("store_id").references(() => ermesStores.id, {
+      onDelete: "restrict",
+    }),
   },
   (table) => [
     uniqueIndex("commerce_event_event_id_idx").on(table.eventId),
+    index("commerce_event_store_type_received_idx").on(
+      table.storeId,
+      table.eventType,
+      table.receivedAt,
+    ),
     index("commerce_event_event_type_idx").on(table.eventType),
     index("commerce_event_processed_at_idx").on(table.processedAt),
     index("commerce_event_received_at_idx").on(table.receivedAt),
