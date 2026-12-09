@@ -51,6 +51,9 @@ export const brandKitSchema = z
     instagram_url: httpsUrl,
     facebook_url: httpsUrl,
     tiktok_url: httpsUrl,
+    // Light/cream logo for dark backgrounds (public pages, dark email blocks).
+    // The store's main email logo stays in store settings and is not replaced.
+    logo_on_dark_url: httpsUrl,
   })
   .strict();
 export type BrandKit = z.infer<typeof brandKitSchema>;
@@ -68,6 +71,7 @@ export const DEFAULT_BRAND_KIT: BrandKit = {
   instagram_url: "",
   facebook_url: "",
   tiktok_url: "",
+  logo_on_dark_url: "",
 };
 
 /** Lenient read: stored values that fail validation fall back field-by-field. */
@@ -97,6 +101,7 @@ export const BRAND_KIT_MERGE_TAGS = [
   "brand_instagram_url",
   "brand_facebook_url",
   "brand_tiktok_url",
+  "brand_logo_on_dark_url",
 ] as const;
 
 /** Merge variables added to every render for the store (additive only). */
@@ -115,5 +120,6 @@ export function brandKitTemplateContext(
     brand_instagram_url: kit.instagram_url,
     brand_facebook_url: kit.facebook_url,
     brand_tiktok_url: kit.tiktok_url,
+    brand_logo_on_dark_url: kit.logo_on_dark_url,
   };
 }

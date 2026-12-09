@@ -34,6 +34,7 @@ export interface BrandKit {
   instagram_url: string;
   facebook_url: string;
   tiktok_url: string;
+  logo_on_dark_url: string;
 }
 
 // Mirrors BRAND_FONT_STACKS in @ermes/core/brand-kit (UI must not import db/core runtime).
@@ -107,6 +108,9 @@ const copy = {
     copied: "已复制",
     snippet: "按钮示例",
     scope: (name: string) => `当前店铺：${name}`,
+    darkLogo: "深色背景用 Logo（浅色版，https）",
+    darkLogoHint:
+      "用在深色背景上：退订页、偏好设置页，或模板里的深色区块。邮件页头的 Logo 不变，仍在店铺设置里。",
   },
   en: {
     title: "Brand kit",
@@ -140,6 +144,9 @@ const copy = {
     copied: "Copied",
     snippet: "Button snippet",
     scope: (name: string) => `Store: ${name}`,
+    darkLogo: "Logo for dark backgrounds (light version, https)",
+    darkLogoHint:
+      "Used on dark backgrounds: unsubscribe and preference pages, or dark blocks in templates. The email header logo is unchanged and stays in store settings.",
   },
 } as const;
 
@@ -155,6 +162,7 @@ const VARIABLES = [
   "brand_instagram_url",
   "brand_facebook_url",
   "brand_tiktok_url",
+  "brand_logo_on_dark_url",
 ] as const;
 
 const BUTTON_SNIPPET = `<a href="{{store_url}}" style="display:inline-block;padding:14px 28px;background:{{brand_primary_color}};color:{{brand_background_color}};border-radius:{{brand_button_radius}};font-family:{{brand_body_font}};text-decoration:none;letter-spacing:.08em;text-transform:uppercase;font-size:12px">Shop now</a>`;
@@ -390,6 +398,19 @@ export default function BrandKitPage() {
                   value={kit.tagline}
                 />
               </Field>
+              <Field label={t.darkLogo}>
+                <input
+                  className={inputClass}
+                  onChange={(event) =>
+                    set("logo_on_dark_url", event.target.value.trim())
+                  }
+                  placeholder="https://"
+                  value={kit.logo_on_dark_url}
+                />
+                <span className="text-xs text-muted-foreground">
+                  {t.darkLogoHint}
+                </span>
+              </Field>
               <div className="grid gap-4 sm:grid-cols-3">
                 {(
                   [
@@ -427,12 +448,24 @@ export default function BrandKitPage() {
                 }}
               >
                 <div className="px-8 pb-6 pt-8 text-center">
-                  <div
-                    className="text-[11px] uppercase"
-                    style={{ color: kit.accent_color, letterSpacing: "0.3em" }}
-                  >
-                    {scope?.store?.name ?? ""}
-                  </div>
+                  {kit.logo_on_dark_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      alt={scope?.store?.name ?? ""}
+                      className="mx-auto h-7 w-auto object-contain"
+                      src={kit.logo_on_dark_url}
+                    />
+                  ) : (
+                    <div
+                      className="text-[11px] uppercase"
+                      style={{
+                        color: kit.accent_color,
+                        letterSpacing: "0.3em",
+                      }}
+                    >
+                      {scope?.store?.name ?? ""}
+                    </div>
+                  )}
                   <div
                     className="mx-auto my-5 h-px w-10"
                     style={{ background: kit.accent_color }}
