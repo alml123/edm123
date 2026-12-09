@@ -197,6 +197,13 @@
       "when": 1796100000000,
       "tag": "0027_revenue_attribution",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0028_store_brand_kit",
+      "breakpoints": true
     }
   ]
 }

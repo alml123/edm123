@@ -72,6 +72,7 @@ function NavLinks() {
         ["campaigns", t("navCampaigns")],
         ["flows", t("navFlows")],
         ["templates", t("navTemplates")],
+        ["brand", t("navBrandKit")],
         ["forms", t("navForms")],
       ],
     ],

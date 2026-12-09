@@ -47,6 +47,7 @@ export interface StoreOverviewRow {
     name: string;
     shop_domain: string | null;
     logo_url: string;
+    brand_color: string | null;
     delivery_enabled: boolean;
     shopify_connected: boolean;
   };
@@ -499,7 +500,15 @@ export default function StoresOverviewPage() {
 
       <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {stores.map((row) => (
-          <Card className="rounded-lg" key={row.store.id}>
+          <Card
+            className="overflow-hidden rounded-lg"
+            key={row.store.id}
+            style={
+              row.store.brand_color
+                ? { borderTop: `3px solid ${row.store.brand_color}` }
+                : undefined
+            }
+          >
             <CardHeader className="flex-row items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 <StoreMark row={row} />

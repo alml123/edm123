@@ -52,6 +52,9 @@ import {
   type SubscriberProperties,
   type TriggerConditionInput,
   validateFlowSteps,
+  brandKitTemplateContext,
+  DEFAULT_BRAND_KIT,
+  normalizeBrandKit,
 } from "@ermes/core";
 
 import { getDb, type EilishMessagingDb } from "./client.js";
@@ -6148,6 +6151,7 @@ export class MessagingService {
         ownLogo ||
         (storeId === (await primaryStoreId()) ? settings.emailLogoUrl : "");
       return {
+        ...brandKitTemplateContext(normalizeBrandKit(store.brand_kit)),
         email_logo_url: emailLogoUrl,
         store_name:
           merchant?.storeName ??
@@ -6163,6 +6167,7 @@ export class MessagingService {
     }
     // Fail closed for multi-store: callers must pass storeId for branded sends.
     return {
+      ...brandKitTemplateContext(DEFAULT_BRAND_KIT),
       email_logo_url: settings.emailLogoUrl,
       store_name: settings.emailSenderName,
       store_url:

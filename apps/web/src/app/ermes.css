@@ -773,3 +773,27 @@ small {
   width: auto;
   margin-top: 3px;
 }
+/* Store brand kit on public pages (only when the store saved a kit). */
+.unsubscribe-card[data-branded] {
+  background: var(--brand-bg);
+  color: var(--brand-text);
+  font-family: var(--brand-body-font);
+}
+.unsubscribe-card[data-branded] h1 {
+  font-family: var(--brand-heading-font);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.unsubscribe-card[data-branded] .muted {
+  color: color-mix(in srgb, var(--brand-text) 65%, transparent);
+}
+.unsubscribe-card[data-branded] a {
+  color: var(--brand-text);
+}
+.unsubscribe-card[data-branded] button.primary,
+.unsubscribe-card[data-branded] button[type="submit"] {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  border-radius: var(--brand-radius);
+  color: var(--brand-bg);
+}

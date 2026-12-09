@@ -1,4 +1,4 @@
-import { BrandHeader, storeBrand } from "@/lib/store-brand";
+import { BrandHeader, brandCardProps, storeBrand } from "@/lib/store-brand";
 import { resolveUnsubscribeTarget } from "@/lib/unsubscribe-token";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +31,10 @@ async function UnsubscribePanel({
 
   if (status === "unsubscribed") {
     return (
-      <section className="auth-card unsubscribe-card">
+      <section
+        className="auth-card unsubscribe-card"
+        {...brandCardProps(brand)}
+      >
         <BrandHeader brand={brand} />
         <h1>You&apos;re unsubscribed</h1>
         <p className="muted">
@@ -50,7 +53,10 @@ async function UnsubscribePanel({
 
   if (target?.email && target.storeId) {
     return (
-      <section className="auth-card unsubscribe-card">
+      <section
+        className="auth-card unsubscribe-card"
+        {...brandCardProps(brand)}
+      >
         <BrandHeader brand={brand} />
         <h1>Unsubscribe from {fromName} emails?</h1>
         <p className="muted">

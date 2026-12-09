@@ -25,6 +25,8 @@ import {
   getMessagingService,
   getRevenueAttributionReport,
   getStoresOverview,
+  getStoreBrandKit,
+  saveStoreBrandKit,
   requireStoreId,
   getOpsHealth,
   getSendSafety,
@@ -200,6 +202,16 @@ export async function dispatchAdminGET(
 
     if (path[0] === "stores" && path.length === 1) {
       return NextResponse.json({ stores: await listStores() });
+    }
+
+    if (path[0] === "brand-kit" && path.length === 1) {
+      const storeId = await requireStoreId(
+        request.nextUrl.searchParams.get("store_id") ?? "",
+      );
+      return NextResponse.json({
+        brand_kit: await getStoreBrandKit(storeId),
+        store_id: storeId,
+      });
     }
 
     if (path[0] === "stores-overview" && path.length === 1) {
@@ -463,6 +475,28 @@ export async function dispatchAdminPOST(
     const path = await getPath(context);
     const body = await parseBody(request);
     const service = getMessagingService();
+
+    if (path[0] === "brand-kit" && path.length === 1) {
+      const storeId = await requireStoreId(
+        typeof body.store_id === "string" ? body.store_id : "",
+      );
+      const { store_id: _ignored, ...kit } = body;
+      try {
+        return NextResponse.json({
+          brand_kit: await saveStoreBrandKit(storeId, kit),
+          store_id: storeId,
+        });
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          const issue = error.issues[0];
+          throw new HttpError(
+            `${issue?.path.join(".") ?? "brand_kit"}: ${issue?.message ?? "invalid"}`,
+            400,
+          );
+        }
+        throw error;
+      }
+    }
 
     if (path[0] === "revenue-attribution" && path[1] === "recompute") {
       const storeId = await requireStoreId(
