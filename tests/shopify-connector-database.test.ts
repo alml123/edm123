@@ -851,3 +851,193 @@ test(
     );
   },
 );
+
+const welcomeEvents = async (email) =>
+  (
+    await query(
+      "SELECT payload FROM commerce_event WHERE event_type='newsletter.subscribed' AND payload->'context'->>'email'=$1",
+      [email],
+    )
+  ).rows.map((r) => r.payload);
+const notSubscribed = (email, at = iso()) => ({
+  emailAddress: email,
+  marketingState: "NOT_SUBSCRIBED",
+  marketingUpdatedAt: at,
+});
+const freshSubscribed = (email, at = iso()) => ({
+  emailAddress: email,
+  marketingState: "SUBSCRIBED",
+  marketingUpdatedAt: at,
+});
+
+test(
+  "new Shopify subscriber (new customer opted in at checkout) gets one store-scoped welcome event",
+  enabled,
+  async () => {
+    const storeId = await primaryStoreId();
+    const email = "checkout-optin-fixture@example.com";
+    await syncCustomer(
+      shop,
+      customer(email, {
+        id: "gid://shopify/Customer/9001",
+        defaultEmailAddress: freshSubscribed(email),
+      }),
+      { welcome: true },
+    );
+    const events = await welcomeEvents(email);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].context.store_id, storeId);
+    assert.equal(events[0].payload.subscription_recorded, true);
+    const sub = (
+      await getMessagingService().listEmailSubscribers({
+        email,
+        store_id: storeId,
+      })
+    )[0];
+    assert.equal(
+      new Date(sub.subscribed_at).getTime(),
+      new Date(events[0].payload.subscribed_at).getTime(),
+    );
+    // Replay / later profile updates: no second welcome.
+    await syncCustomer(
+      shop,
+      customer(email, {
+        id: "gid://shopify/Customer/9001",
+        firstName: "Changed",
+        updatedAt: iso(),
+        defaultEmailAddress: freshSubscribed(email),
+      }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(email)).length, 1);
+  },
+);
+
+test(
+  "existing NOT_SUBSCRIBED customer flipping to SUBSCRIBED gets a welcome; unsubscribe + resubscribe does not",
+  enabled,
+  async () => {
+    const storeId = await primaryStoreId();
+    const service = getMessagingService();
+    const email = "flip-optin-fixture@example.com";
+    const id = "gid://shopify/Customer/9002";
+    await syncCustomer(
+      shop,
+      customer(email, { id, defaultEmailAddress: notSubscribed(email) }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(email)).length, 0);
+    await syncCustomer(
+      shop,
+      customer(email, {
+        id,
+        updatedAt: iso(),
+        defaultEmailAddress: freshSubscribed(email),
+      }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(email)).length, 1);
+    // Unsubscribe in Shopify, then subscribe again: never a second welcome.
+    await syncCustomer(
+      shop,
+      customer(email, {
+        id,
+        updatedAt: iso(),
+        defaultEmailAddress: notSubscribed(email),
+      }),
+      { welcome: true },
+    );
+    assert.equal(
+      (await service.listEmailSubscribers({ email, store_id: storeId }))[0]
+        .subscribed,
+      false,
+    );
+    await syncCustomer(
+      shop,
+      customer(email, {
+        id,
+        updatedAt: iso(),
+        defaultEmailAddress: freshSubscribed(email),
+      }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(email)).length, 1);
+  },
+);
+
+test(
+  "imports, stale opt-ins, local opt-outs and suppressed addresses never get a Shopify welcome",
+  enabled,
+  async () => {
+    const storeId = await primaryStoreId();
+    const service = getMessagingService();
+    // 1. Bulk import / repair scripts (no welcome option).
+    const imported = "bulk-import-fixture@example.com";
+    await syncCustomer(
+      shop,
+      customer(imported, {
+        id: "gid://shopify/Customer/9003",
+        defaultEmailAddress: freshSubscribed(imported),
+      }),
+    );
+    assert.equal((await welcomeEvents(imported)).length, 0);
+    // 2. Old SUBSCRIBED state seen for the first time (history, not a signup).
+    const stale = "stale-optin-fixture@example.com";
+    await syncCustomer(
+      shop,
+      customer(stale, {
+        id: "gid://shopify/Customer/9004",
+        defaultEmailAddress: freshSubscribed(stale, iso(5 * 86400_000)),
+      }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(stale)).length, 0);
+    // 3. Local Ermes opt-out is never lifted by Shopify, so no welcome.
+    const local = "local-optout-welcome-fixture@example.com";
+    await syncCustomer(
+      shop,
+      customer(local, {
+        id: "gid://shopify/Customer/9005",
+        defaultEmailAddress: notSubscribed(local),
+      }),
+    );
+    await service.unsubscribe(local, storeId);
+    await syncCustomer(
+      shop,
+      customer(local, {
+        id: "gid://shopify/Customer/9005",
+        updatedAt: iso(),
+        defaultEmailAddress: freshSubscribed(local),
+      }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(local)).length, 0);
+    // 4. Bounced / complained address.
+    const bounced = "bounced-welcome-fixture@example.com";
+    await service.recordSuppression(bounced, "bounce", "resend", storeId);
+    await syncCustomer(
+      shop,
+      customer(bounced, {
+        id: "gid://shopify/Customer/9006",
+        defaultEmailAddress: freshSubscribed(bounced),
+      }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(bounced)).length, 0);
+    // 5. Already subscribed via the Ermes popup: no second welcome.
+    const popup = "popup-then-checkout-fixture@example.com";
+    await service.subscribeWithStatus(popup, {
+      store_id: storeId,
+      source: "popup",
+    });
+    await syncCustomer(
+      shop,
+      customer(popup, {
+        id: "gid://shopify/Customer/9007",
+        defaultEmailAddress: freshSubscribed(popup),
+      }),
+      { welcome: true },
+    );
+    assert.equal((await welcomeEvents(popup)).length, 0);
+  },
+);

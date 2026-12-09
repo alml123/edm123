@@ -162,7 +162,8 @@ export async function processWebhook(client: ShopifyClient, row: Json) {
         `query ErmesSyncCustomer($id:ID!){customer(id:$id){${CUSTOMER_SYNC_FIELDS}}}`,
         { id: customerId },
       );
-      if (data.customer) await syncCustomer(shop, data.customer);
+      if (data.customer)
+        await syncCustomer(shop, data.customer, { welcome: true });
     }
     return;
   }
