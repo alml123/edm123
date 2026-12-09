@@ -89,11 +89,21 @@ test(
     );
     assert.equal(runtime.emailSenderName, "Messaging Test");
     assert.equal(runtime.source, "database");
-    assert.deepEqual(await service.getEmailTemplateBrandContext(runtime), {
-      email_logo_url: "https://cdn.example.com/store-email-logo.png",
-      store_name: "Messaging Test",
-      store_url: process.env.STOREFRONT_URL ?? "https://example.com",
-    });
+    const brandContext = await service.getEmailTemplateBrandContext(runtime);
+    // brand_* merge variables (brand kit defaults) are additive extras.
+    assert.equal(brandContext.brand_primary_color, "#111111");
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(brandContext).filter(
+          ([key]) => !key.startsWith("brand_"),
+        ),
+      ),
+      {
+        email_logo_url: "https://cdn.example.com/store-email-logo.png",
+        store_name: "Messaging Test",
+        store_url: process.env.STOREFRONT_URL ?? "https://example.com",
+      },
+    );
     await assert.rejects(
       service.updateRuntimeSettings({
         emailLogoUrl: "http://cdn.example.com/insecure-logo.png",
