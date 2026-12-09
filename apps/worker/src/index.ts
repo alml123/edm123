@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/node";
 import pino from "pino";
 
 import { runShopifyTick } from "@ermes/shopify";
-import { installationRow } from "@ermes/db";
+import { installationRow, recordHeartbeat, runtimeVersion } from "@ermes/db";
 import { stopBoss } from "@ermes/core";
 
 import { registerWorkers } from "./processors.js";
@@ -41,9 +41,27 @@ async function syncShopify() {
 const shopifyTimer = setInterval(() => void syncShopify(), 15_000);
 void syncShopify();
 
+// Heartbeat for the admin health page: version + liveness every 30s.
+const startedAt = new Date();
+async function heartbeat() {
+  try {
+    await recordHeartbeat({
+      info: { pid: process.pid, node: process.version },
+      service: "worker",
+      startedAt,
+      version: runtimeVersion(),
+    });
+  } catch {
+    logger.warn("heartbeat write failed");
+  }
+}
+void heartbeat();
+const heartbeatTimer = setInterval(() => void heartbeat(), 30_000);
+
 async function shutdown(signal: NodeJS.Signals) {
   logger.info({ signal }, "worker stopping");
   clearInterval(shopifyTimer);
+  clearInterval(heartbeatTimer);
   await stopBoss();
   process.exit(0);
 }

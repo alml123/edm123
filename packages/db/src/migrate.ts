@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,5 +49,63 @@ export async function runMigrations(): Promise<void> {
     } finally {
       client.release();
     }
+  }
+}
+
+export interface MigrationStatus {
+  expected: number;
+  applied: number;
+  latest_expected: string | null;
+  latest_applied: string | null;
+  pending: string[];
+  error?: string;
+}
+
+/** Compare the bundled migration journal with what the database applied. */
+export async function getMigrationStatus(): Promise<MigrationStatus> {
+  let entries: { tag: string; when: number }[] = [];
+  try {
+    const journal = JSON.parse(
+      readFileSync(
+        resolve(resolveMigrationsFolder(), "meta/_journal.json"),
+        "utf8",
+      ),
+    ) as { entries?: { tag: string; when: number }[] };
+    entries = journal.entries ?? [];
+  } catch (error) {
+    return {
+      applied: 0,
+      error: `journal unreadable: ${error instanceof Error ? error.message : String(error)}`,
+      expected: 0,
+      latest_applied: null,
+      latest_expected: null,
+      pending: [],
+    };
+  }
+  try {
+    const { rows } = await getPool().query(
+      `SELECT count(*)::int AS n, max(created_at)::text AS last
+       FROM drizzle.__drizzle_migrations`,
+    );
+    const applied = Number(rows[0]?.n ?? 0);
+    const last = rows[0]?.last ? Number(rows[0].last) : 0;
+    return {
+      applied,
+      expected: entries.length,
+      latest_applied: entries.find((entry) => entry.when === last)?.tag ?? null,
+      latest_expected: entries.at(-1)?.tag ?? null,
+      pending: entries
+        .filter((entry) => entry.when > last)
+        .map((entry) => entry.tag),
+    };
+  } catch (error) {
+    return {
+      applied: 0,
+      error: error instanceof Error ? error.message : String(error),
+      expected: entries.length,
+      latest_applied: null,
+      latest_expected: entries.at(-1)?.tag ?? null,
+      pending: entries.map((entry) => entry.tag),
+    };
   }
 }

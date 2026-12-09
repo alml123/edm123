@@ -70,7 +70,7 @@ import {
   TableHeader,
   TableRow,
 } from "../../../../components/ui/table";
-import { adminFetch, jsonBody } from "../../admin-api";
+import { adminFetch, jsonBody, MessagingAdminError } from "../../admin-api";
 import type {
   CampaignAudienceFilter,
   EmailCampaign,
@@ -95,6 +95,25 @@ import { Label } from "../../../../components/ui/label";
 import { useDocumentLocale, type UiLocale } from "../../use-document-locale";
 
 const rangeOptions = [7, 30, 90] as const;
+
+interface CampaignSendPreview {
+  store_id: string;
+  store_name: string;
+  recipient_count: number;
+  audience_error: string | null;
+  daily_cap: number;
+  cap_remaining: number;
+  sent_24h: number;
+  store_paused: boolean;
+  global_paused: boolean;
+  delivery_enabled: boolean;
+}
+
+/** Large sends require typing the recipient count, not just a checkbox. */
+const TYPED_CONFIRM_THRESHOLD = 500;
+function needsTypedConfirmation(count: number) {
+  return count >= TYPED_CONFIRM_THRESHOLD;
+}
 
 const copy = {
   zh: {
@@ -177,6 +196,12 @@ const copy = {
     campaignCreated: "活动已创建",
     campaignCreateFailed: "创建活动失败",
     audienceEstimateFailed: "受众估算失败",
+    sendingStore: "发送店铺",
+    typeToConfirm: (n: number) => `请输入收件人数 ${n} 以确认发送`,
+    capWarning: (remaining: number, cap: number) =>
+      `超过该店铺 24 小时发送上限的剩余额度（${remaining}/${cap}），超出部分会延后到额度释放后再发。`,
+    pausedWarning: "该店铺当前已暂停发送：活动会进入队列，但在恢复前不会发出。",
+    deliveryOffWarning: "该店铺未启用投递，活动不会发出。",
     campaignScheduled: "活动已排期",
     campaignQueued: "活动已加入队列",
     queueFailed: "加入队列失败",
@@ -291,6 +316,14 @@ const copy = {
     campaignCreated: "Campaign created",
     campaignCreateFailed: "Campaign create failed",
     audienceEstimateFailed: "Audience estimate failed",
+    sendingStore: "Sending store",
+    typeToConfirm: (n: number) => `Type the recipient count ${n} to confirm`,
+    capWarning: (remaining: number, cap: number) =>
+      `This exceeds the store's remaining 24h send cap (${remaining}/${cap}). The rest will be delayed until the cap frees up.`,
+    pausedWarning:
+      "Sending is paused for this store: the campaign will queue but nothing goes out until you resume.",
+    deliveryOffWarning:
+      "Delivery is off for this store, so this campaign will not send.",
     campaignScheduled: "Campaign scheduled",
     campaignQueued: "Campaign queued",
     queueFailed: "Queue failed",
@@ -459,6 +492,9 @@ export default function CampaignsPage() {
     null,
   );
   const [reviewEstimate, setReviewEstimate] = useState<number | null>(null);
+  const [reviewPreview, setReviewPreview] =
+    useState<CampaignSendPreview | null>(null);
+  const [reviewTypedCount, setReviewTypedCount] = useState("");
   const [reviewAcknowledged, setReviewAcknowledged] = useState(false);
   const [testCampaign, setTestCampaign] = useState<EmailCampaign | null>(null);
   const [testEmail, setTestEmail] = useState("");
@@ -472,8 +508,14 @@ export default function CampaignsPage() {
   });
 
   const sendCampaign = useMutation({
-    mutationFn: (id: string) =>
-      adminFetch(`email-campaigns/${id}/send`, jsonBody({})),
+    mutationFn: (input: { id: string; storeId: string; count: number }) =>
+      adminFetch(
+        `email-campaigns/${input.id}/send`,
+        jsonBody({
+          confirm_recipient_count: input.count,
+          confirm_store_id: input.storeId,
+        }),
+      ),
     onSuccess: () =>
       queryClient.invalidateQueries({
         queryKey: ["messaging", "email-campaigns"],
@@ -486,13 +528,6 @@ export default function CampaignsPage() {
       queryClient.invalidateQueries({
         queryKey: ["messaging", "email-campaigns"],
       }),
-  });
-  const estimateAudience = useMutation({
-    mutationFn: (filter: CampaignAudienceFilter | null) =>
-      adminFetch<{ count: number }>(
-        "email-campaigns/preview-audience",
-        jsonBody({ filter, store_id: storeId ?? undefined }),
-      ),
   });
   const sendTest = useMutation({
     mutationFn: (input: { campaignId: string; email: string }) =>
@@ -549,9 +584,15 @@ export default function CampaignsPage() {
     queryFn: () =>
       adminFetch<{ count: number }>(
         "email-campaigns/preview-audience",
-        jsonBody({ filter: audienceFilter }),
+        jsonBody({ filter: audienceFilter, store_id: storeId ?? undefined }),
       ),
-    queryKey: ["messaging", "email-campaigns", "preview-audience", audienceKey],
+    queryKey: [
+      "messaging",
+      "email-campaigns",
+      "preview-audience",
+      storeId,
+      audienceKey,
+    ],
   });
 
   async function onSubmit(values: CampaignForm) {
@@ -605,15 +646,23 @@ export default function CampaignsPage() {
     }
   }
 
+  async function loadReviewPreview(campaignId: string) {
+    const preview = await adminFetch<CampaignSendPreview>(
+      `email-campaigns/${campaignId}/send-preview`,
+    );
+    setReviewPreview(preview);
+    setReviewEstimate(preview.recipient_count);
+    return preview;
+  }
+
   async function openReview(campaign: EmailCampaign) {
     setReviewCampaign(campaign);
     setReviewEstimate(null);
+    setReviewPreview(null);
+    setReviewTypedCount("");
     setReviewAcknowledged(false);
     try {
-      const estimate = await estimateAudience.mutateAsync(
-        campaign.subscriber_filter ?? null,
-      );
-      setReviewEstimate(estimate.count);
+      await loadReviewPreview(campaign.id);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t.audienceEstimateFailed,
@@ -622,9 +671,16 @@ export default function CampaignsPage() {
   }
 
   async function queueCampaign(id: string) {
+    if (!reviewPreview) return;
     try {
-      await sendCampaign.mutateAsync(id);
+      await sendCampaign.mutateAsync({
+        count: reviewPreview.recipient_count,
+        id,
+        storeId: reviewPreview.store_id,
+      });
       setReviewCampaign(null);
+      setReviewPreview(null);
+      setReviewTypedCount("");
       setReviewAcknowledged(false);
       toast.success(
         reviewCampaign?.scheduled_at &&
@@ -633,6 +689,10 @@ export default function CampaignsPage() {
           : t.campaignQueued,
       );
     } catch (error) {
+      if (error instanceof MessagingAdminError && error.status === 409) {
+        setReviewTypedCount("");
+        void loadReviewPreview(id).catch(() => undefined);
+      }
       toast.error(error instanceof Error ? error.message : t.queueFailed);
     }
   }
@@ -1480,6 +1540,8 @@ export default function CampaignsPage() {
         onOpenChange={(open) => {
           if (!open) {
             setReviewCampaign(null);
+            setReviewPreview(null);
+            setReviewTypedCount("");
             setReviewAcknowledged(false);
           }
         }}
@@ -1493,6 +1555,14 @@ export default function CampaignsPage() {
           </DialogHeader>
           {reviewCampaign ? (
             <div className="grid gap-3 text-sm">
+              <div className="grid gap-1 rounded-md border border-border bg-muted/40 p-3">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t.sendingStore}
+                </span>
+                <span className="text-base font-semibold">
+                  {reviewPreview?.store_name ?? "..."}
+                </span>
+              </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">
                   {t.subject}
@@ -1520,7 +1590,9 @@ export default function CampaignsPage() {
                 <span className="text-xs font-medium text-muted-foreground">
                   {t.recipients}
                 </span>
-                <span>{reviewEstimate ?? "..."}</span>
+                <span className="text-base font-semibold tabular-nums">
+                  {reviewEstimate?.toLocaleString() ?? "..."}
+                </span>
               </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">
@@ -1537,6 +1609,44 @@ export default function CampaignsPage() {
                   </span>
                 ) : null}
               </div>
+              {reviewPreview && !reviewPreview.delivery_enabled ? (
+                <p className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                  {t.deliveryOffWarning}
+                </p>
+              ) : null}
+              {reviewPreview &&
+              (reviewPreview.store_paused || reviewPreview.global_paused) ? (
+                <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  {t.pausedWarning}
+                </p>
+              ) : null}
+              {reviewPreview &&
+              reviewPreview.recipient_count > reviewPreview.cap_remaining ? (
+                <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  {t.capWarning(
+                    reviewPreview.cap_remaining,
+                    reviewPreview.daily_cap,
+                  )}
+                </p>
+              ) : null}
+              {reviewPreview &&
+              needsTypedConfirmation(reviewPreview.recipient_count) ? (
+                <label className="grid gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t.typeToConfirm(reviewPreview.recipient_count)}
+                  </span>
+                  <Input
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={reviewTypedCount}
+                    onChange={(event) =>
+                      setReviewTypedCount(
+                        event.target.value.replace(/[^0-9]/g, ""),
+                      )
+                    }
+                  />
+                </label>
+              ) : null}
               <label className="flex items-start gap-3 rounded-md border border-border p-3">
                 <Checkbox
                   checked={reviewAcknowledged}
@@ -1563,6 +1673,10 @@ export default function CampaignsPage() {
                 !compatibility.canEdit ||
                 !reviewCampaign ||
                 reviewEstimate === null ||
+                !reviewPreview ||
+                reviewPreview.recipient_count === 0 ||
+                (needsTypedConfirmation(reviewPreview.recipient_count) &&
+                  reviewTypedCount !== String(reviewPreview.recipient_count)) ||
                 !reviewAcknowledged ||
                 !reviewedTemplate?.published_version_id ||
                 sendCampaign.isPending

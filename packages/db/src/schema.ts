@@ -552,6 +552,10 @@ export const emailCampaigns = pgTable(
     sentCount: integer("sent_count").notNull().default(0),
     failedCount: integer("failed_count").notNull().default(0),
     context: jsonb("context"),
+    /** Audience size the operator confirmed when queueing the send. */
+    confirmedRecipientCount: integer("confirmed_recipient_count"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    confirmedBy: text("confirmed_by"),
     ...timestamps,
   },
   (table) => [

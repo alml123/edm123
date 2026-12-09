@@ -1,4 +1,9 @@
-import { storeLinkBaseUrl, type MessagingService } from "@ermes/db";
+import {
+  assertSendAllowed,
+  recordStoreSend,
+  storeLinkBaseUrl,
+  type MessagingService,
+} from "@ermes/db";
 import { Resend } from "resend";
 
 import { signClickRedirect } from "@ermes/core/click-signature";
@@ -80,6 +85,10 @@ export async function sendRenderedEmail(
 ) {
   const storeId = await resolveStoreIdForSend(service, input);
   const deliveryAccount = await service.resolveDeliveryAccount(storeId);
+  // Safety net: emergency pause and the per-store 24h marketing cap. Both
+  // throw a deferrable error before anything is claimed, so the job is held
+  // and retried later instead of being sent or failed.
+  await assertSendAllowed(storeId, input.messageKind);
   const runtime = await service.getRuntimeSettings();
   const senderName = deliveryAccount.senderName || runtime.emailSenderName;
   const senderEmail = deliveryAccount.senderEmail || runtime.emailFrom;
@@ -310,6 +319,7 @@ export async function sendRenderedEmail(
     providerId: result.data?.id,
     state: "sent",
   });
+  await recordStoreSend(storeId, input.messageKind).catch(() => undefined);
 
   return {
     dryRun: false,
