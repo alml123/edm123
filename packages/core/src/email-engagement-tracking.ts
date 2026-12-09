@@ -37,17 +37,22 @@ export function injectEmailEngagementTracking(
 ): string {
   if (!html || !input.trackingKey) return html;
   const key = encodeURIComponent(input.trackingKey);
-  let out = html.replace(
-    /href=(["'])(https?:\/\/[^"']+)\1/gi,
-    (full, quote: string, rawUrl: string) => {
-      if (SKIP_HREF.test(rawUrl)) return full;
-      const url = decodeHrefEntities(rawUrl);
-      let tracked = `${input.clickBaseUrl}?k=${key}&u=${encodeURIComponent(url)}`;
-      if (input.signClickUrl) {
-        tracked += `&s=${encodeURIComponent(input.signClickUrl(input.trackingKey, url))}`;
-      }
-      return `href=${quote}${escapeHrefAttribute(tracked)}${quote}`;
-    },
+  // Only real links (<a>/<area>) are wrapped. A bare href= match also caught
+  // <link href> stylesheets (Google Fonts), which mail clients fetch on
+  // render: that logged fake clicks and routed CSS through the redirect.
+  let out = html.replace(/<(?:a|area)\b[^>]*>/gi, (tag: string) =>
+    tag.replace(
+      /(\s)href=(["'])(https?:\/\/[^"']+)\2/i,
+      (full, space: string, quote: string, rawUrl: string) => {
+        if (SKIP_HREF.test(rawUrl)) return full;
+        const url = decodeHrefEntities(rawUrl);
+        let tracked = `${input.clickBaseUrl}?k=${key}&u=${encodeURIComponent(url)}`;
+        if (input.signClickUrl) {
+          tracked += `&s=${encodeURIComponent(input.signClickUrl(input.trackingKey, url))}`;
+        }
+        return `${space}href=${quote}${escapeHrefAttribute(tracked)}${quote}`;
+      },
+    ),
   );
   const openSrc = `${input.openUrl}${input.openUrl.includes("?") ? "&" : "?"}k=${key}`;
   const pixel = `<img src="${escapeHrefAttribute(openSrc)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;overflow:hidden;" />`;

@@ -46,16 +46,29 @@ export function isTrustedHost(target: string, trusted: string[]): boolean {
 }
 
 /** Heuristics only; stored on the event so reports can exclude machine traffic. */
-export function classifyEngagementClient(request: Request): {
+export type EngagementMachine = "apple_mpp" | "prefetch" | "security_scanner";
+
+/**
+ * Mailbox providers (mostly Gmail) fetch the open pixel and scan links the
+ * moment an email lands. Nobody reads an email within 10s of it being sent,
+ * so engagement inside this window is machine traffic.
+ */
+export const PREFETCH_WINDOW_MS = 10_000;
+
+export function classifyEngagementClient(
+  request: Request,
+  sentAt?: string | null,
+  now = Date.now(),
+): {
   user_agent?: string;
-  machine?: "apple_mpp" | "security_scanner";
+  machine?: EngagementMachine;
 } {
   const ua = request.headers.get("user-agent") ?? "";
   const forwarded = request.headers.get("x-forwarded-for") ?? "";
   const ip = forwarded.split(",")[0]?.trim() ?? "";
   const result: {
     user_agent?: string;
-    machine?: "apple_mpp" | "security_scanner";
+    machine?: EngagementMachine;
   } = {};
   if (ua) result.user_agent = ua.slice(0, 300);
   if (
@@ -68,7 +81,22 @@ export function classifyEngagementClient(request: Request): {
     // Apple Mail Privacy Protection prefetches images from Apple's 17.0.0.0/8.
     result.machine = "apple_mpp";
   }
+  if (result.machine !== "security_scanner" && sentAt) {
+    const sent = Date.parse(sentAt);
+    if (Number.isFinite(sent) && now - sent < PREFETCH_WINDOW_MS) {
+      result.machine = "prefetch";
+    }
+  }
   return result;
+}
+
+/**
+ * Machine events get their own provider_event_id so a prefetch/scanner hit
+ * never claims the dedupe slot of the real person's open or click.
+ * Apple MPP opens are counted like Klaviyo does, so they keep the main slot.
+ */
+export function engagementEventIdSuffix(machine?: EngagementMachine): string {
+  return machine && machine !== "apple_mpp" ? ":machine" : "";
 }
 
 function escapeHtml(value: string) {

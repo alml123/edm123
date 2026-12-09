@@ -7,6 +7,7 @@ import { getMessagingService } from "@ermes/db";
 
 import {
   classifyEngagementClient,
+  engagementEventIdSuffix,
   isTrustedHost,
   leavingPage,
   trustedRedirectHosts,
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
         idempotencyKey: key,
       });
       if (attribution?.subscriber_email) {
-        const client = classifyEngagementClient(request);
+        const client = classifyEngagementClient(request, attribution.sent_at);
         const urlHash = createHash("sha256")
           .update(target)
           .digest("hex")
@@ -70,6 +71,8 @@ export async function GET(request: NextRequest) {
           template_id: attribution.template_id,
           template_version_id: attribution.template_version_id,
         };
+        // A click already counts as an open in every report, so no separate
+        // "implied open" row (it used to claim the real open's dedupe slot).
         await service.logEmailEvent({
           ...shared,
           event_type: "clicked",
@@ -80,18 +83,7 @@ export async function GET(request: NextRequest) {
             signed,
             source: "click_redirect",
           },
-          provider_event_id: `ermes-click:${key}:${urlHash}`,
-        });
-        // A click proves the email was opened even when images were blocked.
-        await service.logEmailEvent({
-          ...shared,
-          event_type: "opened",
-          metadata: {
-            ...client,
-            provider: "ermes",
-            source: "click_implied_open",
-          },
-          provider_event_id: `ermes-open:${key}`,
+          provider_event_id: `ermes-click:${key}:${urlHash}${engagementEventIdSuffix(client.machine)}`,
         });
       }
     } catch {

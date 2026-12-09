@@ -2,7 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getMessagingService } from "@ermes/db";
 
-import { classifyEngagementClient } from "@/lib/click-tracking";
+import {
+  classifyEngagementClient,
+  engagementEventIdSuffix,
+} from "@/lib/click-tracking";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +23,7 @@ export async function GET(request: NextRequest) {
         idempotencyKey: key,
       });
       if (attribution?.subscriber_email) {
+        const client = classifyEngagementClient(request, attribution.sent_at);
         await service.logEmailEvent({
           campaign_id: attribution.campaign_id,
           event_type: "opened",
@@ -27,11 +31,11 @@ export async function GET(request: NextRequest) {
           flow_step_key: attribution.flow_step_key,
           message_id: attribution.message_id,
           metadata: {
-            ...classifyEngagementClient(request),
+            ...client,
             provider: "ermes",
             source: "open_pixel",
           },
-          provider_event_id: `ermes-open:${key}`,
+          provider_event_id: `ermes-open:${key}${engagementEventIdSuffix(client.machine)}`,
           subscriber_email: attribution.subscriber_email,
           template_id: attribution.template_id,
           template_version_id: attribution.template_version_id,
