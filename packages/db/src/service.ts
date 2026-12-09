@@ -3182,6 +3182,128 @@ export class MessagingService {
     }
   }
 
+  /**
+   * Apply a Resend deliverability webhook atomically.
+   * INSERT … ON CONFLICT DO NOTHING RETURNING picks the first writer for a
+   * provider_event_id; the store's suppression and profile update run only for
+   * that writer, in the same transaction. A Resend retry (or a concurrent
+   * duplicate) can therefore never double-count a bounce, and a failure rolls
+   * back the event row so the retry is applied in full.
+   *
+   * Hard store isolation: side effects need the sending store's id and touch
+   * only that store. Without it only the event is logged.
+   */
+  async applyResendDeliverabilityEvent(input: {
+    campaign_id?: string | null;
+    event_type:
+      "sent" | "delivered" | "opened" | "clicked" | "bounced" | "complained";
+    flow_run_id?: string | null;
+    flow_step_key?: string | null;
+    message_id?: string | null;
+    metadata?: AnyRecord | null;
+    provider_event_id: string;
+    store_id?: string | null;
+    subscriber_email: string;
+    template_id?: string | null;
+    template_version_id?: string | null;
+  }): Promise<{ duplicate: boolean; event: AnyRecord | null }> {
+    const providerEventId = input.provider_event_id.trim();
+    if (!providerEventId) {
+      throw new Error("provider_event_id is required for Resend idempotency");
+    }
+    const subscriberEmail = normalizeEmail(input.subscriber_email);
+    const eventId = createId(tableConfigs.emailEvents.prefix);
+
+    return this.db.transaction(async (tx) => {
+      const inserted = await tx.execute(sql`
+        insert into email_event (
+          id,
+          campaign_id,
+          flow_step_key,
+          flow_run_id,
+          event_type,
+          message_id,
+          metadata,
+          provider_event_id,
+          subscriber_email,
+          template_id,
+          template_version_id
+        ) values (
+          ${eventId},
+          ${input.campaign_id ?? null},
+          ${input.flow_step_key ?? null},
+          ${input.flow_run_id ?? null},
+          ${input.event_type},
+          ${input.message_id ?? null},
+          ${JSON.stringify(input.metadata ?? {})}::jsonb,
+          ${providerEventId},
+          ${subscriberEmail},
+          ${input.template_id ?? null},
+          ${input.template_version_id ?? null}
+        )
+        on conflict (provider_event_id) where provider_event_id is not null
+        do nothing
+        returning *
+      `);
+      const rows = rowsFromExecute<AnyRecord>(inserted);
+      if (!rows[0]) {
+        return { duplicate: true, event: null };
+      }
+      const event = toPublicRecord(rows[0]);
+
+      if (
+        (input.event_type === "bounced" || input.event_type === "complained") &&
+        input.store_id
+      ) {
+        await tx
+          .insert(messageSuppressions)
+          .values({
+            active: true,
+            email: subscriberEmail,
+            reason: input.event_type === "bounced" ? "bounce" : "complaint",
+            source: "resend",
+            storeId: input.store_id,
+          })
+          .onConflictDoUpdate({
+            set: { active: true, source: "resend" },
+            target: [
+              messageSuppressions.storeId,
+              messageSuppressions.email,
+              messageSuppressions.channel,
+              messageSuppressions.reason,
+            ],
+          });
+
+        await tx.execute(sql`
+          update email_subscriber
+          set
+            properties = jsonb_set(
+              jsonb_set(
+                jsonb_set(
+                  coalesce(properties, '{}'::jsonb),
+                  '{email_status}',
+                  to_jsonb(${input.event_type}::text),
+                  true
+                ),
+                '{last_issue_at}',
+                to_jsonb(now()::text),
+                true
+              ),
+              '{issue_count}',
+              to_jsonb(coalesce((properties->>'issue_count')::int, 0) + 1),
+              true
+            ),
+            updated_at = now()
+          where store_id = ${input.store_id}
+            and lower(email) = ${subscriberEmail}
+            and deleted_at is null
+        `);
+      }
+
+      return { duplicate: false, event };
+    });
+  }
+
   async triggerFlow(
     flowId: string,
     email: string,
