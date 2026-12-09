@@ -1,0 +1,10 @@
+# Config-as-code for the Railway "worker" service.
+# The worker service's Settings > Config-as-code path must point here
+# (/railway.worker.toml). Without it the worker picks up railway.toml and is
+# built from Dockerfile.web, i.e. it runs the website and processes no jobs.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.worker"
+
+[deploy]
+restartPolicyType = "ALWAYS"

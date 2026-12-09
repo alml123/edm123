@@ -1,5 +1,5 @@
-# Default service = web (override worker service in Railway dashboard / CLI
-# with RAILWAY_DOCKERFILE_PATH=Dockerfile.worker).
+# Config-as-code for the Railway "web" service. The worker service uses
+# railway.worker.toml (set its Config-as-code path in Railway settings).
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile.web"
