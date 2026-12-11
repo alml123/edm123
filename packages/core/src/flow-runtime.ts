@@ -6,6 +6,7 @@ import type {
   FlowStepEmail,
 } from "./flow-types.js";
 import { getNestedValue } from "./object-path.js";
+import { conditionText } from "./delivery-policy.js";
 import { normalizeEmail } from "./validation.js";
 
 export function flowStepAtPath(
@@ -120,7 +121,19 @@ export function evaluateFlowCondition(
 
     switch (condition.operator) {
       case "contains":
-        return String(value || "").includes(condition.value || "");
+        // Objects/arrays (e.g. order items) are searched by their JSON;
+        // plain values keep their original case-sensitive behaviour.
+        return value !== null && typeof value === "object"
+          ? conditionText(value).includes(
+              String(condition.value || "").toLowerCase(),
+            )
+          : String(value || "").includes(condition.value || "");
+      case "not_contains":
+        return value !== null && typeof value === "object"
+          ? !conditionText(value).includes(
+              String(condition.value || "").toLowerCase(),
+            )
+          : !String(value || "").includes(condition.value || "");
       case "equals":
         return value === condition.value;
       case "greater_than":

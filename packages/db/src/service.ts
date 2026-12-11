@@ -3649,6 +3649,7 @@ export class MessagingService {
         String(flow.id),
         normalizedEmail,
         {
+          ...subscriberSnapshot(subscriber),
           ...context,
           store_id: storeId,
           __trigger_event: triggerEvent,
@@ -6394,4 +6395,23 @@ export function getMessagingService(db: EilishMessagingDb = getDb()) {
   }
 
   return service;
+}
+
+/**
+ * Profile numbers copied onto a flow run when it starts, so condition steps
+ * can branch on them (e.g. VIP thank-you on the 3rd / 5th / 10th order).
+ * Event context wins when it sets the same key.
+ */
+export function subscriberSnapshot(
+  subscriber: Record<string, unknown> | null,
+): Record<string, number> {
+  const properties = (subscriber?.properties ?? {}) as Record<string, unknown>;
+  const snapshot: Record<string, number> = {};
+  const orderCount = Number(properties.order_count);
+  if (properties.order_count != null && Number.isFinite(orderCount))
+    snapshot.subscriber_order_count = orderCount;
+  const totalSpent = Number(properties.total_spent);
+  if (properties.total_spent != null && Number.isFinite(totalSpent))
+    snapshot.subscriber_total_spent = totalSpent;
+  return snapshot;
 }

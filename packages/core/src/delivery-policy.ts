@@ -95,6 +95,23 @@ export function resolveFlowMessageKind(
     : fallback;
 }
 
+/**
+ * Text a `contains` condition searches. Arrays and objects (e.g. an order's
+ * `items`) are searched by their JSON, so "items contains tongkat" matches
+ * any line item whose title or handle mentions Tongkat.
+ */
+export function conditionText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value).toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+  return String(value).toLowerCase();
+}
+
 export function evaluateTriggerConditions(
   input: TriggerConditionInput | null | undefined,
   subscriber: Record<string, unknown> | null,
@@ -121,9 +138,13 @@ export function evaluateTriggerConditions(
 
     switch (condition.operator) {
       case "contains":
-        return String(value || "")
-          .toLowerCase()
-          .includes(String(condition.value).toLowerCase());
+        return conditionText(value).includes(
+          String(condition.value).toLowerCase(),
+        );
+      case "not_contains":
+        return !conditionText(value).includes(
+          String(condition.value).toLowerCase(),
+        );
       case "equals":
         return String(value) === String(condition.value);
       case "greater_than":

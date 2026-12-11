@@ -65,6 +65,33 @@ export function identityId(token: string | undefined, now = Date.now()) {
     ? match[1]
     : null;
 }
+/**
+ * Browse identity carried from an email click to the storefront
+ * (`?ermes_id=`). It names the email send (its idempotency key), never the
+ * address, and expires after 60 days. The storefront resolves the send back
+ * to its recipient and only accepts them if they are subscribed in that shop.
+ */
+export const BROWSE_IDENTITY_TTL_SECONDS = 60 * 86400;
+export function browseIdentityToken(sendKey: string, now = Date.now()) {
+  const key = Buffer.from(sendKey, "utf8").toString("base64url");
+  const value = `${key}.${Math.floor(now / 1000) + BROWSE_IDENTITY_TTL_SECONDS}`;
+  return `${value}.${opaqueKey("email-browse-identity", value).slice(0, 32)}`;
+}
+export function browseIdentitySendKey(
+  token: string | undefined | null,
+  now = Date.now(),
+) {
+  if (typeof token !== "string" || token.length > 400) return null;
+  const match = token.match(/^([A-Za-z0-9_-]{4,300})\.(\d+)\.([a-f0-9]{32})$/);
+  if (!match || Number(match[2]) < now / 1000) return null;
+  const expected = opaqueKey(
+    "email-browse-identity",
+    `${match[1]}.${match[2]}`,
+  ).slice(0, 32);
+  if (!same(expected, match[3])) return null;
+  const key = Buffer.from(match[1], "base64url").toString("utf8");
+  return key || null;
+}
 export function cartKey(shop: string, token: unknown) {
   if (typeof token !== "string") return null;
   const publicPart = token.split("?", 1)[0].trim();

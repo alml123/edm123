@@ -10,6 +10,7 @@ import {
   storefrontProductViewed,
   storefrontSubscribe,
   identifyCart,
+  getCustomer,
   StorefrontError,
 } from "@ermes/shopify";
 import { boundedBody } from "@/lib/bounded-body";
@@ -81,7 +82,14 @@ export async function POST(
     else if (path === "newsletter/event")
       result = await storefrontEvent(credentials.shop, input);
     else if (path === "product/viewed")
-      result = await storefrontProductViewed(credentials.shop, input);
+      result = await storefrontProductViewed(credentials.shop, input, {
+        // Signed by Shopify's app proxy (verified above), so it can be trusted.
+        loggedInCustomerId: request.nextUrl.searchParams.get(
+          "logged_in_customer_id",
+        ),
+        lookupCustomer: (customerId) =>
+          getCustomer(new ShopifyClient(credentials), customerId),
+      });
     else if (path === "recovery/identify") {
       const parsed = identity.safeParse(input);
       if (!parsed.success)

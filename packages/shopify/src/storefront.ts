@@ -2,12 +2,13 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   getMessagingService,
+  getPool,
   installationRow,
   resolveStoreId,
 } from "@ermes/db";
 import { normalizePopupGoal } from "@ermes/core/recommendations";
 import { isDisposableEmail, isValidEmail } from "@ermes/core/validation";
-import { opaqueKey } from "./security.js";
+import { browseIdentitySendKey, identityId, opaqueKey } from "./security.js";
 import { bindCart } from "./recovery.js";
 import {
   acceptEvent,
@@ -16,6 +17,7 @@ import {
   persistEvent,
   requireConnector,
   emailOf,
+  gid,
 } from "./store.js";
 import type { Json } from "./client.js";
 
@@ -272,29 +274,143 @@ export async function storefrontEvent(shop: string, input: unknown) {
 }
 
 const productViewedSchema = z.object({
-  email: z.string().email().max(320).optional(),
+  /** Ignored: a raw address from the storefront is never trusted. */
+  email: z.string().max(320).optional(),
   event_id: z.string().min(8).max(120).optional(),
   identity_token: z.string().max(150).optional(),
+  /** `ermes_id` captured from an email click (see browseIdentityToken). */
+  click_token: z.string().max(400).optional(),
   product_id: z.union([z.string().min(1).max(120), z.number()]),
   product_title: z.string().max(500).optional(),
   variant_id: z.union([z.string().max(120), z.number()]).optional(),
   occurred_at: z.string().datetime({ offset: true }).optional(),
 });
 
+type ProductViewIdentity = {
+  /** Shopify customer id the app proxy signed (`logged_in_customer_id`). */
+  loggedInCustomerId?: string | null;
+  /** Looks the logged-in customer up in Shopify (tests inject a stub). */
+  lookupCustomer?: (customerId: string) => Promise<Json | null | undefined>;
+};
+
+/**
+ * Who is viewing, from server-verifiable sources only, in priority order:
+ * logged-in Shopify customer (subscribed), cart-recovery identity token,
+ * email-click browse identity. Returns null for anonymous visitors.
+ */
+async function resolveProductViewer(
+  shop: string,
+  data: z.infer<typeof productViewedSchema>,
+  identity: ProductViewIdentity,
+) {
+  const loggedIn = /^\d+$/.test(identity.loggedInCustomerId ?? "")
+    ? gid("Customer", identity.loggedInCustomerId)
+    : null;
+  if (loggedIn && identity.lookupCustomer) {
+    const customer = await identity.lookupCustomer(loggedIn).catch(() => null);
+    const email =
+      customer?.defaultEmailAddress?.marketingState === "SUBSCRIBED"
+        ? emailOf(customer.defaultEmailAddress.emailAddress)
+        : null;
+    if (email) return { email, via: "customer" };
+  }
+  const recoveryId = identityId(data.identity_token);
+  if (recoveryId) {
+    const row = (
+      await getPool().query(
+        "SELECT email FROM shopify_recovery WHERE id=$1 AND shop_domain=$2",
+        [recoveryId, shop],
+      )
+    ).rows[0];
+    const email = emailOf(row?.email);
+    if (email) return { email, via: "cart" };
+  }
+  const sendKey = browseIdentitySendKey(data.click_token);
+  if (sendKey) {
+    const attribution = await getMessagingService()
+      .resolveEmailSendAttribution({ idempotencyKey: sendKey })
+      .catch(() => null);
+    const email = emailOf(attribution?.subscriber_email);
+    if (email) return { email, via: "email_click" };
+  }
+  return null;
+}
+
+/** Product details from the synced catalog, so emails never trust page data. */
+async function cachedProduct(shop: string, productId: string) {
+  const row = (
+    await getPool().query(
+      "SELECT payload FROM shopify_object WHERE shop_domain=$1 AND kind='product' AND external_id=$2",
+      [shop, productId],
+    )
+  ).rows[0];
+  return (row?.payload ?? null) as Json | null;
+}
+
 /** Ingest browse/product-view events for browse-abandonment flows. */
-export async function storefrontProductViewed(shop: string, input: unknown) {
+export async function storefrontProductViewed(
+  shop: string,
+  input: unknown,
+  identity: ProductViewIdentity = {},
+) {
   const parsed = productViewedSchema.safeParse(input);
   if (!parsed.success) throw new StorefrontError("Invalid product view event");
   await requireConnector(shop);
-  const email = emailOf(parsed.data.email);
-  if (!email) return { success: true, accepted: false };
-  const productId = String(parsed.data.product_id);
-  const variantId =
-    parsed.data.variant_id == null ? null : String(parsed.data.variant_id);
+  const productId = gid("Product", parsed.data.product_id);
+  if (!productId) throw new StorefrontError("Invalid product view event");
+  const viewer = await resolveProductViewer(shop, parsed.data, identity);
+  if (!viewer) return { success: true, accepted: false };
+  const email = viewer.email;
+  const storeId = await resolveStoreId({
+    shopDomain: shop,
+    fallbackToPrimary: false,
+  });
+  // Only people on this store's own list feed its browse flows (isolation).
+  const subscriber = (
+    await getMessagingService().listEmailSubscribers({
+      email,
+      store_id: storeId,
+    })
+  )[0];
+  if (!subscriber || subscriber.subscribed !== true)
+    return { success: true, accepted: false };
+  const product = await cachedProduct(shop, productId);
+  if (product && product.status && product.status !== "ACTIVE")
+    return { success: true, accepted: false };
+  const variantGid =
+    parsed.data.variant_id == null
+      ? null
+      : gid("ProductVariant", parsed.data.variant_id);
+  const variant = Array.isArray(product?.variants)
+    ? ((product.variants as Json[]).find((v) => v?.id === variantGid) ??
+      (product.variants as Json[])[0])
+    : null;
+  const title = String(product?.title ?? parsed.data.product_title ?? "").slice(
+    0,
+    500,
+  );
+  const image =
+    variant?.media?.nodes?.[0]?.preview?.image ??
+    product?.featuredMedia?.preview?.image;
+  const productUrl =
+    typeof product?.onlineStoreUrl === "string" ? product.onlineStoreUrl : null;
+  const price = variant?.price != null ? String(variant.price) : null;
   const occurredAt = parsed.data.occurred_at ?? new Date().toISOString();
-  const eventId =
-    parsed.data.event_id ??
-    `product.viewed:shopify:${shop}:${productId}:${variantId ?? "none"}:${email}:${occurredAt.slice(0, 16)}`;
+  // One event per person, product and hour: re-views inside the hour dedupe.
+  const eventId = `product.viewed:shopify:${stableId(shop, email, productId, occurredAt.slice(0, 13))}`;
+  const item = {
+    title,
+    product_title: title,
+    product_id: productId,
+    product_handle: product?.handle ?? null,
+    product_url: productUrl,
+    thumbnail: image?.url ?? null,
+    image_url: image?.url ?? null,
+    image_alt: image?.altText ?? title,
+    price,
+    variant_id: variantGid,
+    quantity: 1,
+  };
   await acceptEvent({
     context: { email },
     eventId,
@@ -302,9 +418,17 @@ export async function storefrontProductViewed(shop: string, input: unknown) {
     payload: {
       email,
       product_id: productId,
-      product_title: parsed.data.product_title ?? null,
+      product_title: title || null,
+      product_handle: product?.handle ?? null,
+      handle: product?.handle ?? null,
+      product_url: productUrl,
+      product_image_url: image?.url ?? null,
+      product_image_alt: image?.altText ?? title,
+      product_price: price,
+      items: [item],
+      identified_via: viewer.via,
       shop_domain: shop,
-      variant_id: variantId,
+      variant_id: variantGid,
     },
     source: "shopify",
     type: "product.viewed",

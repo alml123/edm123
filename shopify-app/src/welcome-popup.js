@@ -3,6 +3,7 @@ import DOMPurify from "dompurify";
 import { createPopupSessionState } from "./welcome-popup-state.mjs";
 import { responseFailure, validationReasons } from "./welcome-analytics.mjs";
 import { createCartRecovery } from "./cart-recovery.mjs";
+import { createBrowseTracking } from "./browse-tracking.mjs";
 
 (() => {
   const formEndpoint = "/apps/ermes/signup-form";
@@ -71,6 +72,8 @@ import { createCartRecovery } from "./cart-recovery.mjs";
   });
   const cartRecovery = createCartRecovery({ window, document, fetch });
   if (!previewToken) void privacyReady.then(() => cartRecovery.start());
+  const browseTracking = createBrowseTracking({ window, document, fetch });
+  if (!previewToken) void privacyReady.then(() => browseTracking.start());
 
   const randomId = () =>
     window.crypto?.randomUUID?.() ||

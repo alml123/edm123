@@ -222,6 +222,7 @@ const zh: Record<string, string> = {
   "is greater than": "大于",
   "is less than": "小于",
   contains: "包含",
+  "does not contain": "不包含",
   "has tag": "有标签",
   "does not have tag": "没有标签",
 
@@ -267,6 +268,7 @@ const zh: Record<string, string> = {
   "Exact match": "完全一致",
   "Not an exact match": "不完全一致",
   "Includes this text": "包含这段文字",
+  "Does not include this text": "不包含这段文字",
   "Numeric comparison": "数值比较",
   "Has any value": "有任意值",
   "Has no value": "没有值",
