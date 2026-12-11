@@ -250,7 +250,7 @@ ${r('03', 'Give it a few weeks', 'Most routines are built over weeks, not days. 
   return E;
 }
 const AML_MARKETS = {
-  NZ: { label: 'NZ', domain: 'https://alphamenslab.co.nz', host: 'alphamenslab.co.nz', ship: 'NZ$99', country: 'New Zealand', address: 'Level 26, HSBC Tower, 188 Quay Street, Auckland CBD, New Zealand', wbCode: 'WELCOMEBACK-EPX-JKX', wbPct: '20%' },
+  NZ: { label: 'NZ', domain: 'https://alphamenslab.co.nz', host: 'alphamenslab.co.nz', ship: 'NZ$99', country: 'New Zealand', address: 'Level 26, HSBC Tower, 188 Quay Street, Auckland CBD, New Zealand', wbCode: 'WELCOMEBACK-RVQ-7MZ', wbPct: '20%' },
   AU: { label: 'AU', domain: 'https://alphamenslab.com.au', host: 'alphamenslab.com.au', ship: 'A$99', country: 'Australia', address: 'Level 19, Chifley Tower, 2 Chifley Square, NSW 2000 Australia', wbCode: 'WELCOMEBACK', wbPct: '10%' },
 };
 if (typeof module !== 'undefined') module.exports = { amlV2, AML_MARKETS };
