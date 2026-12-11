@@ -130,6 +130,10 @@ export function evaluateTriggerConditions(
     if (condition.field.startsWith("subscriber.")) {
       const field = condition.field.replace("subscriber.", "");
       value = subscriberProperties[field] ?? subscriber?.[field];
+      // A profile with no synced purchase history has 0 orders / 0 spent, so
+      // "order_count less_than 3" keeps matching non-buyers (VIP exclusions).
+      if (value == null && (field === "order_count" || field === "total_spent"))
+        value = 0;
     } else {
       value =
         getNestedValue(context, condition.field) ??
