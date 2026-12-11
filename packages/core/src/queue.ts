@@ -12,6 +12,8 @@ export const queueNames = {
   evaluateOpsAlerts: "ops.evaluate-alerts",
   /** Every 10 minutes: refresh revenue attribution for recent orders. */
   sweepRevenueAttribution: "attribution.sweep",
+  /** Monthly (1st, 10:00 NZ time): suppress dead / long-unengaged addresses. */
+  listHygiene: "subscribers.list-hygiene",
   /** Optional AML Win-back feeder; gated by AML_INACTIVE_EMITTER_* env. */
   emitCustomerInactive: "commerce-events.emit-customer-inactive",
 } as const;
