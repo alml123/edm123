@@ -167,7 +167,7 @@ ${space(48)}
 <p style="margin:0 0 6px 0;font-size:20px;line-height:26px;letter-spacing:-0.01em;font-weight:500;color:#FFFFFF;">Feel better. Perform better.</p>
 <p style="margin:0 0 22px 0;font-size:12px;line-height:18px;letter-spacing:0.18em;text-transform:uppercase;color:#A8A29A;">Science-led wellness for men &amp; women</p>
 <p style="margin:0 0 22px 0;font-size:12px;line-height:18px;letter-spacing:0.14em;text-transform:uppercase;">
-<a href="https://www.instagram.com/alphamenslab/" style="color:#FFFFFF;text-decoration:none;">Instagram</a>&nbsp;&nbsp;&nbsp;&middot;&nbsp;&nbsp;&nbsp;<a href="https://www.facebook.com/profile.php?id=61559989541522" style="color:#FFFFFF;text-decoration:none;">Facebook</a>&nbsp;&nbsp;&nbsp;&middot;&nbsp;&nbsp;&nbsp;<a href="${D}" style="color:#FFFFFF;text-decoration:none;">${m.host}</a></p>
+<a href="https://www.instagram.com/alphamenslab/" style="color:#FFFFFF;text-decoration:none;">Instagram</a>&nbsp;&nbsp; &middot; &nbsp;&nbsp;<a href="https://www.facebook.com/profile.php?id=61559989541522" style="color:#FFFFFF;text-decoration:none;">Facebook</a>&nbsp;&nbsp; &middot; &nbsp;&nbsp;<a href="${D}" style="color:#FFFFFF;text-decoration:none;">${m.host}</a></p>
 <p style="margin:0 0 8px 0;font-size:12px;line-height:18px;color:#A8A29A;">AlphaMens Lab &middot; ${m.address}</p>
 <p style="margin:0;font-size:12px;line-height:18px;color:#A8A29A;">You are receiving this because you subscribed or shopped with us. <a href="{{{unsubscribe_url}}}" style="color:#FFFFFF;text-decoration:underline;">Unsubscribe</a></p>
 </td></tr>
@@ -454,7 +454,7 @@ ${space(48)}
       key,
       `VIP · ${word} order thank-you`,
       `Your ${word} order. Thank you.`,
-      "A short note from Joseph, our founder.",
+      "A short note from Mason, our founder.",
       hero(
         "about_-1.webp",
         "AlphaMens Lab",
@@ -467,7 +467,7 @@ ${space(48)}
           `Order no. ${n}`,
           headline,
           copy +
-            `<p style="margin:8px 0 2px 0;font-family:${F};font-size:16px;line-height:26px;color:${C.ink};">With thanks,<br>Joseph Manus</p><p style="margin:0;font-family:${F};font-size:13px;line-height:20px;color:${C.muted};">Founder, AlphaMens Lab</p>`,
+            `<p style="margin:8px 0 2px 0;font-family:${F};font-size:16px;line-height:26px;color:${C.ink};">With thanks,<br>Mason.D</p><p style="margin:0;font-family:${F};font-size:13px;line-height:20px;color:${C.muted};">Founder, AlphaMens Lab</p>`,
         ) +
         cta(
           "Shop your favourites",
@@ -476,13 +476,7 @@ ${space(48)}
         ) +
         space(40) +
         pillars(),
-      [
-        ...textLines,
-        "",
-        "With thanks,",
-        "Joseph Manus",
-        "Founder, AlphaMens Lab",
-      ],
+      [...textLines, "", "With thanks,", "Mason.D", "Founder, AlphaMens Lab"],
     );
 
   vip(
