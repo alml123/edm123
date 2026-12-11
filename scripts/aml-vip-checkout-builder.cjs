@@ -339,10 +339,10 @@ const AML_VIP_MARKETS = {
     ship: "A$99",
     country: "Australia",
     address: "Level 19, Chifley Tower, 2 Chifley Square, NSW 2000 Australia",
-    giftCode: "VIPGIFT-AU-TBD",
+    giftCode: "VIPGIFT-AU-R7Q",
     giftName: "KSM-66 Ashwagandha",
     giftHandle: "ashwagandha",
-    giftValue: "TBD",
+    giftValue: "A$34.95",
   },
 };
 if (typeof module !== "undefined")
