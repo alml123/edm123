@@ -38,7 +38,9 @@ import {
   deferDelayMs,
   getMessagingService,
   listStores,
+  releaseListHygieneSuppression,
   resolveStrictStoreId,
+  runListHygiene,
   storeLinkBaseUrl,
   type MessagingService,
 } from "@ermes/db";
@@ -207,6 +209,22 @@ export async function registerWorkers(logger: Logger) {
   });
   await boss.schedule(queueNames.scanInactiveBuyers, "15 3 * * *", null, {
     tz: "UTC",
+  });
+
+  await work(boss, queueNames.listHygiene, { teamSize: 1 }, async () => {
+    for (const store of await listStores()) {
+      const storeId = String(store.id);
+      try {
+        const run = await runListHygiene({ storeId, apply: true });
+        const { samples: _samples, ...summary } = run;
+        logger.info(summary, "monthly list hygiene");
+      } catch (error) {
+        logger.error({ err: error, storeId }, "list hygiene failed for store");
+      }
+    }
+  });
+  await boss.schedule(queueNames.listHygiene, "0 10 1 * *", null, {
+    tz: "Pacific/Auckland",
   });
 
   await work(
@@ -417,6 +435,25 @@ async function processCommerceEvent(
     return;
   }
   envelope.context = { ...envelope.context, store_id: eventStoreId };
+
+  if (
+    envelope.type === "order.placed" ||
+    envelope.type === "newsletter.subscribed"
+  ) {
+    const recipient = getEventRecipient(envelope);
+    if (recipient) {
+      const released = await releaseListHygieneSuppression(
+        eventStoreId,
+        recipient,
+      ).catch(() => 0);
+      if (released > 0) {
+        logger.info(
+          { storeId: eventStoreId, eventType: envelope.type },
+          "list hygiene suppression lifted by new activity",
+        );
+      }
+    }
+  }
 
   if (envelope.type === "discount.redeemed") {
     const code =

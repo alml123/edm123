@@ -28,8 +28,11 @@ import {
   getStoreBrandKit,
   saveStoreBrandKit,
   requireStoreId,
+  getListHygieneRuns,
   getOpsHealth,
   getSendSafety,
+  listHygieneSuppressedCount,
+  runListHygiene,
   listStores,
   runtimeVersion,
   setSendPause,
@@ -219,6 +222,31 @@ export async function dispatchAdminGET(
       return NextResponse.json({
         overview: await getStoresOverview(service, range),
       });
+    }
+
+    if (path[0] === "list-hygiene" && path.length === 2) {
+      if (path[1] === "preview") {
+        // Dry run: what the monthly cleanup would suppress right now.
+        const storeId = await requireStoreId(
+          request.nextUrl.searchParams.get("store_id") ?? "",
+        );
+        return NextResponse.json({
+          preview: await runListHygiene({ storeId, apply: false }),
+        });
+      }
+      if (path[1] === "runs") {
+        const runs = await getListHygieneRuns();
+        const stores = await listStores();
+        const suppressed = Object.fromEntries(
+          await Promise.all(
+            stores.map(async (store) => [
+              String(store.id),
+              await listHygieneSuppressedCount(String(store.id)),
+            ]),
+          ),
+        );
+        return NextResponse.json({ runs, suppressed });
+      }
     }
 
     if (path[0] === "ops" && path[1] === "health" && path.length === 2) {
@@ -677,6 +705,15 @@ export async function dispatchAdminPOST(
     if (path[0] === "email-templates" && path[1] && path[2] === "duplicate") {
       return NextResponse.json({
         email_template: await service.duplicateEmailTemplate(path[1]),
+      });
+    }
+
+    if (path[0] === "list-hygiene" && path[1] === "run" && path.length === 2) {
+      const storeId = await requireStoreId(
+        typeof body.store_id === "string" ? body.store_id : "",
+      );
+      return NextResponse.json({
+        run: await runListHygiene({ storeId, apply: true }),
       });
     }
 
