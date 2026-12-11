@@ -209,8 +209,8 @@ ${space(48)}
     line,
   ) => `<tr><td class="px" style="padding:0 48px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:${C.tile};">
-<tr><td align="center" style="padding:36px 24px 8px 24px;"><a href="${href}" style="text-decoration:none;"><img src="${imgUrl}" width="300" alt="${alt}" style="display:block;width:300px;max-width:100%;height:auto;border:0;margin:0 auto;"></a></td></tr>
-<tr><td align="center" style="padding:8px 32px 32px 32px;font-family:${F};text-align:center;">
+<tr><td align="center" style="padding:0;"><a href="${href}" style="text-decoration:none;"><img src="${imgUrl}" width="504" alt="${alt}" style="display:block;width:100%;max-width:504px;height:auto;border:0;margin:0 auto;"></a></td></tr>
+<tr><td align="center" style="padding:24px 32px 28px 32px;font-family:${F};text-align:center;">
 <p style="margin:0 0 6px 0;font-size:20px;line-height:26px;letter-spacing:-0.01em;font-weight:500;color:${C.ink};">${name}</p>
 <p style="margin:0;font-size:14px;line-height:22px;color:${C.muted};">${line}</p>
 </td></tr></table></td></tr>`;
@@ -218,7 +218,7 @@ ${space(48)}
   // ── Browse abandonment ────────────────────────────────────────────────
   // Context from product.viewed: product_title, product_url, product_image_url.
   const viewedHref = `{{#if product_url}}{{product_url}}{{else}}${D}/collections/all{{/if}}`;
-  const viewedImg = `{{#if product_image_url}}<tr><td class="px" style="padding:0 48px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:${C.tile};"><tr><td align="center" style="padding:36px 24px;"><a href="${viewedHref}" style="text-decoration:none;"><img src="{{product_image_url}}" width="300" alt="{{product_title}}" style="display:block;width:300px;max-width:100%;height:auto;border:0;margin:0 auto;"></a></td></tr></table></td></tr>{{/if}}`;
+  const viewedImg = `{{#if product_image_url}}<tr><td class="px" style="padding:0 48px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:${C.tile};"><tr><td align="center" style="padding:0;"><a href="${viewedHref}" style="text-decoration:none;"><img src="{{product_image_url}}" width="504" alt="{{product_title}}" style="display:block;width:100%;max-width:504px;height:auto;border:0;margin:0 auto;"></a></td></tr></table></td></tr>{{/if}}`;
   add(
     "browse_1",
     "Browse abandonment #1",
@@ -272,7 +272,7 @@ ${space(48)}
   // "the methylation partner built for NMN stacks", training/vitality stacks).
   const P = (handle, file, name) => ({
     handle,
-    img: `${IMG}${file}?width=600&format=pjpg&quality=85`,
+    img: `${IMG}${file}?width=1008&format=pjpg&quality=85`,
     name,
     href: `${D}/products/${handle}`,
   });
@@ -356,13 +356,13 @@ ${space(48)}
     "The classic vitality stack, completed.",
     "Fadogia,<br>meet Tongkat Ali.",
     p(
-      "Fadogia Agrestis is most often stacked with Tongkat Ali, a root extract used to support healthy testosterone levels, energy and physical performance.",
+      "Fadogia Agrestis is commonly paired with Tongkat Ali, a root extract used to support healthy testosterone levels, energy and physical performance.",
     ) + p("Add it to complete the classic vitality stack.", 24),
     prod.tongkat,
     "Eurycoma longifolia root extract.",
     [
       "Fadogia, meet Tongkat Ali.",
-      "Fadogia Agrestis is most often stacked with Tongkat Ali.",
+      "Fadogia Agrestis is commonly paired with Tongkat Ali.",
     ],
   );
 
@@ -393,7 +393,7 @@ ${space(48)}
       "TMG is designed to sit beside NMN. Our Enteric Sustained-Release&reg; NMN is protected from stomach acid for steadier NAD+ support through the day.",
     ) + p("Pair the two for the full stack.", 24),
     prod.nmn,
-    "600 mg per serving. Enteric sustained-release.",
+    `${m.nmnDose} per serving. Enteric sustained-release.`,
     ["Complete the stack.", "TMG is designed to sit beside NMN."],
   );
 
@@ -542,6 +542,7 @@ const AML_MARKETS = {
     address: "Level 26, HSBC Tower, 188 Quay Street, Auckland CBD, New Zealand",
     wbCode: "WELCOMEBACK-RVQ-7MZ",
     wbPct: "20%",
+    nmnDose: "600 mg",
   },
   AU: {
     label: "AU",
@@ -552,6 +553,7 @@ const AML_MARKETS = {
     address: "Level 19, Chifley Tower, 2 Chifley Square, NSW 2000 Australia",
     wbCode: "WELCOMEBACK",
     wbPct: "10%",
+    nmnDose: "300 mg",
   },
 };
 if (typeof module !== "undefined")
