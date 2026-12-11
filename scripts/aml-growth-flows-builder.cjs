@@ -454,7 +454,7 @@ ${space(48)}
       key,
       `VIP · ${word} order thank-you`,
       `Your ${word} order. Thank you.`,
-      "A short note from the AlphaMens Lab team.",
+      "A short note from Joseph, our founder.",
       hero(
         "about_-1.webp",
         "AlphaMens Lab",
@@ -467,16 +467,22 @@ ${space(48)}
           `Order no. ${n}`,
           headline,
           copy +
-            `<p style="margin:8px 0 0 0;font-family:${F};font-size:16px;line-height:26px;color:${C.ink};">With thanks,<br>The AlphaMens Lab team</p>`,
+            `<p style="margin:8px 0 2px 0;font-family:${F};font-size:16px;line-height:26px;color:${C.ink};">With thanks,<br>Joseph Manus</p><p style="margin:0;font-family:${F};font-size:13px;line-height:20px;color:${C.muted};">Founder, AlphaMens Lab</p>`,
         ) +
         cta(
           "Shop your favourites",
           firstItem,
-          small("Reply to this email any time. It reaches our team directly."),
+          small("Reply to this email any time. It comes straight to us."),
         ) +
         space(40) +
         pillars(),
-      textLines,
+      [
+        ...textLines,
+        "",
+        "With thanks,",
+        "Joseph Manus",
+        "Founder, AlphaMens Lab",
+      ],
     );
 
   vip(
