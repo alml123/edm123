@@ -166,7 +166,7 @@ ${space(48)}
 <p style="margin:0 0 6px 0;font-size:20px;line-height:26px;letter-spacing:-0.01em;font-weight:500;color:#FFFFFF;">Feel better. Perform better.</p>
 <p style="margin:0 0 22px 0;font-size:12px;line-height:18px;letter-spacing:0.18em;text-transform:uppercase;color:#A8A29A;">Science-led wellness for men &amp; women</p>
 <p style="margin:0 0 22px 0;font-size:12px;line-height:18px;letter-spacing:0.14em;text-transform:uppercase;">
-<a href="https://www.instagram.com/alphamenslab/" style="color:#FFFFFF;text-decoration:none;">Instagram</a>&nbsp;&nbsp;&nbsp;&middot;&nbsp;&nbsp;&nbsp;<a href="https://www.facebook.com/profile.php?id=61559989541522" style="color:#FFFFFF;text-decoration:none;">Facebook</a>&nbsp;&nbsp;&nbsp;&middot;&nbsp;&nbsp;&nbsp;<a href="${D}" style="color:#FFFFFF;text-decoration:none;">${m.host}</a></p>
+<a href="https://www.instagram.com/alphamenslab/" style="color:#FFFFFF;text-decoration:none;">Instagram</a>&nbsp;&nbsp; &middot; &nbsp;&nbsp;<a href="https://www.facebook.com/profile.php?id=61559989541522" style="color:#FFFFFF;text-decoration:none;">Facebook</a>&nbsp;&nbsp; &middot; &nbsp;&nbsp;<a href="${D}" style="color:#FFFFFF;text-decoration:none;">${m.host}</a></p>
 <p style="margin:0 0 8px 0;font-size:12px;line-height:18px;color:#A8A29A;">AlphaMens Lab &middot; ${m.address}</p>
 <p style="margin:0;font-size:12px;line-height:18px;color:#A8A29A;">You are receiving this because you subscribed or shopped with us. <a href="{{{unsubscribe_url}}}" style="color:#FFFFFF;text-decoration:underline;">Unsubscribe</a></p>
 </td></tr>
@@ -243,12 +243,12 @@ ${space(48)}
   add(
     "vip_checkout_2",
     "VIP checkout #2 (founder note)",
-    "A note from Joseph",
+    "A note from Mason",
     "If anything held you back, just reply.",
     pad(
       letter(`Hi ${hi},`) +
         letter(
-          `I am Joseph, the founder of AlphaMens Lab. I noticed your order for ${itemList} was left unfinished, and as you have been with us for a while, I wanted to write to you myself.`,
+          `I am Mason, the founder of AlphaMens Lab. I noticed your order for ${itemList} was left unfinished, and as you have been with us for a while, I wanted to write to you myself.`,
         ) +
         letter(
           "If something held you back, whether it is a question about dosing, how to combine Tongkat Ali with Fadogia, when to cycle, or simply timing, reply to this email. It comes straight to our team, and every reply is answered personally.",
@@ -257,14 +257,14 @@ ${space(48)}
           `Your order is still saved <a href="${checkoutHref}" style="color:${C.ink};text-decoration:underline;text-underline-offset:3px;">here</a>, whenever you are ready.`,
         ) +
         letter("Thank you for your continued trust.", 28) +
-        letter("Joseph Manus", 2) +
+        letter("Mason.D", 2) +
         `<p style="margin:0;font-family:${F};font-size:13px;line-height:20px;color:${C.muted};">Founder, AlphaMens Lab</p>`,
       "28px 48px 8px 48px",
     ),
     [
       `Hi ${hi},`,
       "",
-      `I am Joseph, the founder of AlphaMens Lab. I noticed your order for ${itemList} was left unfinished, and as you have been with us for a while, I wanted to write to you myself.`,
+      `I am Mason, the founder of AlphaMens Lab. I noticed your order for ${itemList} was left unfinished, and as you have been with us for a while, I wanted to write to you myself.`,
       "",
       "If something held you back, whether it is a question about dosing, how to combine Tongkat Ali with Fadogia, when to cycle, or simply timing, reply to this email. It comes straight to our team, and every reply is answered personally.",
       "",
@@ -272,7 +272,7 @@ ${space(48)}
       "",
       "Thank you for your continued trust.",
       "",
-      "Joseph Manus",
+      "Mason.D",
       "Founder, AlphaMens Lab",
     ],
   );
