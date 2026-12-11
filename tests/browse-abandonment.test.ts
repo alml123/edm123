@@ -274,3 +274,51 @@ test(
     assert.deepEqual(unsubscribed, { success: true, accepted: false });
   },
 );
+
+test(
+  "flow runs carry the subscriber's order count for VIP milestone branches",
+  { skip },
+  async () => {
+    const pool = getPool();
+    await pool.query(
+      "UPDATE email_subscriber SET properties = coalesce(properties,'{}'::jsonb) || '{\"order_count\":5,\"total_spent\":420.5}'::jsonb WHERE lower(email)=lower($1) AND store_id=$2",
+      [subscriber, nzId],
+    );
+    const [flow] = await service.createEmailFlows([
+      {
+        id: `flow_vip_${suffix}`,
+        name: "VIP thank-you",
+        reentry_mode: "always",
+        status: "active",
+        steps: [],
+        store_id: nzId,
+        trigger_event: "order.placed",
+        trigger_delay_hours: 0,
+        trigger_conditions: [
+          {
+            field: "subscriber.order_count",
+            operator: "in_list",
+            value: "3,5,10",
+          },
+        ],
+      },
+    ]);
+    const results = await service.triggerFlowsForEvent(
+      "order.placed",
+      subscriber,
+      { store_id: nzId, order_id: `vip-${suffix}` },
+      "marketing",
+      `vip-event-${suffix}`,
+    );
+    const mine = results.find((r) => r.flowId === String(flow.id));
+    assert.ok(mine && !mine.skipped, JSON.stringify(results));
+    const run = (
+      await pool.query(
+        "SELECT data FROM pgboss.job WHERE data->>'flowId'=$1 ORDER BY created_on DESC LIMIT 1",
+        [String(flow.id)],
+      )
+    ).rows[0].data;
+    assert.equal(run.context.subscriber_order_count, 5);
+    assert.equal(run.context.subscriber_total_spent, 420.5);
+  },
+);
