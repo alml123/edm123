@@ -128,6 +128,12 @@ export function evaluateFlowCondition(
               String(condition.value || "").toLowerCase(),
             )
           : String(value || "").includes(condition.value || "");
+      case "not_contains":
+        return value !== null && typeof value === "object"
+          ? !conditionText(value).includes(
+              String(condition.value || "").toLowerCase(),
+            )
+          : !String(value || "").includes(condition.value || "");
       case "equals":
         return value === condition.value;
       case "greater_than":

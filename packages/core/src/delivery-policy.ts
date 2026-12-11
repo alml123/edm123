@@ -141,6 +141,10 @@ export function evaluateTriggerConditions(
         return conditionText(value).includes(
           String(condition.value).toLowerCase(),
         );
+      case "not_contains":
+        return !conditionText(value).includes(
+          String(condition.value).toLowerCase(),
+        );
       case "equals":
         return String(value) === String(condition.value);
       case "greater_than":

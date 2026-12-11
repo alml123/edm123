@@ -82,6 +82,30 @@ test("contains matches inside order items (cross-sell conditions)", () => {
     ),
     true,
   );
+  // Cross-sell rule: bought Tongkat but not Fadogia yet.
+  const rule = {
+    type: "condition" as const,
+    match: "all" as const,
+    conditions: [
+      { field: "items", operator: "contains" as const, value: "tongkat" },
+      { field: "items", operator: "not_contains" as const, value: "fadogia" },
+    ],
+  };
+  assert.equal(evaluateFlowCondition(rule, context), true);
+  assert.equal(
+    evaluateFlowCondition(rule, {
+      items: [...context.items, { title: "Fadogia Agrestis" }],
+    }),
+    false,
+  );
+  assert.equal(
+    evaluateTriggerConditions(
+      [{ field: "items", operator: "not_contains", value: "fadogia" }],
+      null,
+      context,
+    ),
+    true,
+  );
   // Plain strings keep their old case-sensitive behaviour in flow steps.
   assert.equal(
     evaluateFlowCondition(

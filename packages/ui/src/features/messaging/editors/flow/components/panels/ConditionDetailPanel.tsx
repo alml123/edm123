@@ -20,6 +20,7 @@ export interface ConditionClause {
     | "equals"
     | "not_equals"
     | "contains"
+    | "not_contains"
     | "greater_than"
     | "less_than"
     | "is_set"
@@ -99,6 +100,11 @@ const operatorOptions = [
     description: "Not an exact match",
   },
   { value: "contains", label: "contains", description: "Includes this text" },
+  {
+    value: "not_contains",
+    label: "does not contain",
+    description: "Does not include this text",
+  },
   {
     value: "greater_than",
     label: "is greater than",
