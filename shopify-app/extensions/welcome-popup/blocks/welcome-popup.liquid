@@ -6,7 +6,7 @@
     data-product-id="{{ product.id }}"
     data-product-title="{{ product.title | escape }}"
     data-variant-id="{{ product.selected_or_first_available_variant.id }}"
-    {% if customer and customer.email %}data-customer-email="{{ customer.email | escape }}"{% endif %}
+    {% if customer %}data-customer-logged-in="true"{% endif %}
     hidden
   ></div>
 {% endif %}
