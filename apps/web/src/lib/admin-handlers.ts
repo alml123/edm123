@@ -21,6 +21,7 @@ import { isValidEmail, normalizeEmail } from "@ermes/core/validation";
 import {
   ATTRIBUTION_SWEEP_DAYS,
   attributeStoreOrders,
+  resyncStoreOrders,
   effectiveDailyCap,
   getMessagingService,
   getRevenueAttributionReport,
@@ -530,11 +531,19 @@ export async function dispatchAdminPOST(
       const storeId = await requireStoreId(
         typeof body.store_id === "string" ? body.store_id : "",
       );
+      // resync_orders: re-import the store's orders from Shopify first (the
+      // next connector pass), e.g. to backfill discount codes on old orders.
+      const resyncQueued =
+        body.resync_orders === true ? await resyncStoreOrders(storeId) : false;
       const result = await attributeStoreOrders({
         since: new Date(Date.now() - ATTRIBUTION_SWEEP_DAYS * 86400000),
         storeId,
       });
-      return NextResponse.json({ ok: true, ...result });
+      return NextResponse.json({
+        ok: true,
+        ...result,
+        resync_orders_queued: resyncQueued,
+      });
     }
 
     if (path[0] === "sales-analytics" && path[1] === "recompute") {

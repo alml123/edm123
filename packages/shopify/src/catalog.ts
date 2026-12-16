@@ -21,7 +21,7 @@ import {
 export const PRODUCT_FIELDS = `id title handle status updatedAt onlineStoreUrl featuredMedia { preview { image { url altText } } }`;
 export const VARIANT_FIELDS = `id title sku price availableForSale inventoryQuantity inventoryItem { id } media(first:1) { nodes { preview { image { url altText } } } }`;
 export const CUSTOMER_SYNC_FIELDS = `id firstName lastName updatedAt numberOfOrders amountSpent { amount currencyCode } lastOrder { createdAt } defaultEmailAddress { emailAddress marketingState marketingUpdatedAt }`;
-export const ORDER_FIELDS = `id name email test createdAt updatedAt cancelledAt currencyCode customer { id } currentTotalPriceSet { shopMoney { amount currencyCode } }`;
+export const ORDER_FIELDS = `id name email test createdAt updatedAt cancelledAt currencyCode discountCodes customer { id } currentTotalPriceSet { shopMoney { amount currencyCode } }`;
 
 export function money(value: unknown): bigint {
   const match = String(value ?? "0").match(/^(\d{1,18})(?:\.(\d{1,6}))?$/);
