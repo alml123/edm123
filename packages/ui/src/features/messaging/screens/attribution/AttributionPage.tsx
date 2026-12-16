@@ -88,9 +88,11 @@ export interface RevenueAttributionReport {
   model: string;
   range: { from: string; to: string };
   recent_orders: {
+    attribution?: "click" | "discount_code";
     campaign_id: string | null;
     click_url: string | null;
     clicked_at: string;
+    discount_code?: string | null;
     customer_email: string;
     flow_id: string | null;
     flow_step_key: string | null;
@@ -108,6 +110,9 @@ export interface RevenueAttributionReport {
     attributed_orders: number;
     attributed_revenue: number;
     campaign_revenue: number;
+    click_orders?: number;
+    code_orders?: number;
+    code_revenue?: number;
     flow_revenue: number;
     share_of_store_revenue: number;
     store_orders: number;
@@ -133,6 +138,11 @@ const copy = {
     ofStore: (pct: number) => `占店铺销售额 ${pct}%`,
     orders: "归因订单",
     ofStoreOrders: (n: number) => `店铺共 ${n} 笔订单`,
+    orderSplit: (clicks: number, codes: number) =>
+      `点击 ${clicks} · 折扣码 ${codes}`,
+    viaClick: "点击",
+    viaCode: (code: string) => `折扣码 ${code}`,
+    sentToOrder: "邮件发送 → 下单",
     storeRevenue: "店铺销售额",
     split: "活动 / 流程",
     splitDetail: (c: string, f: string) => `活动 ${c} · 流程 ${f}`,
@@ -166,7 +176,7 @@ const copy = {
     stepN: (key: string) => `第 ${key} 步`,
     model: "归因规则",
     modelBody: (days: number) =>
-      `最后一次真人点击 · ${days} 天窗口。打开不计入（Apple 隐私保护和 Gmail 预取会制造假打开）；机器点击（安全扫描、秒级连点、发送后 10 秒内）全部排除。点击的邮件必须属于下单的同一家店铺。已取消和测试订单不计入，金额为退款后的实际金额。下单后实时计算，每 10 分钟全量校正一次。`,
+      `最后一次真人点击 · ${days} 天窗口。打开不计入（Apple 隐私保护和 Gmail 预取会制造假打开）；机器点击（安全扫描、秒级连点、发送后 10 秒内）全部排除。点击的邮件必须属于下单的同一家店铺。没有点击时，按折扣码兜底：订单用的码出现在 ${days} 天内同一家店发给这位客户的邮件里（模板里的固定码，或 Ermes 为这次流程生成的专属码），就归给最近那封邮件，单独标注「折扣码」。已取消和测试订单不计入，金额为退款后的实际金额。下单后实时计算，每 10 分钟全量校正一次。`,
     updated: "最近计算",
     statusLabels: {
       live: "运行中",
@@ -193,6 +203,11 @@ const copy = {
     ofStore: (pct: number) => `${pct}% of store revenue`,
     orders: "Attributed orders",
     ofStoreOrders: (n: number) => `of ${n} store orders`,
+    orderSplit: (clicks: number, codes: number) =>
+      `Clicks ${clicks} · Discount codes ${codes}`,
+    viaClick: "Click",
+    viaCode: (code: string) => `Code ${code}`,
+    sentToOrder: "Email sent → order",
     storeRevenue: "Store revenue",
     split: "Campaigns / flows",
     splitDetail: (c: string, f: string) => `Campaigns ${c} · Flows ${f}`,
@@ -226,7 +241,7 @@ const copy = {
     stepN: (key: string) => `Step ${key}`,
     model: "Attribution rules",
     modelBody: (days: number) =>
-      `Last human click · ${days}-day window. Opens never count (Apple Privacy Protection and Gmail prefetch fake them); machine clicks (security scanners, click bursts, clicks within 10s of send) are excluded. The clicked email must belong to the same store as the order. Cancelled and test orders are excluded; revenue is net of refunds. Computed the moment an order lands and re-checked every 10 minutes.`,
+      `Last human click · ${days}-day window. Opens never count (Apple Privacy Protection and Gmail prefetch fake them); machine clicks (security scanners, click bursts, clicks within 10s of send) are excluded. The clicked email must belong to the same store as the order. With no click, a discount code is the fallback: if the order's code appeared in an email this store sent that customer within ${days} days (a fixed code in the template, or a unique code Ermes generated for that flow run), the latest such email gets the credit, labelled "Code". Cancelled and test orders are excluded; revenue is net of refunds. Computed the moment an order lands and re-checked every 10 minutes.`,
     updated: "Last computed",
     statusLabels: {} as Record<string, string>,
   },
@@ -396,7 +411,15 @@ export default function AttributionPage() {
           value={money(emailRevenue)}
         />
         <MetricCard
-          detail={t.ofStoreOrders(totals.store_orders)}
+          detail={
+            totals.code_orders
+              ? `${t.orderSplit(
+                  totals.click_orders ??
+                    totals.attributed_orders - totals.code_orders,
+                  totals.code_orders,
+                )} · ${t.ofStoreOrders(totals.store_orders)}`
+              : t.ofStoreOrders(totals.store_orders)
+          }
           icon={<ShoppingBag className="size-4 text-muted-foreground" />}
           label={t.orders}
           value={totals.attributed_orders.toLocaleString()}
@@ -663,6 +686,19 @@ export default function AttributionPage() {
                             </Badge>
                             <span>{row.source_name}</span>
                           </div>
+                          <div className="mt-1">
+                            <Badge
+                              variant={
+                                row.attribution === "discount_code"
+                                  ? "secondary"
+                                  : "outline"
+                              }
+                            >
+                              {row.attribution === "discount_code"
+                                ? t.viaCode(row.discount_code ?? "")
+                                : t.viaClick}
+                            </Badge>
+                          </div>
                           {row.source_type === "flow" && row.template_name ? (
                             <div className="mt-1 text-xs text-muted-foreground">
                               {row.template_name}
@@ -674,7 +710,11 @@ export default function AttributionPage() {
                         </TableCell>
                         <TableCell
                           className="text-muted-foreground"
-                          title={row.click_url ?? undefined}
+                          title={
+                            row.attribution === "discount_code"
+                              ? t.sentToOrder
+                              : (row.click_url ?? undefined)
+                          }
                         >
                           {t.hours(row.hours_to_purchase)}
                         </TableCell>
