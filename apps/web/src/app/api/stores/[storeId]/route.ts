@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   getStore,
   getStoreCredential,
+  renameStore,
   saveStoreIntegrations,
   saveStoreMerchant,
   setStoreDeliveryEnabled,
@@ -48,6 +49,8 @@ export async function POST(request: NextRequest, { params }: Params) {
     const { action, value } = JSON.parse(raw);
     if (action === "merchant")
       return NextResponse.json(await saveStoreMerchant(storeId, value));
+    if (action === "rename")
+      return NextResponse.json(await renameStore(storeId, value?.name));
     if (action === "integrations")
       return NextResponse.json(await saveStoreIntegrations(storeId, value));
     if (action === "connect-shopify")
