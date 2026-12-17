@@ -345,6 +345,25 @@ export async function saveStoreIntegrations(
   return getStore(id);
 }
 
+/**
+ * Rename the store's workspace label (store picker, overview) without touching
+ * merchant.storeName, which is what emails show as {{store_name}}.
+ */
+export async function renameStore(
+  id: string,
+  input: unknown,
+): Promise<StoreStatus> {
+  const name = typeof input === "string" ? input.trim() : "";
+  if (!name || name.length > 120)
+    throw new Error("Store name must be 1-120 characters");
+  await storeRow(id);
+  await getPool().query(
+    "UPDATE ermes_store SET name=$2, updated_at=now() WHERE id=$1",
+    [id, name],
+  );
+  return getStore(id);
+}
+
 export async function setStoreDeliveryEnabled(
   id: string,
   enabled: boolean,
